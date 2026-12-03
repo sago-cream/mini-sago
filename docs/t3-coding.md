@@ -64,7 +64,11 @@ Replies go straight to that same session. Text follow-ups use T3's automatic
 start/steer/queue behavior. Files use T3's native attachment delivery, which queues
 a new message according to its own semantics. Up to eight files, 20 MB each and
 40 MB combined, can be sent per message. Referenced Discord attachments are
-included and expired CDN links are refreshed through Discord.
+included and expired CDN links are refreshed through Discord. Forwarded messages
+include their text, link previews, stickers, and attachments, even when sent
+without accompanying text. Replies include the referenced message's visible
+context. Text context also accompanies answers to single native task questions;
+replies with files use T3's attachment delivery.
 
 Assistant messages and plans stay visible in Discord. Streaming updates edit the
 same message. Longer text is split across messages. Detailed commands, diffs,
