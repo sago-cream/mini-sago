@@ -4,6 +4,15 @@ import type { DiscordRequest } from "../chatbot/chatbot-context";
 export const ASK_COMMAND_NAME = "ask";
 export const EPHEMERAL_MESSAGE_FLAG = 1 << 6;
 
+export type DiscordSubmittedComponent = {
+  type: number;
+  custom_id?: string;
+  value?: string;
+  values?: string[];
+  component?: DiscordSubmittedComponent;
+  components?: DiscordSubmittedComponent[];
+};
+
 export type DiscordApplicationCommandInteraction = {
   id: string;
   application_id: string;
@@ -12,6 +21,7 @@ export type DiscordApplicationCommandInteraction = {
   channel_id?: string;
   guild_id?: string;
   data?: {
+    components?: DiscordSubmittedComponent[];
     custom_id?: string;
     type?: number;
     name?: string;

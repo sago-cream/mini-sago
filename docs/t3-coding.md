@@ -70,12 +70,34 @@ without accompanying text. Replies include the referenced message's visible
 context. Text context also accompanies answers to single native task questions;
 replies with files use T3's attachment delivery.
 
-Assistant messages and plans stay visible in Discord. Streaming updates edit the
-same message. Longer text is split across messages. Detailed commands, diffs,
-artifacts, and approvals remain available in T3. Single native task questions
-can be answered by replying in Discord. Multi-question forms and tool approvals
-link to T3; a Discord reply never grants an outstanding tool approval. Ordinary image-generation requests still use the
-chat worker and return Discord attachments.
+Assistant messages stream into Discord by editing the same message; longer output
+is split without truncation. T3 activity uses these Discord adapters:
+
+| T3 activity                                    | Discord presentation and controls                                                                                                                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User questions, including async question tools | A question card with one **Answer** button per question. Each opens a form with a choice menu when options are provided, plus a free-text answer. Single-question requests also accept an ordinary Discord reply when they are the only pending request. |
+| Proposed plans                                 | A plan card with an **Open in T3** link.                                                                                                                                                                                                                 |
+| Errors                                         | An error card with an **Open in T3** link.                                                                                                                                                                                                               |
+| Permission approvals                           | An approval card linking to T3, where the action can be reviewed and approved.                                                                                                                                                                           |
+| Assistant messages                             | Streaming Markdown, including links and code blocks.                                                                                                                                                                                                     |
+
+For multi-question forms, submit each question separately. Sago saves partial
+answers across restarts and sends the complete answer set to T3 once every
+question is answered. Only the configured owner can use these controls. Each
+submission checks that the request and questions are still current in T3.
+Completed async tool activity can still have an unanswered question; Sago uses
+T3's pending request list to determine whether answers are available.
+
+Forms with more than 20 questions use T3 directly. Choice menus support up to 25
+options; larger option sets use free text, with the full choices in the card.
+Discord answers are limited to 4,000 characters per question. If delivery cannot
+be confirmed, check T3 before answering again. No additional configuration or bot
+permissions are required beyond the existing Gateway interaction setup.
+
+Detailed commands, diffs, and artifacts remain available in T3. The pending
+question API cannot approve permission requests; Discord replies and form
+submissions only send question answers. Ordinary image-generation requests still
+use the chat worker and return Discord attachments.
 
 - `status` refreshes the session's status message without running the agent.
 - `stop` or `pause` uses T3's Stop operation, including its queued work and

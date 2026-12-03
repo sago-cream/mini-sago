@@ -21,6 +21,7 @@ import {
 import {
   ChatbotConversationTracker,
   handleChatbotMention,
+  handleDeveloperInteraction,
 } from "../chatbot/chatbot";
 import {
   prewarmVoiceChatSpeech,
@@ -501,11 +502,19 @@ class InstagramGatewayClient implements VoiceGateway {
     interaction: DiscordApplicationCommandInteraction,
   ) {
     try {
+      if (
+        await handleDeveloperInteraction(
+          interaction,
+          this.config.chatbotAccess.ownerUserId,
+          this.discordRequest,
+        )
+      )
+        return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;
     } catch {
       console.error(
-        `Calendar confirmation failed for interaction ${interaction.id}.`,
+        `Component handling failed for interaction ${interaction.id}.`,
       );
       return;
     }
