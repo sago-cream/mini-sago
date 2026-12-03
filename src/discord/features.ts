@@ -271,16 +271,6 @@ export const FEATURE_DEFINITIONS = {
       tools: ["resolve_context"],
     },
   },
-  codex_usage: {
-    description:
-      "Read the answering worker's current Codex usage, remaining capacity, and reset times.",
-    access: "request",
-    capability: {
-      id: "codex_usage",
-      category: "system",
-      tools: ["get_codex_usage"],
-    },
-  },
   reaction_lookup: {
     description:
       "Read reaction counts and paginated voter accounts on a message in the current channel, including server nicknames and separate normal/burst reactions. Compare rosters by account ID; finish all pages before reporting non-voters.",
@@ -500,7 +490,7 @@ export const FEATURE_DEFINITIONS = {
   },
   image_generation: {
     description:
-      "Generate or edit images with generate_image through the worker's ChatGPT-authenticated Codex image generation. Use mediaIds for attachments, avatars, existing emojis from read_guild_emoji, or prior media outputs. Set purpose to emoji or sticker for transparent Discord-sized assets. The host sends the latest generated image back as a Discord attachment; it is also a reusable mediaId for add_guild_expression. Only add an expression when explicitly requested; editing preserves the original. Animated inputs produce a still image. Never use procedural drawing as a substitute for requested AI image generation.",
+      "Generate or edit images with generate_image through the worker's API-key-authenticated OpenAI Image API. Use mediaIds for attachments, avatars, existing emojis from read_guild_emoji, or prior media outputs. Set purpose to emoji or sticker for transparent Discord-sized assets. The host sends the latest generated image back as a Discord attachment; it is also a reusable mediaId for add_guild_expression. Only add an expression when explicitly requested; editing preserves the original. Animated inputs produce a still image. Never use procedural drawing as a substitute for requested AI image generation.",
     access: "request",
     capability: {
       id: "image_generation",

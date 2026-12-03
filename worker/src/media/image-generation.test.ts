@@ -1,17 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MediaProcessor } from "./media";
-import { ImageGenerator, nativeImageGeneration } from "./image-generation";
+import OpenAI from "openai";
+import {
+  ImageGenerator,
+  apiImageGeneration,
+  imageGenerationTool,
+  DEFAULT_IMAGE_MODEL,
+} from "./image-generation";
 import { latestGeneratedImage } from "./generated-image";
 import {
   prepareGeneratedArtifacts,
@@ -203,120 +201,116 @@ test("failed generation does not create a receipt or procedural image", async ()
   ).rejects.toThrow("unavailable");
 });
 
-async function nativeFixture(body: string) {
-  const f = await fixture();
-  const codexHome = join(f.root, "codex-home");
-  await mkdir(codexHome);
-  const codexPath = join(f.root, "codex");
-  await writeFile(codexPath, `#!${process.execPath}\n${body}`);
-  await chmod(codexPath, 0o700);
-  const directory = join(f.root, "invocation");
-  await mkdir(directory);
-  return { ...f, codexHome, codexPath, directory };
-}
-const threadId = "12345678-1234-1234-1234-123456789abc";
-
-test("native backend uses ChatGPT auth, a tool-limited process, and only its own generated image", async () => {
-  const f = await nativeFixture(`
-    const { mkdir, writeFile } = await import('node:fs/promises');
-    const dir = process.env.CODEX_HOME + '/generated_images/${threadId}';
-    await mkdir(dir, {recursive:true});
-    await writeFile(dir + '/result.png', Buffer.from('${png.toString("base64")}','base64'));
-    await writeFile(process.env.CODEX_HOME + '/invocation.json', JSON.stringify({args:process.argv.slice(2),env:process.env}));
-    console.log(JSON.stringify({type:'thread.started',thread_id:'${threadId}'}));
-  `);
-  const run = nativeImageGeneration({
-    codexHome: f.codexHome,
-    codexPath: f.codexPath,
-    model: "gpt-6.1-sol",
-  });
-  expect(
-    await run({
+test.each([false, true])(
+  "image API authenticates generation/edit requests and preserves transparency (edit %s)",
+  async (edit) => {
+    const f = await fixture();
+    const reference = join(f.root, "reference.png");
+    await writeFile(reference, png);
+    const requests: { url: string; body: unknown }[] = [];
+    const client = new OpenAI({
+      apiKey: "image-test-key",
+      fetch: async (url, init) => {
+        expect(new Headers(init?.headers).get("authorization")).toBe(
+          "Bearer image-test-key",
+        );
+        requests.push({ url: String(url), body: init?.body });
+        return Response.json({ data: [{ b64_json: png.toString("base64") }] });
+      },
+    });
+    const result = await apiImageGeneration({
+      apiKey: "image-test-key",
+      client,
+    })({
       prompt: "Make a happy emoji",
-      imagePaths: [],
-      directory: f.directory,
+      imagePaths: edit ? [reference] : [],
+      directory: f.root,
       transparentBackground: true,
-    }),
-  ).toEqual(png);
-  const invocation = JSON.parse(
-    await readFile(join(f.codexHome, "invocation.json"), "utf8"),
-  );
-  expect(invocation.args).toContain("--ignore-user-config");
-  expect(invocation.args).toContain("features.shell_tool=false");
-  expect(invocation.args).toContain("features.view_image=false");
-  expect(invocation.args).toContain("features.image_generation=true");
-  expect(invocation.args).not.toContain(
-    "--dangerously-bypass-approvals-and-sandbox",
-  );
-  expect(invocation.env).not.toHaveProperty("MINISAGO_MCP_TOKEN");
-  expect(invocation.env).not.toHaveProperty("OPENAI_API_KEY");
-  expect(
-    await Bun.file(
-      join(f.codexHome, "generated_images", threadId, "result.png"),
-    ).exists(),
-  ).toBe(false);
+    });
+    expect(result).toEqual(png);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe(
+      `https://api.openai.com/v1/images/${edit ? "edits" : "generations"}`,
+    );
+    if (edit) {
+      const body = requests[0]!.body as FormData;
+      expect(body.get("model")).toBe(DEFAULT_IMAGE_MODEL);
+      expect(body.get("background")).toBe("transparent");
+      expect(body.get("output_format")).toBe("png");
+      expect(await (body.get("image[]") as File).arrayBuffer()).toEqual(
+        png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength),
+      );
+    } else {
+      expect(JSON.parse(String(requests[0]!.body))).toMatchObject({
+        model: DEFAULT_IMAGE_MODEL,
+        background: "transparent",
+        output_format: "png",
+        n: 1,
+      });
+    }
+  },
+);
+
+test("API failures, missing images, and oversized results cannot claim success or create receipts", async () => {
+  for (const response of [
+    Response.json(
+      {
+        error: { message: "Insufficient credits", type: "insufficient_quota" },
+      },
+      { status: 429 },
+    ),
+    Response.json({ data: [] }),
+    Response.json({ data: [{ b64_json: "A".repeat(12 * 1024 * 1024) }] }),
+  ]) {
+    const f = await fixture();
+    let calls = 0;
+    const client = new OpenAI({
+      apiKey: "image-test-key",
+      fetch: async () => {
+        calls++;
+        return response;
+      },
+    });
+    const tool = imageGenerationTool(
+      new ImageGenerator(
+        f.processor,
+        f.root,
+        f.outputs,
+        apiImageGeneration({ apiKey: "image-test-key", client }),
+      ),
+    );
+    expect(tool.parameters.properties).not.toHaveProperty("apiKey");
+    expect(tool.parameters.properties).not.toHaveProperty("path");
+    const result = await tool.call({ prompt: "Draw", purpose: "emoji" });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ status: "unavailable" });
+    expect(JSON.stringify(result)).not.toContain("image-test-key");
+    expect(calls).toBe(1);
+    expect(await latestGeneratedImage(f.outputs)).toBeUndefined();
+  }
 });
 
-test("a native success claim without an image fails accurately", async () => {
-  const f = await nativeFixture(
-    `console.log(JSON.stringify({type:'thread.started',thread_id:'${threadId}'})); console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Image created!'}}));`,
-  );
-  await expect(
-    nativeImageGeneration({
-      codexHome: f.codexHome,
-      codexPath: f.codexPath,
-      model: "gpt-6.1-sol",
-    })({
-      prompt: "Generate",
-      imagePaths: [],
-      directory: f.directory,
-      transparentBackground: false,
-    }),
-  ).rejects.toThrow("no image was produced");
-});
-
-test("native output cannot escape the session folder through a symlink", async () => {
-  const f = await nativeFixture(
-    `console.log(JSON.stringify({type:'thread.started',thread_id:'${threadId}'}));`,
-  );
-  const generated = join(f.codexHome, "generated_images");
-  await mkdir(generated);
-  const privateImage = join(f.root, "private.png");
-  await writeFile(privateImage, png);
-  await symlink(f.root, join(generated, threadId));
-  await expect(
-    nativeImageGeneration({
-      codexHome: f.codexHome,
-      codexPath: f.codexPath,
-      model: "gpt-6.1-sol",
-    })({
-      prompt: "Generate",
-      imagePaths: [],
-      directory: f.directory,
-      transparentBackground: false,
-    }),
-  ).rejects.toThrow("no image was produced");
-  expect(await Bun.file(privateImage).exists()).toBe(true);
-});
-
-test("native generation is killed when the MCP request is cancelled", async () => {
-  const f = await nativeFixture(
-    `console.log(JSON.stringify({type:'thread.started',thread_id:'${threadId}'})); await Bun.sleep(10000);`,
-  );
+test("image API propagates cancellation", async () => {
   const controller = new AbortController();
-  const run = nativeImageGeneration({
-    codexHome: f.codexHome,
-    codexPath: f.codexPath,
-    model: "gpt-6.1-sol",
-  })(
-    {
-      prompt: "Generate",
-      imagePaths: [],
-      directory: f.directory,
-      transparentBackground: false,
-    },
-    controller.signal,
-  );
   controller.abort(new Error("Request cancelled"));
-  await expect(run).rejects.toThrow("Request cancelled");
+  let called = false;
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async () => {
+      called = true;
+      return Response.json({});
+    },
+  });
+  await expect(
+    apiImageGeneration({ apiKey: "test-key", client })(
+      {
+        prompt: "Draw",
+        imagePaths: [],
+        directory: "/unused",
+        transparentBackground: false,
+      },
+      controller.signal,
+    ),
+  ).rejects.toThrow("Request cancelled");
+  expect(called).toBe(false);
 });

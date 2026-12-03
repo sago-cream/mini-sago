@@ -48,10 +48,9 @@ ghcr.io/sago-cream/minisago
 ghcr.io/sago-cream/minisago-worker
 ```
 
-Oracle worker image builds resolve the latest stable Codex CLI release and
-install that exact version. Model-only PRs therefore refresh Codex on the next
-release without a separate version bump. PR CI checks T3 coding transport, delivery, access, and recovery. Published commit-tagged
-images retain their installed version for rollback.
+Worker images use the OpenAI API directly and do not install Codex CLI.
+PR CI checks T3 coding transport, delivery, access, and recovery. Published
+commit-tagged images retain their dependencies for rollback.
 
 For a general self-host, run the core image with the hosted-service variables,
 persist `/app/state`, expose port `3000` through an HTTPS reverse proxy, and run
@@ -167,7 +166,7 @@ secrets live under `/srv/sago-cloud/secrets`. Only the core container joins
 persistent volumes:
 
 - bot monitor, reminder, custom-status, and webhook state;
-- worker Codex and GitHub CLI state;
+- optional worker Skillbook and GitHub CLI state;
 - worker traces; and
 - preserved worker storage and the independent T3 environment state.
 
@@ -192,8 +191,8 @@ Also verify the relevant behavior after risky changes:
 - check scheduled state files remain under `/app/state`.
 
 The Oracle container also exposes an internal `GET /health` endpoint on port
-`8081`. Its Docker health check verifies the bridge connection, Codex login,
-and Codex app-server sessions; the port is not published publicly.
+`8081`. Its Docker health check verifies the bridge connection and API-key
+configuration; the port is not published publicly.
 
 ## Voice diagnostics dashboard
 
@@ -339,14 +338,15 @@ to install, check or restore these copies.
 
 1. Check `/api/health` for connected, available, capacity, active, and Mac
    status.
-2. Inspect worker logs for authentication, protocol-version, Codex-login, or
+2. Inspect worker logs for authentication, protocol-version, API-key, or
    reconnect failures.
-   A container marked unhealthy has also failed its local bridge, Codex login,
-   or Codex app-server check.
+   A container marked unhealthy has failed its local bridge or API configuration
+   check.
 3. Verify the worker and hosted service use the matching profile secret.
-4. Confirm Codex authentication and account capacity.
+4. Confirm OpenAI API access, model permissions, and quota.
 5. Restart only the affected worker after correcting configuration.
 
+Chat and voice never fail over to the Mac helper.
 Requests received while every compatible worker is unavailable are not queued;
 ask the requester to retry.
 
@@ -367,7 +367,6 @@ Run from the checkout root:
 
 ```bash
 docker compose --project-directory . -f deploy/compose.worker.yaml logs -f worker
-docker compose --project-directory . -f deploy/compose.worker.yaml exec worker codex login status
 docker compose --project-directory . -f deploy/compose.worker.yaml exec worker gh auth status
 docker compose --project-directory . -f deploy/compose.worker.yaml up -d --force-recreate
 ```

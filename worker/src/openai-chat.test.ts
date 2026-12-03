@@ -229,3 +229,248 @@ test("cancels before connecting tools or sending an API request", async () => {
   ).rejects.toThrow();
   expect(calls).toBe(0);
 });
+
+test("worker-local tools participate in the API tool loop without a subprocess", async () => {
+  let requests = 0;
+  const traces: ChatbotMcpTraceCall[] = [];
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      requests++;
+      if (requests === 1) {
+        expect(body.tools).toContainEqual({
+          type: "function",
+          name: "minisago_media__generate_image",
+          description: "Generate",
+          parameters: { type: "object" },
+          strict: false,
+        });
+        return streamResponse([
+          {
+            type: "function_call",
+            name: "minisago_media__generate_image",
+            call_id: "image-call",
+            arguments: '{"prompt":"Draw"}',
+          },
+        ]);
+      }
+      expect(body.input).toContainEqual({
+        type: "function_call_output",
+        call_id: "image-call",
+        output: [
+          {
+            type: "input_text",
+            text: '{"status":"complete","mediaId":"image-result"}',
+          },
+        ],
+      });
+      return streamResponse(answer('{"reply":"Done"}'));
+    },
+  });
+  expect(
+    await runOpenAIChat({
+      ...options,
+      client,
+      onMcpToolCall: (call) => traces.push(call),
+      localTools: [
+        {
+          name: "minisago_media__generate_image",
+          traceName: "generate_image",
+          description: "Generate",
+          parameters: { type: "object" },
+          async call(args, signal) {
+            expect(args).toEqual({ prompt: "Draw" });
+            expect(signal?.aborted).not.toBe(true);
+            const result = { status: "complete", mediaId: "image-result" };
+            return {
+              content: [{ type: "text", text: JSON.stringify(result) }],
+              structuredContent: result,
+            };
+          },
+        },
+      ],
+    }),
+  ).toBe('{"reply":"Done"}');
+  expect(traces).toEqual([
+    {
+      name: "generate_image",
+      arguments: { prompt: "Draw" },
+      status: "complete",
+    },
+  ]);
+});
+
+test("all hosted job kinds require an API key before workspace or runtime setup", async () => {
+  const { runCodexJob } = await import("./codex");
+  const base = {
+    id: "test",
+    requesterUserId: "owner",
+    channelId: "channel",
+    requestMessageId: "message",
+    request: "Hello",
+    messages: [],
+  };
+  const runOptions = {
+    chatbotAccess: {
+      ownerUserId: "owner",
+      guildIds: new Set<string>(),
+      channelIds: new Set<string>(),
+      roleIds: new Set<string>(),
+    },
+    macFileRoots: [],
+    mcpUrl: "http://unavailable",
+    sandboxUrl: "http://unavailable",
+  };
+  for (const job of [
+    {
+      ...base,
+      purpose: "answer",
+      executionRoute: "chat",
+      mcpAccessToken: "token",
+    },
+    {
+      ...base,
+      purpose: "answer",
+      executionRoute: "chat",
+      mcpAccessToken: "token",
+      streamReply: true,
+    },
+    {
+      ...base,
+      purpose: "answer",
+      executionRoute: "mac",
+      mcpAccessToken: "token",
+    },
+    { ...base, purpose: "execution_route" },
+    {
+      ...base,
+      purpose: "social_action",
+      availableTools: [],
+      socialActionCandidateMessageIds: [],
+    },
+    { ...base, purpose: "x_post_digest" },
+  ] as import("../../contracts/worker-contract").CodexJob[]) {
+    await expect(runCodexJob(job, runOptions)).rejects.toThrow(
+      "OPENAI_API_KEY is required",
+    );
+  }
+});
+
+test("Mac file requests use the API and bounded filename tool, including final file delivery", async () => {
+  const { runCodexJob } = await import("./codex");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const root = await mkdtemp(join(tmpdir(), "minisago-api-mac-"));
+  const path = join(root, "report.txt");
+  await writeFile(path, "Requested file contents");
+  const host = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      if (request.method === "GET") return new Response(null, { status: 405 });
+      if (request.method === "DELETE")
+        return new Response(null, { status: 200 });
+      const body = (await request.json()) as any;
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result:
+          body.method === "initialize"
+            ? {
+                protocolVersion: "2025-03-26",
+                capabilities: { tools: {} },
+                serverInfo: { name: "host", version: "1" },
+              }
+            : { tools: [] },
+      });
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  const mockFetch = Object.assign(
+    (input: any, init?: RequestInit) =>
+      (input instanceof Request ? input.url : String(input)).startsWith(
+        "https://api.nthusa.tw/",
+      )
+        ? Promise.resolve(new Response("Unavailable", { status: 503 }))
+        : originalFetch(input, init),
+    originalFetch,
+  );
+  globalThis.fetch = mockFetch;
+  const traces: ChatbotMcpTraceCall[] = [];
+  let calls = 0;
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      calls++;
+      if (calls === 1) {
+        expect(
+          body.tools.some(
+            (tool: any) => tool.name === "mac_files__search_files",
+          ),
+        ).toBe(true);
+        return streamResponse([
+          {
+            type: "function_call",
+            name: "mac_files__search_files",
+            call_id: "files-call",
+            arguments: '{"query":"report"}',
+          },
+        ]);
+      }
+      expect(JSON.stringify(body.input)).toContain(path);
+      return streamResponse(
+        answer(
+          JSON.stringify({
+            reply: "I found your report.",
+            reaction: null,
+            referenceResolution: [],
+            files: [path],
+          }),
+        ),
+      );
+    },
+  });
+  try {
+    const result = await runCodexJob(
+      {
+        id: "mac-file",
+        purpose: "answer",
+        requesterUserId: "owner",
+        executionRoute: "mac",
+        mcpAccessToken: "host-token",
+        channelId: "channel",
+        requestMessageId: "message",
+        request: "Find report.txt on my Mac",
+        messages: [],
+      },
+      {
+        chatApiKey: "test-key",
+        chatClient: client,
+        chatbotAccess: {
+          ownerUserId: "owner",
+          guildIds: new Set(),
+          channelIds: new Set(),
+          roleIds: new Set(),
+        },
+        macFileRoots: [root],
+        mcpUrl: String(host.url),
+        sandboxUrl: "http://unused",
+        onMcpToolCall: (call) => traces.push(call),
+      },
+    );
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]?.filename).toBe("report.txt");
+    expect(Buffer.from(result.files[0]!.data, "base64").toString()).toBe(
+      "Requested file contents",
+    );
+    expect(traces[0]?.name).toBe("search_files");
+    expect(calls).toBe(2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    host.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});

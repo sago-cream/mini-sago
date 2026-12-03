@@ -200,7 +200,7 @@ export function supplementalCapabilities({
     featureCapability("image_generation", {
       availability: "conditional",
       condition:
-        "A compatible Linux worker with a ChatGPT-authenticated Codex CLI is required. Outputs are returned as Discord attachments and reusable media IDs.",
+        "A compatible Linux worker with OpenAI Image API access is required. Outputs are returned as Discord attachments and reusable media IDs.",
     }),
   );
   if (isOwner && availableRepositories.length > 0) {
@@ -1212,7 +1212,6 @@ async function handleChatbotMentionRequest({
           : {}),
         ...(drive ? { drive } : {}),
         ...(mail ? { mail } : {}),
-        getCodexUsage: () => workflow.getCodexUsage(),
         ...(quietTracker
           ? {
               pauseChannelActivity: (durationMinutes?: number) =>
@@ -1564,7 +1563,7 @@ async function handleChatbotMentionRequest({
             featureCapability("image_generation", {
               availability: "conditional",
               condition:
-                "A compatible Linux worker with a ChatGPT-authenticated Codex CLI is required.",
+                "A compatible Linux worker with OpenAI Image API access is required.",
             }),
           ],
           availableRepositories: codingRepositories,
@@ -1617,10 +1616,7 @@ async function handleChatbotMentionRequest({
           executionRoute === "oracle"
             ? { status: "accepted" as const }
             : workflow.route(
-                [
-                  "chat",
-                  ...(executionRoute === "mac" ? (["mac"] as const) : []),
-                ],
+                executionRoute === "mac" ? ["mac"] : ["chat"],
                 selectedRepository,
               );
         if (workerRoute.status !== "accepted") {

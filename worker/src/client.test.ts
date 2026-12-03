@@ -25,7 +25,7 @@ describe("worker failure reporting", () => {
   });
 
   test("classifies failures without exposing their details to Discord", () => {
-    expect(failureKindForCause("Codex worker is busy.")).toBe("unavailable");
+    expect(failureKindForCause("API worker is busy.")).toBe("unavailable");
     expect(failureKindForCause("Codex request timed out.")).toBe("timeout");
     expect(failureKindForCause("Malformed output")).toBe("internal");
     expect(failureKindForCause("Network timeout", true)).toBe("internal");
@@ -116,3 +116,23 @@ test("worker session monitoring starts while the initial Skillbook sync is pendi
     await pending;
   }
 });
+
+test.each([undefined, "test-key"])(
+  "worker health requires API configuration (%s)",
+  async (chatApiKey) => {
+    const { MacAgentClient } = await import("./client");
+    const client = Object.assign(Object.create(MacAgentClient.prototype), {
+      config: { chatApiKey },
+      unlocked: true,
+      authenticated: true,
+      socket: { readyState: WebSocket.OPEN },
+      currentJobs: new Map(),
+    }) as InstanceType<typeof MacAgentClient>;
+    expect(client.health()).toMatchObject({
+      ok: Boolean(chatApiKey),
+      bridge: true,
+      chatBackend: "openai-api",
+      apiConfigured: Boolean(chatApiKey),
+    });
+  },
+);

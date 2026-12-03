@@ -1,6 +1,6 @@
 # Security
 
-MiniSago treats the hosted Discord service as the authority boundary and Codex
+MiniSago treats the hosted Discord service as the authority boundary and model
 workers as constrained executors. Model output never grants its own
 permissions.
 
@@ -20,7 +20,7 @@ permissions.
 | Approved Gmail mailbox search and read     | Registered guild/channel + roles | Registered guild/channel + roles; owner DM |
 
 The hosted service checks requester identity before dispatch. The worker checks
-the declared capabilities again before Codex runs. Authorization never depends
+the declared capabilities again before model execution. Authorization never depends
 on matching phrases in the request.
 
 The shared feature registry declares request, owner-only, and registered access.
@@ -72,9 +72,9 @@ requester, guild, member, or channel.
 MiniSago captures voice-channel audio only after a member explicitly asks her
 to join. A private Whisper service on the same host transcribes each bounded
 utterance with the bundled model. The bot deletes temporary audio and sends only
-the transcript to the configured Codex worker as a normal answer job. A private
+the transcript to the configured API worker as a normal answer job. A private
 VOICEVOX engine on the same host synthesizes spoken replies with the Nekotsuka
-Bi voice. Raw voice audio never reaches Codex or an external speech API;
+Bi voice. Raw voice audio never reaches the language model or an external speech API;
 transcripts and answers follow the normal trace retention policy below.
 
 Members may add emojis or stickers from request media, copy emojis, and rename
@@ -90,11 +90,12 @@ Oracle and Mac use independent random bridge secrets of at least 32 bytes. The
 secret selects a fixed server-owned profile; workers cannot raise their own
 capabilities or priority.
 
-Every worker Codex run ignores normal user configuration, memories, plugins, and
-user-configured MCP servers. Chat jobs cannot read installed skills, have
-restricted filesystem access, and have no general network permission outside
-Codex's own web search and MiniSago's MCP server. Image generation uses the
-bounded media MCP described below.
+Hosted model jobs call the OpenAI API with a worker-owned API key. Models receive
+only request-scoped instructions, context, and bounded tools; no general shell,
+local user configuration, memories, plugins, or repository instructions are loaded.
+Tools enforce filesystem and network limits independently of model output.
+The container handles all chat/voice jobs. The optional Mac helper handles only
+explicit owner file requests and cannot serve as chat fallback.
 
 Owner coding runs in a separate T3 environment under that account's normal
 provider and project permissions. Its skills, tools, and instruction discovery
@@ -106,7 +107,7 @@ dedicated service token kept by the hosted service. The model receives typed
 read and edit tools, never the token or raw database access. Locked schedule
 items remain immutable.
 
-The Linux worker uses Codex's Bubblewrap sandbox inside the container.
+The Linux worker's Python broker uses Bubblewrap inside a separate container.
 Production allows only its required namespace and mount syscalls and loads the
 dedicated AppArmor profile. The worker process remains unprivileged.
 
@@ -149,17 +150,13 @@ dimension, and 40 megapixels. Commands use fixed local protocols, two threads,
 and a 45-second deadline. Presets further limit generated clips to 15 seconds
 for GIF, 30 seconds for MP4, and 120 seconds for MP3.
 
-`generate_image` sends the requested prompt and selected image references to
-Codex's built-in image generator using the worker's existing ChatGPT login.
-Its separate Codex process ignores user config and project instructions, has
-shell execution, image-file browsing, web search, hooks, memories, and delegation
-disabled, and receives no Discord/MCP bearer token, GitHub token, or API key.
-The model can read only its prepared reference folder and minimal runtime files;
-there is no general command-network access. The generator is limited to four
-minutes, five references totaling 40 MB, and one PNG of at most 8 MB. The host
-reads only that invocation's generated-image directory and removes its temporary
-copy after publication. Normal chat uses the typed MCP instead of exposing a
-second direct native generation path.
+`generate_image` sends the requested prompt and selected image references directly
+to the OpenAI Image API. Its credentials remain in the worker process, outside
+media MCP and Python. The generator has no shell, browsing, or delegation tools.
+It is limited to four minutes, five references totaling 40 MB, and one PNG of at
+most 8 MB. Only validated request-local media IDs can supply references. Temporary
+reference copies are removed on completion or failure; generated images use the
+normal scoped media registry and delivery receipts.
 
 `read_guild_emoji` registers an exact emoji's Discord CDN PNG without exposing
 its URL. Community reads recheck shared-guild membership before downloading;
@@ -225,8 +222,8 @@ and privacy policy rather than adopting the hosted service's contact details.
 
 ## API chat credentials
 
-With `OPENAI_API_KEY` configured, the worker calls the regular OpenAI Responses
-API directly. The API key stays in the worker process and never enters prompts,
+`OPENAI_API_KEY` is required for every hosted model job. The worker calls the
+regular OpenAI Responses and Image APIs directly, with no subscription fallback. The API key stays in the worker process and never enters prompts,
 MCP subprocess environments, Codex environments, Discord messages, or traces.
 Tools are advertised per request and executed through the existing MCP clients;
 the host retains requester identity, channel permissions, and action checks.

@@ -15,38 +15,19 @@ import {
   ARTIFACT_ANSWER_OUTPUT_SCHEMA,
   ANSWER_OUTPUT_SCHEMA,
   assertChatbotJobAllowed as assertChatbotJobAllowedWithConfig,
-  buildSeatbeltProfile,
-  CHAT_LOCAL_TOOLS_CONFIG,
-  CHANNEL_QUIET_MCP_APPROVAL_CONFIG,
-  CHANNEL_MESSAGE_MCP_APPROVAL_CONFIG,
-  MEMBER_MENTIONS_MCP_APPROVAL_CONFIG,
   canUseMacFiles as canUseMacFilesWithConfig,
   canUseMediaTools,
-  codexFailureMessage,
-  codexEnvironment,
+  toolEnvironment,
   codexProfileForJob as codexProfileForJobWithConfig,
   COMMUNITY_CHATBOT_PROFILE,
-  developerFilesystemPermissions,
-  EMOJI_RENAME_MCP_APPROVAL_CONFIG,
-  EXPRESSION_ADD_MCP_APPROVAL_CONFIG,
-  SERVER_MEMORY_MCP_APPROVAL_CONFIG,
   MAC_FILE_ANSWER_OUTPUT_SCHEMA,
   macFilesMcpConfig,
   mediaMcpConfig,
-  minisagoMcpApprovalMode,
-  NTHU_CAMPUS_MCP_URL,
-  nthuCampusMcpConfig,
   outputSchemaForJob,
   OWNER_ROUTER_PROFILE,
-  parseFinalResponse,
   runCodexJob,
-  progressForCodexEvent,
   SOCIAL_ACTION_PROFILE,
   StreamingReplyParser,
-  TRIP_PLAN_EDIT_MCP_APPROVAL_CONFIG,
-  CALENDAR_CREATE_MCP_APPROVAL_CONFIG,
-  CALENDAR_EDIT_MCP_APPROVAL_CONFIG,
-  usesOuterSeatbelt,
   VOICE_CHATBOT_PROFILE,
   VOICE_ANSWER_OUTPUT_SCHEMA,
 } from "./codex";
@@ -129,7 +110,7 @@ function oracleJob(overrides: Partial<OracleAnswerJob> = {}): OracleAnswerJob {
   };
 }
 
-describe("Codex chatbot runner", () => {
+describe("Chatbot API runner", () => {
   test("streams decoded text from the structured voice reply", () => {
     const deltas: string[] = [];
     const parser = new StreamingReplyParser((delta) => deltas.push(delta));
@@ -139,115 +120,6 @@ describe("Codex chatbot runner", () => {
     parser.push('だよ。","ignored":true}');
 
     expect(deltas.join("")).toBe("今日は晴れ。\n次は猫だよ。");
-  });
-
-  test("turns Codex JSONL into bounded public progress", () => {
-    expect(
-      progressForCodexEvent(
-        JSON.stringify({ type: "thread.started", thread_id: "019-session" }),
-      ),
-    ).toEqual({
-      phase: "preparing",
-      summary: "Codex session started.",
-      sessionId: "019-session",
-    });
-    expect(
-      progressForCodexEvent(
-        JSON.stringify({
-          type: "item.completed",
-          item: { type: "file_change" },
-        }),
-      ),
-    ).toEqual({
-      phase: "implementing",
-      summary: "Updated the working tree.",
-    });
-    expect(
-      progressForCodexEvent(
-        JSON.stringify({
-          type: "item.completed",
-          item: { type: "reasoning", text: "Inspecting the bridge." },
-        }),
-      ),
-    ).toBeUndefined();
-    expect(
-      progressForCodexEvent(
-        JSON.stringify({
-          type: "item.completed",
-          item: { type: "agent_message", text: "I found the relevant code." },
-        }),
-      ),
-    ).toEqual({
-      phase: "reviewing",
-      summary: "I found the relevant code.",
-      kind: "trace",
-    });
-    expect(progressForCodexEvent("not-json")).toBeUndefined();
-  });
-
-  test("pre-approves bounded MCP mutations", () => {
-    expect(EXPRESSION_ADD_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.add_guild_expression.approval_mode="approve"',
-    );
-    expect(EMOJI_RENAME_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.rename_guild_emoji.approval_mode="approve"',
-    );
-    expect(CHANNEL_MESSAGE_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.send_channel_message.approval_mode="approve"',
-    );
-    expect(MEMBER_MENTIONS_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.mention_members.approval_mode="approve"',
-    );
-    expect(SERVER_MEMORY_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.manage_server_memory.approval_mode="approve"',
-    );
-    expect(CHANNEL_QUIET_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.pause_channel_activity.approval_mode="approve"',
-    );
-    expect(TRIP_PLAN_EDIT_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.edit_trip_plan.approval_mode="approve"',
-    );
-  });
-
-  test("pre-approves calendar mutations scoped by the host for community members", () => {
-    expect(CALENDAR_CREATE_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.create_calendar_event.approval_mode="approve"',
-    );
-    expect(CALENDAR_EDIT_MCP_APPROVAL_CONFIG).toBe(
-      'mcp_servers.minisago.tools.edit_calendar_event.approval_mode="approve"',
-    );
-  });
-
-  test("pre-approves all request-scoped MCP tools for the owner", () => {
-    expect(minisagoMcpApprovalMode(job, ACCESS_CONFIG)).toBe("auto");
-    expect(
-      minisagoMcpApprovalMode(
-        { ...job, requesterUserId: ACCESS_CONFIG.ownerUserId },
-        ACCESS_CONFIG,
-      ),
-    ).toBe("approve");
-  });
-
-  test("removes the local shell from chat runs", () => {
-    expect(CHAT_LOCAL_TOOLS_CONFIG).toBe("features.shell_tool=false");
-  });
-
-  test("connects ordinary answers to the public NTHU campus MCP", () => {
-    expect(NTHU_CAMPUS_MCP_URL).toBe("https://api.nthusa.tw/mcp");
-    expect(nthuCampusMcpConfig()).toEqual({
-      arguments: [
-        "--config",
-        'mcp_servers.nthusa.url="https://api.nthusa.tw/mcp"',
-        "--config",
-        "mcp_servers.nthusa.required=false",
-        "--config",
-        'mcp_servers.nthusa.default_tools_approval_mode="approve"',
-        "--config",
-        "mcp_servers.nthusa.startup_timeout_sec=10",
-        "--config",
-        "mcp_servers.nthusa.tool_timeout_sec=30",
-      ],
-    });
   });
 
   test("injects the request-local media server into Linux chat and coding answers", () => {
@@ -281,7 +153,7 @@ describe("Codex chatbot runner", () => {
         "--config",
         'mcp_servers.minisago_media.args=["/app/worker/src/media/media-mcp.ts"]',
         "--config",
-        'mcp_servers.minisago_media.env_vars=["MINISAGO_MEDIA_MANIFEST","MINISAGO_SANDBOX_URL","MINISAGO_MCP_URL","MINISAGO_MCP_TOKEN","MINISAGO_MEDIA_DEVELOPER","MINISAGO_IMAGE_CODEX_PATH","MINISAGO_IMAGE_CODEX_HOME","MINISAGO_IMAGE_MODEL"]',
+        'mcp_servers.minisago_media.env_vars=["MINISAGO_MEDIA_MANIFEST","MINISAGO_SANDBOX_URL","MINISAGO_MCP_URL","MINISAGO_MCP_TOKEN","MINISAGO_MEDIA_DEVELOPER"]',
         "--config",
         "mcp_servers.minisago_media.required=true",
         "--config",
@@ -297,9 +169,6 @@ describe("Codex chatbot runner", () => {
         MINISAGO_MCP_URL: "https://sago.example/api/chatbot/mcp",
         MINISAGO_MCP_TOKEN: "token-1",
         MINISAGO_MEDIA_DEVELOPER: "0",
-        MINISAGO_IMAGE_CODEX_PATH: "",
-        MINISAGO_IMAGE_CODEX_HOME: "",
-        MINISAGO_IMAGE_MODEL: "",
       },
     });
     expect(
@@ -338,33 +207,6 @@ describe("Codex chatbot runner", () => {
           '["/Users/hsi/Documents","/Users/hsi/Downloads"]',
       },
     });
-  });
-
-  test("gives developer tools their read-only sandbox dependencies", () => {
-    expect(
-      developerFilesystemPermissions(
-        "/home/bun/.codex",
-        [
-          "/workspace/worktrees/job-1/bin",
-          "/home/bun/.config/gh",
-          "/workspace/worktrees/job-1/bin",
-        ],
-        ["/workspace/worktrees/job-1/sago-cream/mini-sago/.git"],
-        "linux",
-      ),
-    ).toBe(
-      '{":minimal"="read","/proc"="read","/home/bun/.codex/skills"="read","/workspace/worktrees/job-1/bin"="read","/home/bun/.config/gh"="read","/workspace/worktrees/job-1/sago-cream/mini-sago/.git"="write",":workspace_roots"={"."="write"}}',
-    );
-    expect(
-      developerFilesystemPermissions(
-        "/Users/hsi/Library/Application Support/MiniSago/codex-home",
-        ["/Library/MiniSago"],
-        [],
-        "darwin",
-      ),
-    ).toBe(
-      '{":minimal"="read","/Users/hsi/Library/Application Support/MiniSago/codex-home/skills"="read","/Library/MiniSago"="read",":workspace_roots"={"."="write"}}',
-    );
   });
 
   test("selects the profile for each job purpose and route", () => {
@@ -484,102 +326,6 @@ describe("Codex chatbot runner", () => {
     expect(prompt).not.toContain("its ID is in artifacts");
     expect(outputSchemaForJob(macJob)).toBe(MAC_FILE_ANSWER_OUTPUT_SCHEMA);
     expect(MAC_FILE_ANSWER_OUTPUT_SCHEMA.properties.files.maxItems).toBe(1);
-  });
-
-  test("reports structured Codex failures before stderr warnings", () => {
-    expect(
-      codexFailureMessage(
-        [
-          '{"type":"error","message":"invalid schema"}',
-          '{"type":"turn.failed","error":{"message":"actual API failure"}}',
-        ].join("\n"),
-        "misleading warning",
-        1,
-      ),
-    ).toBe("actual API failure");
-  });
-
-  test("allows only the curated MCP surface in read-only chat", () => {
-    const calls: ChatbotMcpTraceCall[] = [];
-    const response = parseFinalResponse(
-      [
-        JSON.stringify({
-          type: "item.completed",
-          item: {
-            id: "tool-2",
-            type: "mcp_tool_call",
-            server: "minisago_media",
-            tool: "transform_image",
-            arguments: { mediaId: "attachment-1", width: 320 },
-            result: {
-              structured_content: {
-                status: "complete",
-                mediaId: "media-result.webp",
-              },
-            },
-            status: "completed",
-          },
-        }),
-        JSON.stringify({
-          type: "item.completed",
-          item: {
-            id: "tool-1",
-            type: "mcp_tool_call",
-            server: "minisago",
-            tool: "resolve_context",
-            arguments: {
-              historyCount: 0,
-              queries: [{ content: "launch" }],
-            },
-            result: {
-              structured_content: {
-                search: {
-                  status: "complete",
-                  results: [{ id: "message-1" }],
-                },
-              },
-            },
-            status: "completed",
-          },
-        }),
-        JSON.stringify({
-          type: "item.completed",
-          item: {
-            id: "answer-1",
-            type: "agent_message",
-            text: '{"reply":"found it","reaction":null}',
-          },
-        }),
-      ].join("\n"),
-      false,
-      (call) => calls.push(call),
-    );
-
-    expect(response).toBe('{"reply":"found it","reaction":null}');
-    expect(calls).toEqual([
-      {
-        name: "media.transform_image",
-        arguments: { mediaId: "attachment-1", width: 320 },
-        status: "completed",
-      },
-      {
-        name: "resolve_context",
-        arguments: {
-          historyCount: 0,
-          queries: [{ content: "launch" }],
-        },
-        resultCount: 1,
-        status: "completed",
-      },
-    ]);
-    expect(() =>
-      parseFinalResponse(
-        JSON.stringify({
-          type: "item.completed",
-          item: { type: "command_execution" },
-        }),
-      ),
-    ).toThrow("disabled local tool");
   });
 
   test("rechecks requester capabilities at the worker boundary", () => {
@@ -805,75 +551,23 @@ describe("Codex chatbot runner", () => {
     expect(prompt).not.toContain("<ignored_attachments>");
   });
 
-  test("allows only the selected Codex executable to spawn", () => {
-    const profile = buildSeatbeltProfile(
-      '/Applications/ChatGPT "Beta"/Contents/Resources/codex',
-    );
-
-    expect(profile).toContain("(deny process-exec)");
-    expect(profile).toContain(
-      '(allow process-exec (literal "/Applications/ChatGPT \\"Beta\\"/Contents/Resources/codex"))',
-    );
-  });
-
-  test("lets Codex apply its own sandbox for Mac file commands", () => {
-    expect(usesOuterSeatbelt(false, false, "darwin")).toBe(true);
-    expect(usesOuterSeatbelt(false, true, "darwin")).toBe(false);
-    expect(usesOuterSeatbelt(true, false, "darwin")).toBe(false);
-    expect(usesOuterSeatbelt(false, false, "linux")).toBe(false);
-  });
-
-  test("keeps the Codex launcher and Bun Node shim on the restricted path", () => {
-    const environment = codexEnvironment(
-      "/tmp/codex-home",
-      "/usr/local/bin/codex",
-    );
-
-    expect(environment.CODEX_HOME).toBe("/tmp/codex-home");
-    expect(environment.PATH.split(":")).toContain("/usr/local/bin");
-    expect(environment.PATH.split(":")).toContain(
-      "/usr/local/bun-node-fallback-bin",
-    );
-    expect(environment.PATH.split(":")).toContain("/usr/bin");
-  });
-
-  test("uses the request-local temporary directory", () => {
-    const environment = codexEnvironment(
-      "/tmp/codex-home",
-      "/usr/local/bin/codex",
-      false,
-      {},
-      { TMPDIR: "/tmp/minisago-chatbot-1/outputs" },
-    );
-
-    expect(environment.TMPDIR).toBe("/tmp/minisago-chatbot-1/outputs");
-  });
-
-  test("keeps worker chat isolated from developer credentials", () => {
-    const environment = codexEnvironment(
-      "/tmp/codex-home",
-      "/usr/local/bin/codex",
-      false,
-      { MINISAGO_GITHUB_CONFIG_DIR: "/tmp/github-config", GH_TOKEN: "private" },
-      { MINISAGO_MCP_TOKEN: "ephemeral-token" },
-    );
+  test("keeps MCP subprocesses isolated from provider credentials", () => {
+    const environment = toolEnvironment();
+    expect(environment.PATH).toContain("/usr/bin:/bin");
+    expect(environment.OPENAI_API_KEY).toBeUndefined();
+    expect(environment.CODEX_HOME).toBeUndefined();
     expect(environment.GH_TOKEN).toBeUndefined();
-    expect(environment.MINISAGO_GITHUB_CONFIG_DIR).toBeUndefined();
-    expect(environment.MINISAGO_MCP_TOKEN).toBe("ephemeral-token");
+    expect(environment.MINISAGO_MCP_TOKEN).toBeUndefined();
   });
 });
 
-test("rejects owner coding before preparing a worker workspace or launching Codex", async () => {
+test("rejects owner coding before preparing a worker workspace or calling the model", async () => {
   await expect(
     runCodexJob(oracleJob({ requesterUserId: ACCESS_CONFIG.ownerUserId }), {
       chatbotAccess: ACCESS_CONFIG,
-      codexHome: "/unused",
-      codexPath: "/unused",
-      githubConfigDir: "/unused",
       macFileRoots: [],
       mcpUrl: "http://unused",
       sandboxUrl: "http://unused",
-      workspaceRoot: "/unused",
     }),
   ).rejects.toThrow("Coding sessions run in T3");
 });

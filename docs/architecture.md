@@ -2,8 +2,9 @@
 
 MiniSago separates Discord authority from model execution. The hosted service
 owns identity, permissions, context retrieval, and Discord actions. Authenticated
-workers connect outbound and use the OpenAI Responses API or Codex for chat,
-with Codex handling bounded Mac requests.
+workers connect outbound and use the OpenAI Responses and Image APIs.
+The container handles chat and voice; an optional Mac helper handles bounded file
+requests only.
 Owner coding connects directly to an independently running T3 environment.
 
 ## Deployment topology
@@ -14,18 +15,17 @@ flowchart LR
     D --> H["Hosted service<br/>authorization, context, actions"]
     H --> W["Reserved outbound<br/>WebSocket workflow"]
     W --> O["Oracle worker<br/>chat"]
-    W -. "fallback or Mac-only" .-> M["Mac helper<br/>chat, mac"]
-    O --> A["OpenAI Responses API<br/>when OPENAI_API_KEY is configured"]
-    O --> C["Codex<br/>default chat and image generation"]
-    M --> C
+    W -. "explicit file requests only" .-> M["Mac helper<br/>file search and delivery"]
+    O --> A["OpenAI Responses and Image APIs<br/>API key required"]
+    M --> A
     H --> T["T3 environment<br/>coding sessions and workspaces"]
     T <--> UI["T3 UI"]
     H --> S[("Monitor and webhook state")]
-    O --> V[("Codex, GitHub, repository,<br/>and trace volumes")]
+    O --> V[("Skillbook, GitHub,<br/>and trace volumes")]
 ```
 
-Workers expose no public port. Oracle is the preferred always-on worker; the
-Mac helper is a fallback and handles explicitly requested local Mac resources.
+Workers expose no public port. The always-on container handles chat and voice. The
+Mac helper handles explicitly requested local files only and is never chat fallback.
 
 ## Components
 
@@ -40,17 +40,17 @@ coordination, and persistent feature and subscription settings.
 
 Bridge secrets determine each worker's profile:
 
-| Profile | Capabilities  | Selection                               |
-| ------- | ------------- | --------------------------------------- |
-| Oracle  | `chat`        | Preferred when compatible and available |
-| Mac     | `chat`, `mac` | Fallback or explicit Mac target         |
+| Profile   | Capabilities | Selection                             |
+| --------- | ------------ | ------------------------------------- |
+| Container | `chat`       | All chat, voice, routing, and digests |
+| Mac       | `mac`        | Explicit owner file requests only     |
 
 Workers advertise capacity. A workflow reserves a worker through chat routing
 and answering. API chat uses stateless Responses requests with locally retained
 encrypted reasoning for tool continuations, and request-local MCP clients.
-Codex conversations have isolated configuration and request
-credentials. Linux chat can reuse an app-server process while creating and
-cleaning up a separate conversation and workspace per answer.
+Every model job requires an API key. The worker creates and cleans up a separate
+attachment workspace per answer; it never uses a subscription-authenticated Codex
+process for hosted bot output.
 
 T3 owns coding sessions, providers, project defaults, worktrees, and history.
 The host's OAuth MCP client creates and messages ordinary T3 threads. A small
@@ -95,7 +95,7 @@ minutes and bind to one workflow's requester, guild, channel, worker profile,
 and repository. `resolve_context` batches history, guild search, member lookup,
 and previous-answer metadata in parallel.
 
-Other tools cover usage, reminders, voice, owner messaging, and expression
+Other tools cover reminders, voice, owner messaging, and expression
 management. The request's capability catalog lists available and conditional
 conversation, attachment, reaction, development, Mac, and MCP features.
 Owner-only features are omitted for other requesters; the host binds identity
@@ -158,7 +158,7 @@ Every model call has three layers:
 Routing and answering share Discord message normalization, including forwarded
 snapshots on replies, and attachment preparation. Both receive image inputs and
 bounded extracted text. Jev classifies only the execution route for text-only
-context; the Codex router resolves the starting repository before thread creation.
+context; the API router resolves the starting repository before thread creation.
 
 T3 coding follows its provider and project instruction discovery. Chat jobs
 disable implicit repository guidance.
@@ -177,7 +177,7 @@ self-introductions mark the self-name for host validation. Other unmarked
 self-names get one tool-free, networkless repair attempt; unresolved violations
 are rejected.
 
-Codex memories are disabled. The host instead maintains a small curated memory
+The host maintains a small curated memory
 file per guild, injected as bounded untrusted context with stable entry IDs.
 Authorized members can teach or correct durable server vocabulary and facts.
 Temporary, uncertain, sensitive, or behavioral content is excluded. The

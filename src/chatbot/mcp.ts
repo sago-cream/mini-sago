@@ -74,7 +74,6 @@ import type {
   ChatbotMessage,
   ChatbotMediaRef,
   ChatbotTraceContext,
-  CodexUsageSnapshot,
 } from "../../contracts/worker-contract";
 import type { TripPlanEditInput, TripPlanReadInput } from "./trip-planner";
 import {
@@ -443,7 +442,6 @@ export type ChatbotMcpSessionHandlers = {
     pausedUntil: string;
     durationMinutes: number;
   };
-  getCodexUsage?: () => Promise<CodexUsageSnapshot | null>;
   endDeveloperThread?: (threadId?: string) => Promise<{
     status: "ended" | "not_found" | "unavailable";
     threadId: string;
@@ -564,11 +562,6 @@ function availableCapabilities(
     featureCapability("discord_context", { availability: "available" }),
   ];
 
-  if (handlers.getCodexUsage) {
-    capabilities.push(
-      featureCapability("codex_usage", { availability: "available" }),
-    );
-  }
   if (handlers.readMessageReactions) {
     capabilities.push(
       featureCapability("reaction_lookup", { availability: "available" }),
@@ -1263,27 +1256,6 @@ function createServer(session: ChatbotMcpSession) {
                 : "Could not update server memory.",
           });
         }
-      },
-    );
-  }
-
-  if (session.handlers.getCodexUsage) {
-    registerFeatureTool(
-      "get_codex_usage",
-      {
-        description:
-          "Read the Codex usage percentages and exact reset times for the worker answering this request. Use for questions about your tokens, quota, usage, remaining capacity, reset time, token 還有多少, or 額度. This tool is read-only and cannot consume reset credits or change the account.",
-        inputSchema: {},
-        annotations: readAnnotations,
-      },
-      async () => {
-        const usage = await session.handlers.getCodexUsage!();
-        return usage
-          ? toolResult({ status: "complete", ...usage })
-          : toolResult({
-              status: "unavailable",
-              error: "Codex usage is currently unavailable.",
-            });
       },
     );
   }

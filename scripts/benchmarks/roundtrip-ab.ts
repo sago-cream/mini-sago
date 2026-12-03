@@ -1,4 +1,4 @@
-/** Production-host replay, with real Discord REST, Jev, Codex, MCP and loopback WebSocket. */
+/** Production-host replay, with real Discord REST, Jev, OpenAI API, MCP and loopback WebSocket. */
 import { randomUUID } from "node:crypto";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,6 @@ const input = JSON.parse(await Bun.stdin.text()) as {
   channelId: string;
   messageId: string;
   pairs?: number;
-  warm?: boolean;
 };
 if (
   !/^\d{17,20}$/.test(input.channelId) ||
@@ -52,9 +51,6 @@ const [
   import("./owner-routing"),
   import("../../contracts/worker-contract"),
 ]);
-const { CodexAppServerManager } =
-  await import("../../worker/src/codex-app-server");
-const warmManager = new CodexAppServerManager();
 const { timing } = await import("../../src/observability/timing");
 const { ChatbotTraceStore } = await import("../../worker/src/trace-store");
 const traceDirectory = await mkdtemp(join(tmpdir(), "minisago-benchmark-"));
@@ -199,14 +195,7 @@ const heartbeat = setInterval(
   10000,
 );
 const workerOptions = {
-  codexHome: process.env.MINISAGO_CODEX_HOME!,
-  codexPath: process.env.MINISAGO_CODEX_PATH || "/usr/local/bin/codex",
-  githubConfigDir:
-    process.env.MINISAGO_GITHUB_CONFIG_DIR || "/tmp/unused-github",
-  githubRepositories: repositories,
-  chatbotRepository: oldJob.chatbotRepository,
-  githubWorktreeRoot: "/tmp/minisago-ab-worktrees",
-  workspaceRoot: "/tmp/minisago-ab-workspace",
+  chatApiKey: process.env.OPENAI_API_KEY?.trim(),
   macFileRoots: [],
   mcpUrl: `http://127.0.0.1:${server.port}/mcp`,
   sandboxUrl: process.env.MINISAGO_SANDBOX_URL || "http://sandbox:8080",
@@ -245,9 +234,6 @@ ws.onmessage = (event) => {
         startSaved();
         const result = await runCodexJob(job, {
           ...workerOptions,
-          ...(input.warm && record.variant === "optimized"
-            ? { appServer: warmManager, warmChat: true }
-            : { warmChat: false }),
           onTiming: sink(attribution.run, attribution.scope),
           onPromptCompiled: (value) => {
             record.prompts[attribution.scope] = value;
@@ -260,7 +246,6 @@ ws.onmessage = (event) => {
         const saved = clock.start("worker.trace_write_finish");
         benchmarkTraces.finish(job.id, result.content);
         saved();
-        record.warmRuntime = warmManager.warmStatus();
         content = result.content;
         if (job.purpose === "answer") record.answer = JSON.parse(content);
       }
@@ -351,7 +336,7 @@ async function run(
     requests.push(promise);
     return promise;
   };
-  const optimized = input.warm || variant === "optimized";
+  const optimized = variant === "optimized";
   record.startedAt = performance.timeOrigin + performance.now();
   registeringRun = id;
   const handled = await chatbot.handleChatbotMention({
@@ -438,68 +423,12 @@ try {
   }
   await run("optimized", 4, "serial");
   await run("baseline", 4, "serial");
-  let idle;
-  if (input.warm) {
-    const sample = async () => {
-      const root = warmManager.warmStatus().pid;
-      const { readdir, readFile } = await import("node:fs/promises");
-      const all = [];
-      for (const name of await readdir("/proc")) {
-        if (!/^\d+$/.test(name)) continue;
-        try {
-          const stat = (await readFile(`/proc/${name}/stat`, "utf8"))
-            .split(") ")[1]!
-            .split(" ");
-          all.push({
-            pid: Number(name),
-            parent: Number(stat[1]),
-            ticks: Number(stat[11]) + Number(stat[12]),
-            rssBytes: Number(stat[21]) * 4096,
-          });
-        } catch {}
-      }
-      const ids = new Set([root]);
-      for (let i = 0; i < all.length; i++)
-        for (const process of all)
-          if (ids.has(process.parent)) ids.add(process.pid);
-      const processes = all.filter((p) => ids.has(p.pid));
-      return {
-        at: Date.now(),
-        processes,
-        cpuTicks: processes.reduce((a, p) => a + p.ticks, 0),
-        rssBytes: processes.reduce((a, p) => a + p.rssBytes, 0),
-      };
-    };
-    // Allow request cleanup to settle before measuring the idle runtime.
-    console.log("Warm runtime idle settling; measuring CPU/RAM next.");
-    await Bun.sleep(15000);
-    const start = await sample();
-    await Bun.sleep(30000);
-    const end = await sample();
-    idle = {
-      start,
-      end,
-      durationMs: end.at - start.at,
-      cpuPercentOfOneCore:
-        ((end.cpuTicks - start.cpuTicks) / 100 / ((end.at - start.at) / 1000)) *
-        100,
-      clockTicksPerSecond: 100,
-    };
-    console.log(
-      JSON.stringify({
-        idleCpuPercent: idle.cpuPercentOfOneCore,
-        rssMiB: end.rssBytes / 1048576,
-        processes: end.processes.length,
-      }),
-    );
-  }
   const report = {
-    comparison: input.warm ? "optimized-cold-vs-warm" : "original-vs-optimized",
-    idle,
+    comparison: "original-vs-optimized",
     version: 1,
     collectedAt: new Date().toISOString(),
     method:
-      "Same original owner yo replayed through real handleChatbotMention, Discord REST, loopback WebSocket, fresh Codex CLI/MCP, SQLite trace persistence, and Jev on the production worker machine. Three concurrent A/B pairs and one serial control pair. Does not measure Discord ingress; starts at handler entry and ends when Discord POST response is received. Both variants use Luna high for answers. History is restricted to messages at or before the original request. Reply cache is seeded before measured runs; reaction caches start cold and then warm independently. No deployed bot changes.",
+      "Same original owner yo replayed through real handleChatbotMention, Discord REST, loopback WebSocket, OpenAI API/MCP, SQLite trace persistence, and Jev on the production worker machine. Three concurrent A/B pairs and one serial control pair. Does not measure Discord ingress; starts at handler entry and ends when Discord POST response is received. Both variants use Luna high for answers. History is restricted to messages at or before the original request. Reply cache is seeded before measured runs; reaction caches start cold and then warm independently. No deployed bot changes.",
     runs,
     events,
   };
@@ -507,7 +436,6 @@ try {
   await Bun.write(output, JSON.stringify(report, null, 2));
   if (runs.some((run) => run.failed || !run.replyId)) process.exitCode = 1;
 } finally {
-  warmManager.close();
   clearInterval(heartbeat);
   ws.close();
   traceDb.close();
