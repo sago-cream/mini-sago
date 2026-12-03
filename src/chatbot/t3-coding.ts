@@ -14,6 +14,19 @@ import {
   type T3Attachment,
   type T3Project,
 } from "./t3-client";
+import {
+  questionModal,
+  questionsFromText,
+  questionText,
+  t3Card,
+  t3Questions,
+  type T3QuestionForm,
+} from "./t3-discord";
+import {
+  createEphemeralInteractionResponder,
+  deferEphemeralInteraction,
+  type DiscordApplicationCommandInteraction,
+} from "../discord/interactions";
 import { ChatbotMediaRegistry } from "./media-assets";
 import {
   toChatbotMessage,
@@ -384,6 +397,169 @@ export class DeveloperTaskRegistry {
     }).finally(() => this.wakeRelay?.());
   }
 
+  async handleInteraction(
+    interaction: DiscordApplicationCommandInteraction,
+    ownerUserId: string,
+    discord: DiscordRequest,
+  ) {
+    const match = /^t3-question:([a-f0-9]{24}):(\d+)$/u.exec(
+      interaction.data?.custom_id ?? "",
+    );
+    if (!match || ![3, 5].includes(interaction.type)) return false;
+    const reply = createEphemeralInteractionResponder(interaction, discord);
+    const task = interaction.channel_id
+      ? this.saved(interaction.channel_id)
+      : undefined;
+    const user = interaction.member?.user ?? interaction.user;
+    const form = task?.t3?.questionForms?.[match[1]!];
+    const index = Number(match[2]);
+    if (
+      !task?.t3 ||
+      task.guildId !== (interaction.guild_id ?? "") ||
+      task.requesterUserId !== ownerUserId ||
+      user?.id !== ownerUserId ||
+      user.bot ||
+      !form?.questions[index] ||
+      form.submitted
+    ) {
+      await deferEphemeralInteraction(interaction, discord);
+      await reply(
+        "This question is unavailable or belongs to another owner. Open T3 to continue.",
+      );
+      return true;
+    }
+    if (interaction.type === 3) {
+      await discord(
+        `/interactions/${interaction.id}/${interaction.token}/callback`,
+        {
+          method: "POST",
+          authenticated: false,
+          body: { type: 9, data: questionModal(match[1]!, index, form) },
+        },
+      );
+      return true;
+    }
+    // Acknowledge before waiting for the per-thread queue or the T3 network.
+    await deferEphemeralInteraction(interaction, discord);
+    await this.recover(task.threadId, async () => {
+      const current = this.saved(task.threadId);
+      const currentForm = current?.t3?.questionForms?.[match[1]!];
+      if (!current?.t3 || !currentForm || currentForm.submitted) {
+        await reply(
+          "This question has already been handled. Open T3 to continue.",
+        );
+        return;
+      }
+      try {
+        const client = this.boundClient(current);
+        const pending = z.object({ requestIds: z.array(z.string()) }).parse(
+          await client.call("t3_pending_request", {
+            action: "list",
+            threadId: current.t3.threadId,
+          }),
+        );
+        if (!pending.requestIds.includes(currentForm.requestId)) {
+          await reply("This request is no longer pending in T3.");
+          return;
+        }
+        const fresh = z
+          .object({ requestId: z.string(), questions: t3Questions })
+          .parse(
+            await client.call("t3_pending_request", {
+              action: "read",
+              threadId: current.t3.threadId,
+              requestId: currentForm.requestId,
+            }),
+          );
+        if (
+          fresh.requestId !== currentForm.requestId ||
+          JSON.stringify(fresh.questions) !==
+            JSON.stringify(currentForm.questions)
+        ) {
+          await reply(
+            "The questions changed in T3. Open T3 to answer the current request.",
+          );
+          return;
+        }
+        const fields =
+          interaction.data?.components
+            ?.map((c) => c.component)
+            .filter((c) => c !== undefined) ?? [];
+        const custom = fields
+          .find((c) => c.custom_id === "answer")
+          ?.value?.trim();
+        const choice = fields.find((c) => c.custom_id === "choice")?.values;
+        const q = currentForm.questions[index]!;
+        const selected =
+          choice?.length === 1 && /^(0|[1-9]\d*)$/u.test(choice[0]!)
+            ? q.options[Number(choice[0])]?.label
+            : undefined;
+        const answer = custom || selected;
+        if (!answer || answer.length > 4000) {
+          await reply(
+            "Choose an option or write an answer, then submit again.",
+          );
+          return;
+        }
+        currentForm.answers = { ...currentForm.answers, [q.id]: answer };
+        if (
+          currentForm.questions.every((q) =>
+            Object.hasOwn(currentForm.answers, q.id),
+          )
+        ) {
+          // Persist before dispatch: an ambiguous result must never submit twice.
+          currentForm.submitted = true;
+          delete current.t3.pendingQuestion;
+          this.store.save(current);
+          await client.call("t3_pending_request", {
+            action: "respond",
+            threadId: current.t3.threadId,
+            requestId: currentForm.requestId,
+            answers: currentForm.answers,
+          });
+          await reply("Answers sent to T3.");
+        } else {
+          this.store.save(current);
+          await reply(
+            "Answer saved. Use the other question buttons to finish the form.",
+          );
+        }
+      } catch {
+        await reply(
+          "T3 answer delivery could not be confirmed. Open T3 before submitting again.",
+        );
+      } finally {
+        await this.refreshQuestionCard(
+          current,
+          match[1]!,
+          currentForm,
+          discord,
+        );
+      }
+    }).finally(() => this.wakeRelay?.());
+    return true;
+  }
+
+  private async refreshQuestionCard(
+    task: SavedDeveloperThread,
+    token: string,
+    form: T3QuestionForm,
+    discord: DiscordRequest,
+  ) {
+    if (!form.messageId || !form.cardText) return;
+    try {
+      await discord(`/channels/${task.threadId}/messages/${form.messageId}`, {
+        method: "PATCH",
+        body: t3Card(form.cardText, "user_input_request", task.t3?.link, {
+          token,
+          value: form,
+        }),
+      });
+    } catch {
+      // Stored submission state still prevents replay if the card cannot be edited.
+    }
+  }
+
   async end(
     threadId: string,
     guildId: string,
@@ -469,6 +645,39 @@ export class DeveloperTaskRegistry {
       const question = state.pendingQuestion;
       delete state.pendingQuestion;
       if (pending.requestIds.includes(question.requestId)) {
+        const form = Object.values(state.questionForms ?? {}).find(
+          (f) => f.requestId === question.requestId,
+        );
+        if (pending.requestIds.length !== 1)
+          throw new Error(
+            "Several T3 questions are pending. Use their answer buttons or open T3.",
+          );
+        if (form) {
+          const fresh = z
+            .object({ requestId: z.string(), questions: t3Questions })
+            .parse(
+              await client.call("t3_pending_request", {
+                action: "read",
+                threadId: state.threadId,
+                requestId: question.requestId,
+              }),
+            );
+          if (
+            fresh.requestId !== question.requestId ||
+            JSON.stringify(fresh.questions) !== JSON.stringify(form.questions)
+          )
+            throw new Error(
+              "The questions changed in T3. Open T3 to answer the current request.",
+            );
+        }
+        if (form?.submitted)
+          throw new Error(
+            "This answer was already submitted. Check T3 before resending.",
+          );
+        if (form) {
+          form.answers = { [question.questionId]: text };
+          form.submitted = true;
+        }
         state.seenMessageIds = [
           ...state.seenMessageIds.slice(-255),
           message.id,
@@ -485,6 +694,12 @@ export class DeveloperTaskRegistry {
           throw new Error(
             "T3 answer delivery could not be confirmed. Check the question in T3 before resending.",
           );
+        } finally {
+          const entry = Object.entries(state.questionForms ?? {}).find(
+            ([, value]) => value === form,
+          );
+          if (entry)
+            await this.refreshQuestionCard(task, entry[0], entry[1], discord);
         }
         return;
       }
@@ -560,6 +775,36 @@ export class DeveloperTaskRegistry {
   async sync(task: SavedDeveloperThread, discord: DiscordRequest) {
     const client = this.boundClient(task);
     const state = task.t3!;
+    let questions:
+      | Promise<
+          Array<{ requestId: string; questions: T3QuestionForm["questions"] }>
+        >
+      | undefined;
+    const pendingQuestions = () =>
+      (questions ??= (async () => {
+        const pending = z.object({ requestIds: z.array(z.string()) }).parse(
+          await client.call("t3_pending_request", {
+            action: "list",
+            threadId: state.threadId,
+          }),
+        );
+        const requests = [];
+        for (const requestId of pending.requestIds) {
+          const request = z
+            .object({ requestId: z.string(), questions: t3Questions })
+            .parse(
+              await client.call("t3_pending_request", {
+                action: "read",
+                threadId: state.threadId,
+                requestId,
+              }),
+            );
+          if (request.requestId !== requestId)
+            throw new Error("T3 question identity changed unexpectedly.");
+          requests.push(request);
+        }
+        return requests;
+      })());
     for (let page = 0; page < 10; page++) {
       const read = t3ThreadRead.parse(
         await client.call("t3_thread_read", {
@@ -596,8 +841,12 @@ export class DeveloperTaskRegistry {
           item.sourceThreadId === state.threadId &&
           item.visibility === "local" &&
           visibleTypes.has(item.type);
-        if (visible && item.text?.trim()) {
-          let content = item.text;
+        if (
+          visible &&
+          (item.text?.trim() ||
+            ["user_input_request", "approval_request"].includes(item.type))
+        ) {
+          let content = item.text ?? "T3 needs your input.";
           let offset = item.nextTextOffset;
           while (item.textTruncated && offset != null) {
             const extra = t3ThreadRead.parse(
@@ -619,57 +868,65 @@ export class DeveloperTaskRegistry {
             content += continuation.text ?? "";
             offset = continuation.nextTextOffset;
           }
-          if (
-            item.type === "user_input_request" &&
-            !terminal.has(item.status)
-          ) {
-            const pending = z.object({ requestIds: z.array(z.string()) }).parse(
-              await client.call("t3_pending_request", {
-                action: "list",
-                threadId: state.threadId,
-              }),
+          let form: { token: string; value: T3QuestionForm } | undefined;
+          if (item.type === "user_input_request") {
+            const parsed = questionsFromText(content);
+            const pending = await pendingQuestions();
+            // Match content when several requests coexist; never bind a card to an unrelated request.
+            const candidates = pending.filter(
+              (request) =>
+                (!parsed &&
+                  !terminal.has(item.status) &&
+                  pending.length === 1) ||
+                (parsed &&
+                  questionText(request.questions) === questionText(parsed)),
             );
-            if (pending.requestIds.length === 1) {
-              const question = z
-                .object({
-                  requestId: z.string(),
-                  questions: z.array(
-                    z.object({
-                      id: z.string(),
-                      question: z.string(),
-                      options: z.array(z.object({ label: z.string() })),
-                    }),
-                  ),
-                })
-                .parse(
-                  await client.call("t3_pending_request", {
-                    action: "read",
-                    threadId: state.threadId,
-                    requestId: pending.requestIds[0],
-                  }),
-                );
-              content = question.questions
-                .map((q) =>
-                  [
-                    q.question,
-                    ...q.options.map((option) => `• ${option.label}`),
-                  ].join("\n"),
-                )
-                .join("\n\n");
-              if (question.questions.length === 1) {
+            const request = candidates.length === 1 ? candidates[0] : undefined;
+            if (request) {
+              const token = createHash("sha256")
+                .update(`${state.threadId}:${request.requestId}`)
+                .digest("hex")
+                .slice(0, 24);
+              state.questionForms ??= {};
+              state.questionForms[token] ??= { ...request, answers: {} };
+              form = { token, value: state.questionForms[token]! };
+              content = questionText(request.questions);
+              if (
+                request.questions.length === 1 &&
+                pending.length === 1 &&
+                !form.value.submitted
+              ) {
                 state.pendingQuestion = {
-                  requestId: question.requestId,
-                  questionId: question.questions[0]!.id,
+                  requestId: request.requestId,
+                  questionId: request.questions[0]!.id,
                 };
-                content += "\n\nReply here with your answer, or respond in T3.";
-              } else content += `\n\n[Respond in T3](${state.link})`;
+                content += "\n\nReply here or use the answer button.";
+              } else delete state.pendingQuestion;
+              // Keep a bounded history of controls across bot restarts.
+              for (const old of Object.keys(state.questionForms).slice(0, -32))
+                delete state.questionForms[old];
+            } else {
+              content = parsed ? questionText(parsed) : content;
+              content += "\n\nOpen T3 to view the current request.";
+              if (
+                !pending.some(
+                  (request) =>
+                    request.requestId === state.pendingQuestion?.requestId,
+                )
+              )
+                delete state.pendingQuestion;
             }
           } else if (item.type === "approval_request") {
-            content += `\n\n${state.link ? `[Respond in T3](${state.link})` : "Respond in T3."}`;
+            content += "\n\nReview and respond in T3.";
           }
-          if (item.type === "user_input_request" && terminal.has(item.status))
-            delete state.pendingQuestion;
-          await this.relay(task, item.itemId, content, discord);
+          await this.relay(
+            task,
+            item.itemId,
+            content,
+            discord,
+            item.type === "assistant_message" ? undefined : item.type,
+            form,
+          );
         }
         if (visible && !terminal.has(item.status)) {
           blocked = true;
@@ -695,12 +952,22 @@ export class DeveloperTaskRegistry {
     itemId: string,
     text: string,
     discord: DiscordRequest,
+    kind?: string,
+    form?: { token: string; value: T3QuestionForm },
   ) {
     const state = task.t3!;
     if (state.relay?.itemId !== itemId)
       state.relay = { itemId, messageIds: [], text: "" };
     const relay = state.relay;
-    if (relay.text === text && !relay.updating) return;
+    const renderKey = JSON.stringify({
+      kind,
+      token: form?.token,
+      answers: form?.value.answers,
+      submitted: form?.value.submitted,
+      link: state.link,
+    });
+    if (relay.text === text && relay.renderKey === renderKey && !relay.updating)
+      return;
     // Preserve all text, including long code blocks, instead of truncating at Discord's limit.
     const parts = relayChunks(text);
     const previousParts = relay.updating ? [] : relayChunks(relay.text);
@@ -710,13 +977,26 @@ export class DeveloperTaskRegistry {
     this.store.save(task);
     for (const [index, content] of parts.entries()) {
       const id = relay.messageIds[index];
-      if (id && previousParts[index] === content) continue;
+      if (
+        id &&
+        previousParts[index] === content &&
+        relay.renderKey === renderKey
+      )
+        continue;
       const response = await this.deliver(
         task,
         id,
         content,
         `${itemId}:${index}`,
         discord,
+        kind
+          ? t3Card(
+              content,
+              kind,
+              state.link,
+              index === parts.length - 1 ? form : undefined,
+            )
+          : undefined,
       );
       relay.messageIds[index] = response.id;
       this.store.save(task);
@@ -730,6 +1010,11 @@ export class DeveloperTaskRegistry {
       this.store.save(task);
     }
     relay.text = text;
+    relay.renderKey = renderKey;
+    if (form) {
+      form.value.messageId = relay.messageIds.at(-1);
+      form.value.cardText = parts.at(-1);
+    }
     delete relay.updating;
     this.store.save(task);
   }
@@ -739,12 +1024,15 @@ export class DeveloperTaskRegistry {
     text: string,
     key: string,
     discord: DiscordRequest,
+    body?: Record<string, unknown>,
   ): Promise<{ id: string }> {
     if (id) {
       try {
         return await discord(`/channels/${task.threadId}/messages/${id}`, {
           method: "PATCH",
-          body: messageBody(text),
+          body: body
+            ? { ...body, content: null, embeds: [] }
+            : messageBody(text),
         });
       } catch (error) {
         if (!(error instanceof Error) || !/^404\b/u.test(error.message))
@@ -754,7 +1042,7 @@ export class DeveloperTaskRegistry {
     return discord(`/channels/${task.threadId}/messages`, {
       method: "POST",
       body: {
-        ...messageBody(text),
+        ...(body ?? messageBody(text)),
         nonce: this.nonce(task, key),
         enforce_nonce: true,
       },

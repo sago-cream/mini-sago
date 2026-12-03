@@ -1,3 +1,4 @@
+import type { T3QuestionForm } from "./t3-discord";
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -17,6 +18,7 @@ export type SavedDeveloperThread = PreservedDeveloperTask & {
     link?: string;
     cursor?: number;
     seenMessageIds: string[];
+    questionForms?: Record<string, T3QuestionForm>;
     pendingQuestion?: { requestId: string; questionId: string };
     statusMessageId?: string;
     statusText?: string;
@@ -25,6 +27,7 @@ export type SavedDeveloperThread = PreservedDeveloperTask & {
       messageIds: string[];
       text: string;
       updating?: boolean;
+      renderKey?: string;
     };
   };
 };

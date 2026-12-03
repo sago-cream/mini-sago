@@ -27,6 +27,9 @@ appear in Discord, including work continued in T3. Forwarded messages carry thei
 text, link previews, and attachments into follow-ups, even without accompanying
 text. Discord question answers include forwarded text context. `stop`, `status`,
 and `end dev thread` control the connection without deleting the T3 workspace.
+Questions use Discord forms with choice menus and free-text answers; plans,
+errors, and approvals use cards with links to T3. Multi-question answers are
+saved across bot restarts.
 Ask to open another coding thread to start separate work in a sibling Discord
 thread under the same channel, with its own linked T3 session and worktree.
 Authorized self-deployments run as host jobs while T3 stays running; completion

@@ -803,7 +803,9 @@ test("answers a single native task question through Discord without granting a t
   ]);
   await registry.sync(registry.saved("discord-thread")!, f.discord);
   expect(
-    f.posts.some((post) => post.body?.content?.includes("Which approach?")),
+    f.posts.some((post) =>
+      JSON.stringify(post.body?.components ?? []).includes("Which approach?"),
+    ),
   ).toBe(true);
   await registry.handle(message("Simple", "answer"), "bot", access, f.discord);
   const answer = f.calls.find(
@@ -1316,3 +1318,285 @@ test.each(["started", "failed", "empty-chat"] as const)(
     }
   },
 );
+
+async function questionFixture() {
+  const f = fixture();
+  await f.start();
+  let pending = [
+    {
+      requestId: "request",
+      questions: [
+        {
+          id: "approach",
+          question: "Which approach?",
+          options: [
+            { label: "Simple", description: "Fewer moving parts" },
+            { label: "Detailed" },
+          ],
+        },
+        { id: "link", question: "Which Facebook link?", options: [] },
+      ],
+    },
+  ];
+  let failResponse = false;
+  const client: T3Connection = {
+    ...f.client,
+    async call(name, args) {
+      if (name !== "t3_pending_request") return f.client.call(name, args);
+      f.calls.push({ name, args });
+      if (args.action === "list")
+        return { requestIds: pending.map((p) => p.requestId) };
+      if (args.action === "read")
+        return pending.find((p) => p.requestId === args.requestId);
+      if (failResponse) throw new Error("network failure");
+      pending = pending.filter((p) => p.requestId !== args.requestId);
+      return {};
+    },
+  };
+  const registry = new DeveloperTaskRegistry(client, f.store);
+  const questions = pending[0]!.questions;
+  f.setItems([
+    item(0, JSON.stringify(questions), "completed", "user_input_request"),
+  ]);
+  await registry.sync(registry.saved("discord-thread")!, f.discord);
+  const token = Object.keys(
+    registry.saved("discord-thread")!.t3!.questionForms!,
+  )[0]!;
+  const interaction = (
+    index = 0,
+    type = 5,
+    user = "owner",
+    fields: any[] = [],
+  ) => ({
+    id: "interaction",
+    application_id: "bot",
+    token: "token",
+    type,
+    channel_id: "discord-thread",
+    guild_id: "guild",
+    member: { user: { id: user } },
+    data: {
+      custom_id: `t3-question:${token}:${index}`,
+      components: fields.map((component) => ({ type: 18, component })),
+    },
+  });
+  return {
+    ...f,
+    registry,
+    client,
+    questions,
+    interaction,
+    token,
+    pending: () => pending,
+    clear: () => {
+      pending = [];
+    },
+    fail: () => {
+      failResponse = true;
+    },
+    addOther: () => {
+      pending.push({
+        requestId: "other",
+        questions: [
+          { id: "other", question: "Another question?", options: [] },
+        ],
+      });
+    },
+  };
+}
+
+test("adapts completed async question JSON to cards and native choice/free-text modals", async () => {
+  const f = await questionFixture();
+  const card = f.posts.at(-1)!.body;
+  expect(card.flags).toBe(1 << 15);
+  expect(card.content).toBeUndefined();
+  expect(card.allowed_mentions).toEqual({ parse: [] });
+  expect(card.components[0].type).toBe(17);
+  expect(JSON.stringify(card)).toContain("Which Facebook link?");
+  expect(JSON.stringify(card)).not.toContain('\\"question\\"');
+  await f.registry.handleInteraction(f.interaction(0, 3), "owner", f.discord);
+  const modal = f.posts.at(-1)!.body;
+  expect(modal.type).toBe(9);
+  expect(modal.data.components[1].component).toMatchObject({
+    type: 3,
+    required: false,
+  });
+  expect(modal.data.components[1].component.options[0]).toMatchObject({
+    label: "Simple",
+    value: "0",
+    description: "Fewer moving parts",
+  });
+  expect(modal.data.components[2].component).toMatchObject({
+    type: 4,
+    required: false,
+  });
+  await f.registry.handleInteraction(f.interaction(1, 3), "owner", f.discord);
+  expect(f.posts.at(-1)!.body.data.components[1].component).toMatchObject({
+    type: 4,
+    required: true,
+  });
+  f.store.close();
+});
+
+test("collects a multi-question form across restart and submits exactly once", async () => {
+  const f = await questionFixture();
+  const submit = f.interaction(0, 5, "owner", [
+    { type: 3, custom_id: "choice", values: ["0"] },
+  ]);
+  await f.registry.handleInteraction(submit, "owner", f.discord);
+  expect(
+    f.registry.saved("discord-thread")!.t3!.questionForms![f.token]!.answers,
+  ).toEqual({ approach: "Simple" });
+  expect(f.calls.some((c) => c.args.action === "respond")).toBe(false);
+  const restored = new DeveloperTaskRegistry(f.client, f.store);
+  const last = f.interaction(1, 5, "owner", [
+    { type: 4, custom_id: "answer", value: "https://facebook.com/example" },
+  ]);
+  await Promise.all([
+    restored.handleInteraction(last, "owner", f.discord),
+    restored.handleInteraction(last, "owner", f.discord),
+  ]);
+  expect(
+    f.calls.filter((c) => c.args.action === "respond").map((c) => c.args),
+  ).toEqual([
+    {
+      action: "respond",
+      threadId: "t3-thread",
+      requestId: "request",
+      answers: { approach: "Simple", link: "https://facebook.com/example" },
+    },
+  ]);
+  const edits = f.posts.filter(
+    (p) => p.method === "PATCH" && p.path.startsWith("/channels/"),
+  );
+  expect(JSON.stringify(edits.at(-1)!.body)).not.toContain("t3-question:");
+  expect(f.calls.filter((c) => c.name === "t3_thread_send")).toHaveLength(1);
+  f.store.close();
+});
+
+test.each([
+  "other-user",
+  "wrong-guild",
+  "wrong-channel",
+  "changed-owner",
+  "bot",
+  "stale",
+  "changed-questions",
+  "invalid-choice",
+  "empty",
+])("rejects invalid question submissions: %s", async (mode) => {
+  const f = await questionFixture();
+  const event = f.interaction(0, 5, mode === "other-user" ? "other" : "owner", [
+    {
+      type: 3,
+      custom_id: "choice",
+      values: [mode === "invalid-choice" ? "100" : "0"],
+    },
+  ]);
+  if (mode === "wrong-guild") event.guild_id = "other";
+  if (mode === "wrong-channel") event.channel_id = "other";
+  if (mode === "bot") (event.member.user as any).bot = true;
+  if (mode === "stale") f.clear();
+  if (mode === "changed-questions")
+    f.pending()[0]!.questions[0]!.question = "Changed?";
+  if (mode === "empty") event.data.components = [];
+  await f.registry.handleInteraction(
+    event,
+    mode === "changed-owner" ? "other" : "owner",
+    f.discord,
+  );
+  expect(f.calls.some((c) => c.args.action === "respond")).toBe(false);
+  expect(
+    f.registry.saved("discord-thread")!.t3!.questionForms![f.token]!.answers,
+  ).toEqual({});
+  f.store.close();
+});
+
+test("keeps ambiguous response failures from being submitted again", async () => {
+  const f = await questionFixture();
+  f.fail();
+  await f.registry.handleInteraction(
+    f.interaction(0, 5, "owner", [
+      { type: 4, custom_id: "answer", value: "Custom approach" },
+    ]),
+    "owner",
+    f.discord,
+  );
+  const event = f.interaction(1, 5, "owner", [
+    { type: 4, custom_id: "answer", value: "A link" },
+  ]);
+  await f.registry.handleInteraction(event, "owner", f.discord);
+  await f.registry.handleInteraction(event, "owner", f.discord);
+  expect(f.calls.filter((c) => c.args.action === "respond")).toHaveLength(1);
+  expect(JSON.stringify(f.posts)).toContain("could not be confirmed");
+  f.store.close();
+});
+
+test("matches concurrent requests by question content and does not attach unrelated controls", async () => {
+  const f = await questionFixture();
+  f.addOther();
+  f.setItems([
+    item(1, JSON.stringify(f.questions), "completed", "user_input_request"),
+  ]);
+  await f.registry.sync(f.registry.saved("discord-thread")!, f.discord);
+  expect(
+    Object.values(f.registry.saved("discord-thread")!.t3!.questionForms!).every(
+      (f) => f.requestId === "request",
+    ),
+  ).toBe(true);
+  f.setItems([
+    item(
+      2,
+      JSON.stringify([{ id: "old", question: "Old question?" }]),
+      "completed",
+      "user_input_request",
+    ),
+  ]);
+  await f.registry.sync(f.registry.saved("discord-thread")!, f.discord);
+  expect(JSON.stringify(f.posts.at(-1)!.body)).not.toContain("t3-question:");
+  expect(JSON.stringify(f.posts.at(-1)!.body)).toContain("Old question?");
+  f.store.close();
+});
+
+test.each(["proposed_plan", "error", "approval_request"])(
+  "renders %s as a structured card with a T3 link",
+  async (type) => {
+    const f = fixture();
+    await f.start();
+    f.setItems([item(0, "Details @everyone", "completed", type)]);
+    await f.registry.sync(f.registry.saved("discord-thread")!, f.discord);
+    const card = f.posts.at(-1)!.body;
+    expect(card.components[0].type).toBe(17);
+    expect(card.allowed_mentions).toEqual({ parse: [] });
+    expect(JSON.stringify(card)).toContain("Open in T3");
+    expect(JSON.stringify(card)).not.toContain("t3-question:");
+    expect(f.calls.some((c) => c.name === "t3_pending_request")).toBe(false);
+    f.store.close();
+  },
+);
+
+test("acknowledges form submission before contacting T3", async () => {
+  const f = await questionFixture();
+  const start = f.posts.length;
+  const registry = new DeveloperTaskRegistry(
+    {
+      ...f.client,
+      async call(name, args) {
+        expect(f.posts[start]?.body).toEqual({
+          type: 5,
+          data: { flags: 1 << 6 },
+        });
+        return f.client.call(name, args);
+      },
+    },
+    f.store,
+  );
+  await registry.handleInteraction(
+    f.interaction(0, 5, "owner", [
+      { type: 4, custom_id: "answer", value: "Another approach" },
+    ]),
+    "owner",
+    f.discord,
+  );
+  f.store.close();
+});

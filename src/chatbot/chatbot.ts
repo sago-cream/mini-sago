@@ -614,6 +614,12 @@ const developerTasks = new DeveloperTaskRegistry(
   new DeveloperThreadStore(),
 );
 
+export function handleDeveloperInteraction(
+  ...args: Parameters<DeveloperTaskRegistry["handleInteraction"]>
+) {
+  return developerTasks.handleInteraction(...args);
+}
+
 export function startDeveloperThreadRelay(
   discord: DiscordRequest,
   ownerUserId: string,
