@@ -109,7 +109,7 @@ function isSupported(attachment: ChatbotAttachment) {
   );
 }
 
-function rankCandidates(job: CodexJob) {
+function rankCandidates(job: CodexJob, ignored: string[]) {
   const tokens = queryTokens(job.request);
   const candidates: AttachmentCandidate[] = [];
   const seen = new Set<string>();
@@ -127,8 +127,18 @@ function rankCandidates(job: CodexJob) {
     }
   }
 
-  return candidates
-    .filter(({ attachment }) => isSupported(attachment))
+  const supported = candidates.filter(({ attachment }) => {
+    if (isSupported(attachment)) return true;
+    ignored.push(
+      `Attachment ${attachment.filename}: unsupported format; contents not read.`,
+    );
+    return false;
+  });
+  if (supported.length > MAX_ATTACHMENTS)
+    ignored.push(
+      `${supported.length - MAX_ATTACHMENTS} attachment(s) not downloaded: ${MAX_ATTACHMENTS}-file limit.`,
+    );
+  return supported
     .sort((left, right) => {
       if (left.direct !== right.direct) {
         return Number(right.direct) - Number(left.direct);
@@ -188,6 +198,7 @@ async function extractPdf(bytes: Uint8Array, maximum: number) {
   }).promise;
   const pages: string[] = [];
   let characterCount = 0;
+  let pagesRead = 0;
 
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
     const page = await document.getPage(pageNumber);
@@ -198,12 +209,17 @@ async function extractPdf(bytes: Uint8Array, maximum: number) {
 
     pages.push(`[Page ${pageNumber}] ${text}`);
     characterCount += text.length;
+    pagesRead++;
     if (characterCount >= maximum) {
       break;
     }
   }
 
-  return truncate(pages.join("\n"), maximum);
+  const text = pages.join("\n");
+  return {
+    text: truncate(text, maximum),
+    truncated: pagesRead < document.numPages || text.length > maximum,
+  };
 }
 
 async function extractText(
@@ -221,7 +237,8 @@ async function extractText(
     return extractPdf(bytes, maximum);
   }
 
-  return truncate(new TextDecoder().decode(bytes), maximum);
+  const text = new TextDecoder().decode(bytes);
+  return { text: truncate(text, maximum), truncated: text.length > maximum };
 }
 
 function contentTypeExtension(contentType?: string) {
@@ -271,7 +288,8 @@ export async function prepareAttachments(
   }> = [];
   const textBlocks: string[] = [];
   const ignored: string[] = [];
-  const candidates = job.purpose === "social_action" ? [] : rankCandidates(job);
+  const candidates =
+    job.purpose === "social_action" ? [] : rankCandidates(job, ignored);
   let downloadedBytes = 0;
   let extractedCharacters = 0;
 
@@ -338,7 +356,15 @@ export async function prepareAttachments(
           ignored.push("我讀不完這麼多文字 拆成幾個檔案再給我");
           continue;
         }
-        const text = await extractText(attachment, bytes, remaining);
+        const { text, truncated } = await extractText(
+          attachment,
+          bytes,
+          remaining,
+        );
+        if (truncated)
+          ignored.push(
+            `Attachment ${attachment.filename}: extracted text truncated at the character limit.`,
+          );
         extractedCharacters += text.length;
         textBlocks.push(`Attachment: ${attachment.filename}\n${text}`);
       } catch (error) {

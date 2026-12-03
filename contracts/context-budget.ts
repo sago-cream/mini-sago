@@ -16,57 +16,117 @@ export type ContextOmission = {
   section: string;
   omittedItems: number;
   omittedCharacters: number;
-  reason: "item_limit" | "section_budget" | "total_budget";
+  reason: "item_limit" | "section_budget" | "total_budget" | "unavailable";
+  messageId?: string;
 };
 
 export function truncateContextText(value: string, maximum: number) {
   if (value.length <= maximum) return value;
+  if (maximum <= 0) return "";
   return `${value.slice(0, Math.max(0, maximum - 1))}\u2026`;
 }
 
-function boundedMessage(message: ChatbotMessage): ChatbotMessage {
+function boundedMessage(
+  message: ChatbotMessage,
+  maximum: number,
+): { message: ChatbotMessage; omissions: ContextOmission[] } {
+  const omissions: ContextOmission[] = [...(message.contextOmissions ?? [])];
+  const content = truncateContextText(message.content, maximum);
+  if (content.length < message.content.length)
+    omissions.push({
+      section: "message_content",
+      messageId: message.id,
+      omittedItems: 0,
+      omittedCharacters: message.content.length - content.length,
+      reason: "item_limit",
+    });
+  const reply = message.referencedMessage
+    ? boundedMessage(
+        message.referencedMessage,
+        CHATBOT_CONTEXT_BUDGETS.messageCharacters,
+      )
+    : undefined;
+  if (reply) omissions.push(...reply.omissions);
+  const { contextOmissions: _omissions, ...fields } = message;
   return {
-    ...message,
-    content: truncateContextText(
-      message.content,
-      CHATBOT_CONTEXT_BUDGETS.messageCharacters,
-    ),
-    referencedMessage: message.referencedMessage
-      ? boundedMessage(message.referencedMessage)
-      : undefined,
+    message: { ...fields, content, referencedMessage: reply?.message },
+    omissions,
   };
 }
 
 export function budgetMessages(
   messages: ChatbotMessage[],
   maximum: number = CHATBOT_CONTEXT_BUDGETS.initialMessagesCharacters,
+  section = "discord_messages",
 ) {
   const kept: ChatbotMessage[] = [];
+  const omissions: ContextOmission[] = [];
   let used = 2;
   let omittedCharacters = 0;
 
   for (const message of [...messages].reverse()) {
-    const bounded = boundedMessage(message);
-    const size = JSON.stringify(bounded).length + (kept.length ? 1 : 0);
+    const bounded = boundedMessage(
+      message,
+      CHATBOT_CONTEXT_BUDGETS.messageCharacters,
+    );
+    const size =
+      JSON.stringify(bounded.message).length +
+      (kept.length ? 1 : 0) +
+      (bounded.omissions.length ? JSON.stringify(bounded.omissions).length : 0);
     if (used + size <= maximum) {
-      kept.unshift(bounded);
+      kept.unshift(bounded.message);
       used += size;
+      omissions.push(...bounded.omissions);
     } else {
       omittedCharacters += JSON.stringify(message).length;
     }
   }
+  if (kept.length !== messages.length)
+    omissions.push({
+      section,
+      omittedItems: messages.length - kept.length,
+      omittedCharacters,
+      reason: "section_budget",
+    });
+  return { messages: kept, omissions };
+}
 
+/** Prepare the same bounded message context for routing, answers and T3 delivery. */
+export function prepareMessageContext(
+  job: {
+    request: string;
+    requestMessage?: ChatbotMessage;
+    messages: ChatbotMessage[];
+  },
+  historyBudget?: number,
+) {
+  const request = truncateContextText(
+    job.request,
+    CHATBOT_CONTEXT_BUDGETS.currentRequestCharacters,
+  );
+  const current =
+    job.requestMessage &&
+    boundedMessage(
+      job.requestMessage,
+      CHATBOT_CONTEXT_BUDGETS.currentRequestCharacters,
+    );
+  const history = budgetMessages(job.messages, historyBudget);
+  const omissions: ContextOmission[] = [
+    ...(current?.omissions ?? []),
+    ...history.omissions,
+  ];
+  if (request.length < job.request.length)
+    omissions.push({
+      section: "current_request",
+      omittedItems: 0,
+      omittedCharacters: job.request.length - request.length,
+      reason: "item_limit",
+    });
   return {
-    messages: kept,
-    omission:
-      kept.length === messages.length
-        ? undefined
-        : {
-            section: "discord_messages",
-            omittedItems: messages.length - kept.length,
-            omittedCharacters,
-            reason: "section_budget" as const,
-          },
+    request,
+    requestMessage: current?.message,
+    messages: history.messages,
+    omissions,
   };
 }
 

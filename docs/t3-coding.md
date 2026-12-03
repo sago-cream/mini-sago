@@ -68,7 +68,9 @@ included and expired CDN links are refreshed through Discord. Forwarded messages
 include their text, link previews, stickers, and attachments, even when sent
 without accompanying text. Replies include the referenced message's visible
 context. Text context also accompanies answers to single native task questions;
-replies with files use T3's attachment delivery.
+replies with files use T3's attachment delivery. Nearby history includes reply
+context and attachment metadata; reply to or forward a history message to send
+its files. Context limits and unavailable replies are reported to the coding agent.
 
 Assistant messages stream into Discord by editing the same message; longer output
 is split without truncation. T3 activity uses these Discord adapters:

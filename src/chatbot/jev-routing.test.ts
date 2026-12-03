@@ -1,3 +1,8 @@
+import {
+  discordContextFixtures,
+  forwardedFilesFixture,
+} from "../../contracts/test-fixtures/discord-context";
+import { toChatbotMessage } from "./chatbot-context";
 import { expect, test } from "bun:test";
 import { jevRequest, routeWithJev } from "./jev-routing";
 import type { ExecutionRouteJob } from "../../contracts/worker-contract";
@@ -155,4 +160,44 @@ test("Jev retains current forwarded text and leaves attachment decisions to the 
   }
   expect(calls).toBe(0);
   expect(jevRequest(job).questions).not.toHaveProperty("repository");
+});
+
+test.each(discordContextFixtures)(
+  "preserves $name in the routing API payload",
+  async ({ message, markers }) => {
+    let sent = "";
+    const result = await routeWithJev(
+      {
+        ...job,
+        request: message.content ?? "",
+        requestMessage: toChatbotMessage(message),
+      },
+      {
+        apiKey: "test",
+        fetch: async (_url, init) => {
+          sent = String(init.body);
+          return Response.json(response("chat"));
+        },
+      },
+    );
+    expect(result).toBeDefined();
+    for (const marker of markers) expect(sent).toContain(marker);
+  },
+);
+
+test("forwarded files select the attachment-aware route", async () => {
+  let called = false;
+  expect(
+    await routeWithJev(
+      { ...job, requestMessage: toChatbotMessage(forwardedFilesFixture) },
+      {
+        apiKey: "test",
+        fetch: async () => {
+          called = true;
+          return Response.json(response("chat"));
+        },
+      },
+    ),
+  ).toBeUndefined();
+  expect(called).toBe(false);
 });

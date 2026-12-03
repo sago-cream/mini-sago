@@ -1,3 +1,8 @@
+import {
+  discordContextFixtures,
+  forwardedFilesFixture,
+  contextFiles,
+} from "../../contracts/test-fixtures/discord-context";
 import { expect, spyOn, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { macAgentBridge, type MacAgentSocketData } from "./bridge";
@@ -9,7 +14,11 @@ import {
 } from "./developer-thread-store";
 import { handleChatbotMention } from "./chatbot";
 import type { T3Connection, T3ThreadRead } from "./t3-client";
-import type { DiscordMessage, DiscordRequest } from "./chatbot-context";
+import {
+  toChatbotMessage,
+  type DiscordMessage,
+  type DiscordRequest,
+} from "./chatbot-context";
 import type { OracleAnswerJob } from "../../contracts/worker-contract";
 
 const access = {
@@ -534,7 +543,7 @@ test.each([false, true])(
         if (name === "t3_attachment_prepare_upload") {
           f.calls.push({ name, args });
           return {
-            attachmentId: "upload-1",
+            attachmentId: `upload-${f.calls.filter((call) => call.name === "t3_attachment_prepare_upload").length}`,
             relativeUrl: "/api/attachments/upload/test",
           };
         }
@@ -544,7 +553,11 @@ test.each([false, true])(
     const fetcher = (async (url, init) => {
       if (String(url).startsWith("https://cdn.discordapp.com/"))
         return new Response(new Uint8Array([1, 2, 3]), {
-          headers: { "Content-Type": "image/png" },
+          headers: {
+            "Content-Type": String(url).endsWith(".txt")
+              ? "text/plain"
+              : "image/png",
+          },
         });
       uploadedBytes.push([...new Uint8Array(init!.body as Uint8Array)]);
       return new Response(null, { status: 204 });
@@ -560,38 +573,49 @@ test.each([false, true])(
         url: "https://cdn.discordapp.com/attachments/image.png",
       },
     ];
-    if (forwarded) {
-      input.content = "";
-      input.message_snapshots = [
-        {
-          message: {
-            timestamp: input.timestamp,
-            attachments: input.attachments,
-          },
-        },
-      ];
-      input.attachments = [];
-    }
-    await registry.handle(input, "bot", access, f.discord);
-    expect(uploadedBytes).toEqual([[1, 2, 3]]);
+    await registry.handle(
+      forwarded ? forwardedFilesFixture : input,
+      "bot",
+      access,
+      f.discord,
+    );
+    expect(uploadedBytes).toEqual(
+      forwarded
+        ? [
+            [1, 2, 3],
+            [1, 2, 3],
+          ]
+        : [[1, 2, 3]],
+    );
     const sent = f.calls.find(
       (call) => call.name === "t3_thread_send_attachments",
     )!;
-    expect(sent.args).toMatchObject({
-      threadId: "t3-thread",
-      message: forwarded
-        ? "Use the Discord message context and attached files to continue.\n\nDiscord message context:\n[Forwarded message]\n"
-        : "Use this screenshot",
-      attachments: [
-        {
-          id: "upload-1",
-          name: "screenshot.png",
-          type: "image",
-          mimeType: "image/png",
+    expect(sent.args.threadId).toBe("t3-thread");
+    if (forwarded) {
+      expect(sent.args.message).toContain("[Forwarded message]");
+      expect(sent.args.attachments).toMatchObject(
+        contextFiles.map((file, index) => ({
+          id: `upload-${index + 1}`,
+          name: file.filename,
           sizeBytes: 3,
-        },
-      ],
-    });
+          mimeType: file.content_type,
+          type: index === 0 ? "image" : "file",
+        })),
+      );
+    } else {
+      expect(sent.args).toMatchObject({
+        message: "Use this screenshot",
+        attachments: [
+          {
+            id: "upload-1",
+            name: "screenshot.png",
+            type: "image",
+            mimeType: "image/png",
+            sizeBytes: 3,
+          },
+        ],
+      });
+    }
     f.store.close();
   },
 );
@@ -823,80 +847,61 @@ test("answers a single native task question through Discord without granting a t
   f.store.close();
 });
 
-test.each(["follow-up", "question", "referenced-question", "new-session"])(
-  "includes forwarded links and previews in a %s",
-  async (delivery) => {
-    const f = fixture();
-    try {
-      if (delivery !== "new-session") await f.start();
-      const client: T3Connection = {
-        ...f.client,
-        async call(name, args) {
-          if (name === "t3_pending_request") {
-            f.calls.push({ name, args });
-            return args.action === "list"
-              ? { requestIds: ["link-question"] }
-              : {};
-          }
-          return f.client.call(name, args);
-        },
-      };
-      const registry = new DeveloperTaskRegistry(client, f.store);
-      const question = delivery.includes("question");
-      if (question) {
-        const saved = registry.saved("discord-thread")!;
-        saved.t3!.pendingQuestion = {
-          requestId: "link-question",
-          questionId: "link",
-        };
-        f.store.save(saved);
-      }
-      const input = message(
-        "After deployment, test with this in the bots channel.",
-        "reposted-link",
-      );
-      const url = "https://www.facebook.com/share/1BzTETKapY/?mibextid=wwXIfr";
-      input.message_snapshots = [
-        {
-          message: {
-            timestamp: input.timestamp,
-            content: url,
-            embeds: [{ title: "Log in or sign up to view", url }],
+test.each(discordContextFixtures)(
+  "preserves $name across T3 delivery paths",
+  async ({ message: input, markers }) => {
+    for (const delivery of ["follow-up", "question", "new-session"]) {
+      const f = fixture();
+      try {
+        if (delivery !== "new-session") await f.start();
+        const client: T3Connection = {
+          ...f.client,
+          async call(name, args) {
+            if (name === "t3_pending_request") {
+              f.calls.push({ name, args });
+              return args.action === "list"
+                ? { requestIds: ["context-question"] }
+                : {};
+            }
+            return f.client.call(name, args);
           },
-        },
-      ];
-      if (delivery === "referenced-question") {
-        input.referenced_message = {
-          ...input,
-          id: "forwarded-source",
-          content: "",
         };
-        input.message_snapshots = [];
+        const registry = new DeveloperTaskRegistry(client, f.store);
+        if (delivery === "question") {
+          const saved = registry.saved("discord-thread")!;
+          saved.t3!.pendingQuestion = {
+            requestId: "context-question",
+            questionId: "context",
+          };
+          f.store.save(saved);
+        }
+        if (delivery === "new-session")
+          await registry.start({
+            message: input,
+            job: {
+              ...job,
+              request: input.content ?? "",
+              requestMessage: toChatbotMessage(input),
+            },
+            discordRequest: f.discord,
+          });
+        else await registry.handle(input, "bot", access, f.discord);
+        const sent = f.calls
+          .filter((call) =>
+            delivery === "question"
+              ? call.name === "t3_pending_request" &&
+                call.args.action === "respond"
+              : call.name === "t3_thread_send",
+          )
+          .at(-1)!;
+        const payload =
+          delivery === "question"
+            ? (sent.args.answers as Record<string, string>).context
+            : sent.args.message;
+        for (const marker of markers) expect(payload).toContain(marker);
+      } finally {
+        f.store.close();
       }
-      if (delivery === "new-session")
-        await registry.start({
-          message: input,
-          job: { ...job, request: input.content! },
-          discordRequest: f.discord,
-        });
-      else await registry.handle(input, "bot", access, f.discord);
-      const sent = f.calls
-        .filter((call) =>
-          question
-            ? call.name === "t3_pending_request" &&
-              call.args.action === "respond"
-            : call.name === "t3_thread_send",
-        )
-        .at(-1)!;
-      const payload = question
-        ? (sent.args.answers as Record<string, string>).link
-        : sent.args.message;
-      expect(payload).toContain(input.content!);
-      expect(payload).toContain(url);
-      expect(payload).toContain("Log in or sign up to view");
-      expect(payload).toContain("[Forwarded message]");
-    } finally {
-      f.store.close();
     }
   },
 );
@@ -1007,6 +1012,12 @@ test("includes forwarded requirements and nearby context when opening the coding
           content: "Keep the current visual style.",
           attachments: [],
         },
+        toChatbotMessage({
+          ...discordContextFixtures.find((f) => f.name === "reply to forward")!
+            .message,
+          id: "earlier-reply",
+        }),
+        toChatbotMessage({ ...forwardedFilesFixture, id: "earlier-files" }),
       ],
     },
     discordRequest: f.discord,
@@ -1014,6 +1025,10 @@ test("includes forwarded requirements and nearby context when opening the coding
   const sent = f.calls.find((call) => call.name === "t3_thread_send")!;
   expect(sent.args.message).toContain("The empty list needs an explanation.");
   expect(sent.args.message).toContain("Keep the current visual style.");
+  expect(sent.args.message).toContain("embed field marker");
+  expect(sent.args.message).toContain("context-image.png");
+  expect(sent.args.message).toContain("metadata only");
+  expect(sent.args.message).not.toContain("cdn.discordapp.com");
   f.store.close();
 });
 

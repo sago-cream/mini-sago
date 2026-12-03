@@ -5,16 +5,13 @@ import type {
   ChatbotMessage,
   ExecutionRouteJob,
 } from "../../contracts/worker-contract";
-import {
-  budgetMessages,
-  truncateContextText,
-} from "../../contracts/context-budget";
+import { prepareMessageContext } from "../../contracts/context-budget";
 
 function context(message: ChatbotMessage): object {
   return {
     role: message.role,
     author: message.author,
-    text: truncateContextText(message.content, 4000),
+    text: message.content,
     ...(message.attachments.length
       ? { files: message.attachments.map((file) => file.filename) }
       : {}),
@@ -25,12 +22,18 @@ function context(message: ChatbotMessage): object {
 }
 
 export function jevRequest(job: ExecutionRouteJob) {
+  const prepared = prepareMessageContext(job);
   return {
     model: "jev-latest",
     state: {
-      request: truncateContextText(job.request, 12000),
-      ...(job.requestMessage ? { context: context(job.requestMessage) } : {}),
-      recent: budgetMessages(job.messages).messages.map(context),
+      request: prepared.request,
+      ...(prepared.requestMessage
+        ? { context: context(prepared.requestMessage) }
+        : {}),
+      recent: prepared.messages.map(context),
+      ...(prepared.omissions.length
+        ? { contextOmissions: prepared.omissions }
+        : {}),
       hostCapabilities: (job.capabilities ?? [])
         .filter((c) => c.category !== "development")
         .map((c) => [c.description, c.condition].filter(Boolean).join(" ")),

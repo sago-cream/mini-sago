@@ -40,7 +40,7 @@ export { SOCIAL_ACTION_OUTPUT_SCHEMA } from "./social-action";
 export const PROMPT_PLAN_VERSIONS = {
   policy: 21,
   task: 4,
-  context: 12,
+  context: 13,
 } as const;
 
 export type PromptPlan = {

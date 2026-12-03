@@ -93,7 +93,8 @@ export const FEATURES = [
         id: 'chat',
         section: 'chat',
         title: '聊天與提問',
-        description: '標記她就能開始聊天。',
+        description:
+            '標記她就能開始聊天，也會讀取轉發、回覆和附件中的相關內容；超出容量或無法讀取的內容會標示限制。',
         channel: '日常聊天',
         messages: [
             {

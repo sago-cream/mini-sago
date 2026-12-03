@@ -25,8 +25,9 @@ Reply in the Discord thread or open its T3 link to continue the same work, with
 the project's normal model, skills, tools, and permission mode. Assistant updates
 appear in Discord, including work continued in T3. Forwarded messages carry their
 text, link previews, and attachments into follow-ups, even without accompanying
-text. Discord question answers include forwarded text context. `stop`, `status`,
-and `end dev thread` control the connection without deleting the T3 workspace.
+text. Discord question answers include forwarded text context. Context limits and
+unavailable replies are reported to the model. `stop`, `status`, and
+`end dev thread` control the connection without deleting the T3 workspace.
 Questions use Discord forms with choice menus and free-text answers; plans,
 errors, and approvals use cards with links to T3. Multi-question answers are
 saved across bot restarts.

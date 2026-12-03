@@ -1,3 +1,5 @@
+import type { ContextOmission } from "./context-budget";
+
 export const CHATBOT_PROTOCOL_VERSION = 38;
 export const CHATBOT_JOB_TIMEOUT_MS = 5 * 60_000;
 export const CHATBOT_OUTGOING_FILE_LIMITS = {
@@ -147,6 +149,7 @@ export type ChatbotMessage = {
   channelName?: string;
   jumpUrl?: string;
   referencedMessage?: Omit<ChatbotMessage, "referencedMessage">;
+  contextOmissions?: ContextOmission[];
 };
 
 export type ChatbotServerMemory = {
@@ -291,6 +294,19 @@ function isReaction(value: unknown): value is ChatbotReaction {
   );
 }
 
+function isContextOmission(value: unknown): value is ContextOmission {
+  return (
+    isRecord(value) &&
+    typeof value.section === "string" &&
+    typeof value.omittedItems === "number" &&
+    typeof value.omittedCharacters === "number" &&
+    ["item_limit", "section_budget", "total_budget", "unavailable"].includes(
+      String(value.reason),
+    ) &&
+    (value.messageId === undefined || typeof value.messageId === "string")
+  );
+}
+
 function isMessage(value: unknown): value is ChatbotMessage {
   if (!isRecord(value)) return false;
   return (
@@ -310,6 +326,9 @@ function isMessage(value: unknown): value is ChatbotMessage {
     (value.channelName === undefined ||
       typeof value.channelName === "string") &&
     (value.jumpUrl === undefined || typeof value.jumpUrl === "string") &&
+    (value.contextOmissions === undefined ||
+      (Array.isArray(value.contextOmissions) &&
+        value.contextOmissions.every(isContextOmission))) &&
     (value.referencedMessage === undefined ||
       isMessage(value.referencedMessage))
   );

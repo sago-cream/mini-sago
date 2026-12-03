@@ -1,3 +1,9 @@
+import {
+  discordContextFixtures,
+  forwardedFilesFixture,
+  contextFiles,
+} from "../../contracts/test-fixtures/discord-context";
+import { toChatbotMessage } from "./chatbot-context";
 import { LINK_READING_INSTRUCTIONS } from "../../contracts/link-reading";
 import { createFeatureAccess } from "../discord/feature-access";
 import { calendarSettings } from "./calendar/calendar-settings";
@@ -549,10 +555,24 @@ describe("MiniSago MCP server", () => {
     });
 
     expect(JSON.stringify(result).length).toBeLessThan(50_000);
-    expect(result.contextOmissions).toMatchObject([
-      { section: "resolved_history", reason: "section_budget" },
-      { section: "resolved_search", reason: "section_budget" },
-    ]);
+    expect(result.contextOmissions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          section: "resolved_history",
+          reason: "section_budget",
+        }),
+        expect.objectContaining({
+          section: "resolved_search",
+          reason: "section_budget",
+        }),
+        expect.objectContaining({
+          section: "message_content",
+          messageId: "29",
+          reason: "item_limit",
+          omittedCharacters: 3,
+        }),
+      ]),
+    );
     expect(result.history.messages.at(-1)?.id).toBe("29");
   });
 
@@ -597,6 +617,37 @@ describe("MiniSago MCP server", () => {
 
     await client.close();
     session.revoke();
+  });
+
+  test("preserves shared Discord context fixtures in retrieved history and search", async () => {
+    const messages = [
+      ...discordContextFixtures.map((f) => toChatbotMessage(f.message)),
+      toChatbotMessage(forwardedFilesFixture),
+    ];
+    const session = registerChatbotMcpSession({
+      ...handlers(),
+      resolveContext: async () => ({
+        history: { status: "complete", messages },
+        search: { status: "complete", results: messages },
+        members: { status: "not_requested", results: [] },
+        previousTrace: { status: "not_requested" },
+      }),
+    });
+    const client = await connect(session.token);
+    try {
+      const result = await client.callTool({
+        name: "resolve_context",
+        arguments: { historyCount: 40 },
+      });
+      const payload = JSON.stringify(result.structuredContent);
+      for (const fixture of discordContextFixtures)
+        for (const marker of fixture.markers) expect(payload).toContain(marker);
+      for (const file of contextFiles) expect(payload).toContain(file.filename);
+      expect(payload).not.toContain("cdn.discordapp.com");
+    } finally {
+      await client.close();
+      session.revoke();
+    }
   });
 
   test("returns composable member avatar media references", async () => {
