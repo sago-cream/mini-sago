@@ -344,6 +344,8 @@ export class DeveloperTaskRegistry {
         const text = (message.content ?? "")
           .replace(new RegExp(`<@!?${botUserId}>`, "gu"), "")
           .trim();
+        const normalized = toChatbotMessage(message, botUserId);
+        const references = normalized.referencedMessage;
         const client = this.boundClient(task);
         if (/^(?:status|進度|狀態)[?？\s]*$/iu.test(text))
           delete task.t3.statusText;
@@ -360,12 +362,17 @@ export class DeveloperTaskRegistry {
           );
         } else if (
           !/^(?:status|進度|狀態)[?？\s]*$/iu.test(text) &&
-          (text || message.attachments?.length)
+          (text ||
+            normalized.content ||
+            normalized.attachments.length ||
+            references?.content ||
+            references?.attachments.length)
         ) {
           await this.send(
             task,
             message,
-            text || "Use the attached files to continue.",
+            text ||
+              "Use the Discord message context and attached files to continue.",
             discord,
           );
         }
@@ -426,7 +433,9 @@ export class DeveloperTaskRegistry {
     const client = this.boundClient(task);
     const state = task.t3!;
     if (state.seenMessageIds.includes(message.id)) return;
-    const normalized = toChatbotMessage(message, "");
+    // The caller supplies the request text; normalize the remaining visible context
+    // together with forwards, embeds, stickers, and referenced messages.
+    const normalized = toChatbotMessage({ ...message, content: undefined }, "");
     const references = normalized.referencedMessage;
     const attachments = [
       ...normalized.attachments,
@@ -439,6 +448,17 @@ export class DeveloperTaskRegistry {
       throw new Error(
         "T3 accepts up to eight attachments and 40 MB total per message.",
       );
+    const context = [
+      ...(normalized.content
+        ? [`Discord message context:\n${normalized.content}`]
+        : []),
+      ...(references?.content
+        ? [`Referenced Discord message (context):\n${references.content}`]
+        : []),
+    ]
+      .map((content) => `\n\n${content}`)
+      .join("");
+    const payload = text + context;
     if (state.pendingQuestion && !attachments.length) {
       const pending = z.object({ requestIds: z.array(z.string()) }).parse(
         await client.call("t3_pending_request", {
@@ -459,7 +479,7 @@ export class DeveloperTaskRegistry {
             action: "respond",
             threadId: state.threadId,
             requestId: question.requestId,
-            answers: { [question.questionId]: text },
+            answers: { [question.questionId]: payload },
           });
         } catch {
           throw new Error(
@@ -512,19 +532,6 @@ export class DeveloperTaskRegistry {
       );
       throw error;
     }
-    const forwarded = (message.message_snapshots ?? [])
-      .map((snapshot) => snapshot.message.content?.trim())
-      .filter(Boolean);
-    const context = [
-      ...(references?.content
-        ? [`Referenced Discord message (context):\n${references.content}`]
-        : []),
-      ...forwarded.map(
-        (content) => `Forwarded Discord message (context):\n${content}`,
-      ),
-    ]
-      .map((content) => `\n\n${content}`)
-      .join("");
     // Record before dispatch. An ambiguous network failure must not replay a mutation.
     state.seenMessageIds = [...state.seenMessageIds.slice(-255), message.id];
     this.store.save(task);
@@ -532,13 +539,13 @@ export class DeveloperTaskRegistry {
       if (uploaded.length)
         await client.call("t3_thread_send_attachments", {
           threadId: state.threadId,
-          message: text + context,
+          message: payload,
           attachments: uploaded,
         });
       else
         await client.call("t3_thread_send", {
           threadId: state.threadId,
-          message: text + context,
+          message: payload,
           mode: "auto",
           clientRequestId: `discord-message:${message.id}`,
         });

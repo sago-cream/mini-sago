@@ -522,62 +522,79 @@ test("does not replay an ambiguous send failure or start another session after a
   f.store.close();
 });
 
-test("uploads original Discord attachments through T3's upload contract", async () => {
-  const f = fixture();
-  await f.start();
-  const uploadedBytes: number[][] = [];
-  const transport: T3Connection = {
-    url: f.client.url,
-    async call(name, args) {
-      if (name === "t3_attachment_prepare_upload") {
-        f.calls.push({ name, args });
-        return {
-          attachmentId: "upload-1",
-          relativeUrl: "/api/attachments/upload/test",
-        };
-      }
-      return f.client.call(name, args);
-    },
-  };
-  const fetcher = (async (url, init) => {
-    if (String(url).startsWith("https://cdn.discordapp.com/"))
-      return new Response(new Uint8Array([1, 2, 3]), {
-        headers: { "Content-Type": "image/png" },
-      });
-    uploadedBytes.push([...new Uint8Array(init!.body as Uint8Array)]);
-    return new Response(null, { status: 204 });
-  }) as typeof fetch;
-  const registry = new DeveloperTaskRegistry(transport, f.store, fetcher);
-  const input = message("Use this screenshot", "with-image");
-  input.attachments = [
-    {
-      id: "image",
-      filename: "screenshot.png",
-      content_type: "image/png",
-      size: 3,
-      url: "https://cdn.discordapp.com/attachments/image.png",
-    },
-  ];
-  await registry.handle(input, "bot", access, f.discord);
-  expect(uploadedBytes).toEqual([[1, 2, 3]]);
-  const sent = f.calls.find(
-    (call) => call.name === "t3_thread_send_attachments",
-  )!;
-  expect(sent.args).toMatchObject({
-    threadId: "t3-thread",
-    message: "Use this screenshot",
-    attachments: [
-      {
-        id: "upload-1",
-        name: "screenshot.png",
-        type: "image",
-        mimeType: "image/png",
-        sizeBytes: 3,
+test.each([false, true])(
+  "uploads Discord attachments through T3 (forward-only: %s)",
+  async (forwarded) => {
+    const f = fixture();
+    await f.start();
+    const uploadedBytes: number[][] = [];
+    const transport: T3Connection = {
+      url: f.client.url,
+      async call(name, args) {
+        if (name === "t3_attachment_prepare_upload") {
+          f.calls.push({ name, args });
+          return {
+            attachmentId: "upload-1",
+            relativeUrl: "/api/attachments/upload/test",
+          };
+        }
+        return f.client.call(name, args);
       },
-    ],
-  });
-  f.store.close();
-});
+    };
+    const fetcher = (async (url, init) => {
+      if (String(url).startsWith("https://cdn.discordapp.com/"))
+        return new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "Content-Type": "image/png" },
+        });
+      uploadedBytes.push([...new Uint8Array(init!.body as Uint8Array)]);
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+    const registry = new DeveloperTaskRegistry(transport, f.store, fetcher);
+    const input = message("Use this screenshot", "with-image");
+    input.attachments = [
+      {
+        id: "image",
+        filename: "screenshot.png",
+        content_type: "image/png",
+        size: 3,
+        url: "https://cdn.discordapp.com/attachments/image.png",
+      },
+    ];
+    if (forwarded) {
+      input.content = "";
+      input.message_snapshots = [
+        {
+          message: {
+            timestamp: input.timestamp,
+            attachments: input.attachments,
+          },
+        },
+      ];
+      input.attachments = [];
+    }
+    await registry.handle(input, "bot", access, f.discord);
+    expect(uploadedBytes).toEqual([[1, 2, 3]]);
+    const sent = f.calls.find(
+      (call) => call.name === "t3_thread_send_attachments",
+    )!;
+    expect(sent.args).toMatchObject({
+      threadId: "t3-thread",
+      message: forwarded
+        ? "Use the Discord message context and attached files to continue.\n\nDiscord message context:\n[Forwarded message]\n"
+        : "Use this screenshot",
+      attachments: [
+        {
+          id: "upload-1",
+          name: "screenshot.png",
+          type: "image",
+          mimeType: "image/png",
+          sizeBytes: 3,
+        },
+      ],
+    });
+    f.store.close();
+  },
+);
 
 test.each([false, true])(
   "owner routing starts linked T3 work and releases the chat worker (separate task: %s)",
@@ -803,6 +820,125 @@ test("answers a single native task question through Discord without granting a t
   expect(f.calls.some((call) => call.name.includes("approval"))).toBe(false);
   f.store.close();
 });
+
+test.each(["follow-up", "question", "referenced-question", "new-session"])(
+  "includes forwarded links and previews in a %s",
+  async (delivery) => {
+    const f = fixture();
+    try {
+      if (delivery !== "new-session") await f.start();
+      const client: T3Connection = {
+        ...f.client,
+        async call(name, args) {
+          if (name === "t3_pending_request") {
+            f.calls.push({ name, args });
+            return args.action === "list"
+              ? { requestIds: ["link-question"] }
+              : {};
+          }
+          return f.client.call(name, args);
+        },
+      };
+      const registry = new DeveloperTaskRegistry(client, f.store);
+      const question = delivery.includes("question");
+      if (question) {
+        const saved = registry.saved("discord-thread")!;
+        saved.t3!.pendingQuestion = {
+          requestId: "link-question",
+          questionId: "link",
+        };
+        f.store.save(saved);
+      }
+      const input = message(
+        "After deployment, test with this in the bots channel.",
+        "reposted-link",
+      );
+      const url = "https://www.facebook.com/share/1BzTETKapY/?mibextid=wwXIfr";
+      input.message_snapshots = [
+        {
+          message: {
+            timestamp: input.timestamp,
+            content: url,
+            embeds: [{ title: "Log in or sign up to view", url }],
+          },
+        },
+      ];
+      if (delivery === "referenced-question") {
+        input.referenced_message = {
+          ...input,
+          id: "forwarded-source",
+          content: "",
+        };
+        input.message_snapshots = [];
+      }
+      if (delivery === "new-session")
+        await registry.start({
+          message: input,
+          job: { ...job, request: input.content! },
+          discordRequest: f.discord,
+        });
+      else await registry.handle(input, "bot", access, f.discord);
+      const sent = f.calls
+        .filter((call) =>
+          question
+            ? call.name === "t3_pending_request" &&
+              call.args.action === "respond"
+            : call.name === "t3_thread_send",
+        )
+        .at(-1)!;
+      const payload = question
+        ? (sent.args.answers as Record<string, string>).link
+        : sent.args.message;
+      expect(payload).toContain(input.content!);
+      expect(payload).toContain(url);
+      expect(payload).toContain("Log in or sign up to view");
+      expect(payload).toContain("[Forwarded message]");
+    } finally {
+      f.store.close();
+    }
+  },
+);
+
+test.each(["text", "embed", "reply"])(
+  "delivers a forward-only %s follow-up without accompanying text",
+  async (contentType) => {
+    const f = fixture();
+    try {
+      await f.start();
+      const input = message("", "forward-only");
+      const url = "https://www.facebook.com/share/example/";
+      const forward: DiscordMessage = {
+        ...input,
+        message_snapshots: [
+          {
+            message: {
+              timestamp: input.timestamp,
+              ...(contentType === "embed"
+                ? { embeds: [{ title: "Shared post", url }] }
+                : { content: url }),
+            },
+          },
+        ],
+      };
+      await f.registry.handle(
+        contentType === "reply"
+          ? { ...input, referenced_message: forward }
+          : forward,
+        "bot",
+        access,
+        f.discord,
+      );
+      const sent = f.calls.filter((call) => call.name === "t3_thread_send");
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.args.message).toContain(url);
+      expect(sent[1]!.args.message).toContain("[Forwarded message]");
+      if (contentType === "embed")
+        expect(sent[1]!.args.message).toContain("Shared post");
+    } finally {
+      f.store.close();
+    }
+  },
+);
 
 test("uses the reachable UI origin for Discord links when MCP uses a Docker hostname", async () => {
   const f = fixture();
