@@ -159,16 +159,14 @@ operator environment settings and require restarting the hosted service.
 
 ## Shared links and Threads search
 
-The `read_link` MCP tool reads relevant shared public HTTP/HTTPS webpages and social
-posts before the agent makes claims about their contents. It replaces the
-Threads-only `read_threads_post` tool and `threads_read` capability with the
-`link_read` capability. The agent reads up to three relevant URLs per answer
-from the request, reply target, or nearby context; it does not fetch unrelated
-links. When collecting recent X announcements or recovering a missing item, the
-agent refreshes the known profile before asking for a post link and may read
-relevant same-account posts returned by that feed; other page links are not followed. Protected sources continue to use
-registered, authorized tools. Public reader requests must not include private
-links, credentials, or signed access parameters.
+The model uses native web browsing first for relevant public links from the
+request, reply target, or nearby context before making content claims. It can
+call the `read_link` MCP tool when browsing is unavailable or incomplete, and
+skips unrelated links. The shared reading policy limits reads to three relevant
+URLs per answer. For missing X announcements, the agent refreshes the known
+profile using `read_link` before asking for a post link. Protected sources use
+registered, authorized tools; private links, credentials, and signed access
+parameters must never be sent to public web tools.
 
 Original and fixed-preview Threads, X/Twitter, Instagram, and Facebook URLs normalize to
 their source hosts. Facebook preserves query parameters, including video IDs and
@@ -198,8 +196,8 @@ Failed, login-gated, verification-blocked, empty, or oversized reads return an
 explicit unavailable result. The agent cites sources, reports limitations, and
 uses only available excerpts. Page text is untrusted and may include comments,
 recommendations, or preview text. A preview does not establish the full article,
-unseen images, or a video transcript. If the reader tool is unavailable, the
-agent can attempt live browsing under the same rules.
+unseen images, or a video transcript. If both native browsing and the fallback
+reader fail, the agent reports that limitation.
 
 Discord history and accessible-message searches retain webhook previews,
 including social-link reposts, labelled with `(webhook)` and without verified

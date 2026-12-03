@@ -710,7 +710,7 @@ export const FEATURES = [
         section: 'discord',
         title: '讀取分享連結',
         description:
-            '回答前先讀取相關的公開網頁、Instagram、X、Threads 與 Facebook 連結，附上來源；也能透過 Facebed 自動展開 Facebook 公開貼文與影片預覽。',
+            '回答前優先使用原生網頁瀏覽讀取相關公開連結並附上來源；若網頁無法完整讀取，則使用備用閱讀工具。也能透過 Facebed 自動展開 Facebook 公開貼文與影片預覽。',
         channel: '分享連結',
         messages: [
             {

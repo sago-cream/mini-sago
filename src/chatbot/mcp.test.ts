@@ -1334,7 +1334,7 @@ test("calendar tools are conditional and preserve strict calendar schemas throug
   await absent.close();
 });
 
-test("exposes one shared link reader for public websites and social posts", async () => {
+test("exposes the fallback link reader for public websites and social posts", async () => {
   const calls: unknown[] = [];
   const session = registerChatbotMcpSession({
     ...handlers(),
@@ -1348,7 +1348,7 @@ test("exposes one shared link reader for public websites and social posts", asyn
   expect(
     (await client.listTools()).tools.find((tool) => tool.name === "read_link")
       ?.description,
-  ).toContain("without waiting for an explicit read request");
+  ).toContain("when native web browsing is unavailable or incomplete");
   expect(
     session.capabilities.find((capability) => capability.id === "link_read")
       ?.tools,

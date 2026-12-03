@@ -51,8 +51,9 @@ voter accounts, including server nicknames, without screenshots. See
 [reaction lookup](docs/configuration.md#discord-reaction-lookup).
 
 When shared public links are relevant to an answer, Sago reads the pages before
-making claims about their contents and cites the sources. Websites and original
-or fixed-preview Threads, X/Twitter, Instagram, and Facebook links use one reader.
+making claims about their contents and cites the sources. Native web browsing is
+the default, with a fallback reader for inaccessible or incomplete public pages,
+including original and fixed-preview social links.
 Public Facebook links also expand automatically through Facebed using the existing
 social webhook and reply fallback; no additional configuration is needed. X profile
 links read up to 20 recent authored posts, including replies and media URLs, via

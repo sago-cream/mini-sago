@@ -189,8 +189,8 @@ writes are committed to an independent local Git repository with no remote for
 rollback. Discord history remains request-scoped. Sanitized operational traces
 are retained for 14 days and exposed only as bounded previous-answer metadata.
 
-Relevant shared public links use one bounded `read_link` MCP tool for websites
-and social posts. X profiles use the same RSS parser as the X monitor to expose a
+The model uses native web browsing first for relevant shared public links. The
+bounded `read_link` MCP tool provides a fallback for websites and social posts. X profiles use the same RSS parser as the X monitor to expose a
 bounded recent window of authored posts, replies, and media URLs through FxTwitter.
 A shared policy defines reading before content claims in both
 worker and MCP instructions; page reads and Threads search share reader transport,
