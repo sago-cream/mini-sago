@@ -7,7 +7,7 @@ Owner coding runs in a separate [T3 environment](t3-coding.md).
 
 Every worker needs:
 
-- a working Codex executable and isolated Codex home;
+- an OpenAI project API key (`OPENAI_API_KEY`);
 - a bridge URL and 32-byte-or-longer profile secret;
 - the same `MINISAGO_CHATBOT_OWNER_USER_ID` as the hosted service; and
 - outbound HTTPS and WSS.
@@ -24,8 +24,8 @@ reports still include the current sync status and failures.
 
 ## Oracle worker
 
-Use an OCI Ampere A1 Compute VM rather than Container Instances because Codex
-authentication, traces, and optional GitHub/Skillbook state need persistent storage.
+Run the worker container on an always-on host with persistent storage for
+traces and optional GitHub/Skillbook state. OCI Ampere A1 is one option.
 Confirm current OCI pricing, capacity, and reclamation policy in official
 sources.
 
@@ -37,8 +37,6 @@ persistent volume names based on the checkout:
 cp .env.worker.example .env.worker
 chmod 600 .env.worker
 docker compose --project-directory . -f deploy/compose.worker.yaml build
-docker compose --project-directory . -f deploy/compose.worker.yaml run --rm \
-  worker codex login --device-auth
 docker compose --project-directory . -f deploy/compose.worker.yaml up -d
 docker compose --project-directory . -f deploy/compose.worker.yaml logs -f worker
 ```
@@ -50,8 +48,8 @@ computation. The worker itself never receives the Docker socket. Keep the sandbo
 service private; it intentionally publishes no host port.
 
 Put the same secret in the worker's `MINISAGO_MAC_BRIDGE_SECRET` and the hosted
-service's `MINISAGO_WORKER_BRIDGE_SECRET`. Device authentication must write only
-to the persistent Codex volume.
+service's `MINISAGO_WORKER_BRIDGE_SECRET`. Set `OPENAI_API_KEY` in `.env.worker`
+before starting the container.
 
 If Skillbook sync is enabled, authenticate its dedicated fine-grained GitHub
 login over standard input:
@@ -72,9 +70,12 @@ volumes publicly.
 
 ## Mac helper
 
-Prerequisites are Bun, Xcode command-line tools including `swiftc`, an existing
-`~/.codex/auth.json`, and the Mac profile secret configured on both the helper
-and hosted service.
+The Mac helper is optional and handles owner-requested file search and delivery
+only. Chat, voice, routing, and digests always use the container worker; the Mac
+is never a fallback when that worker is busy or offline.
+
+Prerequisites are Bun, Xcode command-line tools including `swiftc`, an OpenAI API
+key, and the Mac profile secret configured on both the helper and hosted service.
 
 Install the helper:
 
@@ -83,12 +84,9 @@ bun run mac-agent:install
 bun run mac-agent:status
 ```
 
-The installer consumes `.env.local`, creates an isolated Codex home linked to
-the existing authentication file, and installs the per-user LaunchAgent
-`dev.hsichen.minisago-mac-agent`.
-It discovers the current or legacy app-bundled Codex executable and resolves
-npm installations to their native binary so the helper can run with its
-restricted PATH. Set `MINISAGO_CODEX_PATH` to select a particular installation.
+The installer consumes `.env.local`, copies `OPENAI_API_KEY` into its private
+`agent.env`, and installs the per-user LaunchAgent `dev.hsichen.minisago-mac-agent`.
+It does not require a Codex executable or ChatGPT sign-in.
 
 If you enable Skillbook sync on the Mac helper, authenticate its isolated GitHub
 login first:
@@ -113,7 +111,7 @@ routing, social-action decisions, and X digests. Use a project key belonging to
 the organization that receives your API credits. API usage is billed to that
 organization; it does not consume the ChatGPT subscription's Codex allowance.
 The key is never forwarded to Discord, MCP tools, Python, or Codex processes.
-For the Mac fallback, set the same key in `.env.local` before running
+For the optional Mac file helper, set the key in `.env.local` before running
 `bun run mac-agent:install`; the installer copies it to the private `agent.env`.
 
 The API backend keeps the same model profiles, prompts, conversation context,
@@ -123,22 +121,23 @@ permission-bound host. Web search uses the Responses API's web search tool.
 Requests keep their existing deadlines, and API errors do not silently fall
 back to subscription usage. Health reports `chatBackend: "openai-api"`.
 
-Keep ChatGPT authentication for bounded Mac file work and the separate image
-generator. Claiming Pro API credits can disable Codex API-key access for the
-linked organization; this backend calls the regular Responses API directly.
-It does not authenticate Codex with the key. Owner coding continues in T3 using
-that environment's provider configuration.
+All hosted model jobs require the key, including Mac file replies and image
+generation. A missing key keeps the worker offline; API errors never switch to
+ChatGPT subscription usage. Owner coding continues in T3 using that environment's
+provider configuration. Keep private environment files outside version control
+with mode 600.
 
-To return chat to its Codex backend, remove `OPENAI_API_KEY` and recreate the
-worker. Keep private environment files outside version control with mode 600.
+OpenAI's [app-server authentication guidance](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+reserves the existing ChatGPT authentication flow for local/open-source clients
+and excludes commercial or hosted services. MiniSago's hosted bot uses API-key
+authentication; owner coding sessions are managed independently by T3.
 
 ## Authentication and capacity
 
-ChatGPT device authentication can expire and remains subject to account plan
-limits. It is not an uptime guarantee. A worker reports availability and
-`MINISAGO_MAX_CONCURRENT_JOBS`; the hosted service prefers Oracle, falls back to
-Mac when Oracle is full or unavailable, and routes explicit Mac work only to
-Mac.
+A worker reports availability and `MINISAGO_MAX_CONCURRENT_JOBS`. Chat and voice
+use the always-on container. The optional Mac helper accepts only explicit file
+requests and its availability does not provide extra chat capacity. API-key
+presence is checked locally; API access and quota errors are reported per request.
 
 See [Security](security.md) for credential and sandbox boundaries and
 [Operations](operations.md) for logs, recovery, deployment, and removal.
@@ -150,13 +149,13 @@ tools.
 
 ## Image generation and emoji edits
 
-Linux chat requests expose `generate_image` through the media
-MCP. It starts a separate, bounded Codex invocation using the worker's existing
-`MINISAGO_CODEX_PATH` and `MINISAGO_CODEX_HOME` ChatGPT sign-in. Keep the CLI
-current; the published worker image pins the latest stable CLI at build time.
-No `OPENAI_API_KEY`, new credential, or feature registration is required beyond
-ordinary chatbot access. Image generation consumes the signed-in account's
-Codex usage limits. It is available for text requests, not live voice responses.
+Linux text chat requests expose `generate_image` as a worker-local tool. It calls
+the OpenAI Image API with the worker's `OPENAI_API_KEY`, using `gpt-image-2.6-flare`
+by default (`MINISAGO_IMAGE_MODEL` overrides it). New images use image generations;
+reference-image edits use image edits. The key needs access and quota for that
+model. No extra feature registration is required beyond ordinary chatbot access.
+Image generation is available for text requests, not live voice responses. The
+API key stays in the worker and is never sent to media MCP subprocesses or Python.
 
 For example, ask Sago to generate a mascot, edit an attached picture, or
 「把這個伺服器的 wave 表符改成紅色、戴耳機，傳圖片給我，也新增成 wave_headphones」.

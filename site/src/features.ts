@@ -490,7 +490,7 @@ export const FEATURES = [
                 },
             },
         ],
-        note: '檔案為示範資料。',
+        note: '檔案為示範資料；Mac 只在查找檔案時需要連線，不影響聊天與語音服務。',
     },
     {
         id: 'calendar',

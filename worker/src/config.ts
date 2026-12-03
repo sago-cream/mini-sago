@@ -1,7 +1,6 @@
 import { homedir, hostname } from "node:os";
 import { isIP } from "node:net";
 import { isAbsolute, join, resolve } from "node:path";
-import { resolveCodexPath } from "./codex-path";
 
 import {
   getChatbotAccessConfig,
@@ -9,11 +8,11 @@ import {
 } from "../../src/chatbot/access";
 
 export type MacAgentConfig = {
-  chatApiKey?: string;
+  chatApiKey: string;
+  imageModel?: string;
   bridgeUrl: string;
   bridgeSecret: string;
   codexHome: string;
-  codexPath: string;
   githubConfigDir: string;
   chatbotAccess: ChatbotAccessConfig;
   maxConcurrentJobs: number;
@@ -107,6 +106,9 @@ function defaultMcpUrl(bridgeUrl: string) {
 }
 
 export async function loadMacAgentConfig(): Promise<MacAgentConfig> {
+  const chatApiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!chatApiKey)
+    throw new Error("OPENAI_API_KEY is required for hosted bot jobs.");
   const chatbotAccess = getChatbotAccessConfig();
   const bridgeSecret = process.env.MINISAGO_MAC_BRIDGE_SECRET?.trim();
 
@@ -137,13 +139,13 @@ export async function loadMacAgentConfig(): Promise<MacAgentConfig> {
   );
 
   return {
-    chatApiKey: process.env.OPENAI_API_KEY?.trim() || undefined,
+    chatApiKey,
+    imageModel: process.env.MINISAGO_IMAGE_MODEL?.trim() || undefined,
     bridgeUrl,
     bridgeSecret,
     codexHome:
       process.env.MINISAGO_CODEX_HOME?.trim() ||
       join(defaultApplicationSupport, "codex-home"),
-    codexPath: await resolveCodexPath(),
     githubConfigDir,
     chatbotAccess,
     headless,

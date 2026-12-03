@@ -1,4 +1,4 @@
-export const CHATBOT_PROTOCOL_VERSION = 37;
+export const CHATBOT_PROTOCOL_VERSION = 38;
 export const CHATBOT_JOB_TIMEOUT_MS = 5 * 60_000;
 export const CHATBOT_OUTGOING_FILE_LIMITS = {
   count: 10,
@@ -38,19 +38,6 @@ export type ChatbotReaction = {
 
 export type ChatbotExecutionRoute = "chat" | "mac" | "oracle";
 export type ChatbotAddressingMode = "mention" | "reply" | "dm" | "continuation";
-
-export type CodexUsageWindow = {
-  label: string;
-  windowMinutes: number;
-  usedPercent: number;
-  remainingPercent: number;
-  resetsAt: string | null;
-};
-
-export type CodexUsageSnapshot = {
-  windows: CodexUsageWindow[];
-  updatedAt: string;
-};
 
 export type WorkerSkillbookStatus = {
   ok: boolean;
@@ -536,11 +523,6 @@ export type MacAgentClientMessage =
       type: "heartbeat";
     }
   | {
-      type: "codex_usage_result";
-      requestId: string;
-      usage: CodexUsageSnapshot | null;
-    }
-  | {
       type: "skill_sync_result";
       requestId: string;
       status: WorkerSkillbookStatus;
@@ -583,10 +565,6 @@ export type MacAgentServerMessage =
   | {
       type: "cancel";
       jobId: string;
-    }
-  | {
-      type: "codex_usage_request";
-      requestId: string;
     }
   | {
       type: "skill_sync_request";

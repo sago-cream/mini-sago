@@ -448,64 +448,6 @@ describe("Mac agent bridge", () => {
     acquired.workflow.release();
   });
 
-  test("reads Codex usage from the worker reserved by a workflow", async () => {
-    useWorker();
-    const bridge = new MacAgentBridge();
-    const { socket, sent } = connectWorker(bridge, { repositories: [] });
-    const acquired = bridge.acquireWorkflow();
-    if (acquired.status !== "accepted") throw new Error("Expected workflow");
-
-    const usagePromise = acquired.workflow.getCodexUsage();
-    const request = JSON.parse(sent.at(-1)!);
-    expect(request.type).toBe("codex_usage_request");
-    bridge.message(
-      socket,
-      JSON.stringify({
-        type: "codex_usage_result",
-        requestId: request.requestId,
-        usage: {
-          windows: [
-            {
-              label: "weekly",
-              windowMinutes: 10_080,
-              usedPercent: 35,
-              remainingPercent: 65,
-              resetsAt: "2026-08-09T00:00:00.000Z",
-            },
-          ],
-          updatedAt: "2026-08-02T00:00:00.000Z",
-        },
-      }),
-    );
-    expect(await usagePromise).toMatchObject({
-      windows: [{ usedPercent: 35, remainingPercent: 65 }],
-    });
-
-    const invalidPromise = acquired.workflow.getCodexUsage();
-    const invalidRequest = JSON.parse(sent.at(-1)!);
-    bridge.message(
-      socket,
-      JSON.stringify({
-        type: "codex_usage_result",
-        requestId: invalidRequest.requestId,
-        usage: {
-          windows: [
-            {
-              label: "weekly",
-              windowMinutes: 10_080,
-              usedPercent: 200,
-              remainingPercent: -100,
-              resetsAt: "not-a-date",
-            },
-          ],
-          updatedAt: "not-a-date",
-        },
-      }),
-    );
-    expect(await invalidPromise).toBeNull();
-    acquired.workflow.release();
-  });
-
   test("runs multiple reserved workflows concurrently up to capacity", async () => {
     useWorker();
     const bridge = new MacAgentBridge();
@@ -567,7 +509,7 @@ describe("Mac agent bridge", () => {
     expect(bridge.getStatus()).toBe("available");
   });
 
-  test("keeps cloud and Mac connected while routing workflows by capability", async () => {
+  test("reserves chat for the container and Mac only for explicit file requests", async () => {
     process.env.MINISAGO_WORKER_BRIDGE_SECRET = bridgeSecret;
     process.env.MINISAGO_MAC_BRIDGE_SECRET = macSecret;
     const bridge = new MacAgentBridge();
@@ -576,115 +518,51 @@ describe("Mac agent bridge", () => {
       workerId: "hsi-mac",
       secret: macSecret,
     });
-    expect(cloud.closed).toEqual([]);
-    expect(mac.closed).toEqual([]);
-    expect(bridge.getWorkerSummary()).toEqual({
+    expect(bridge.getWorkerSummary()).toMatchObject({
       connected: 2,
       available: 2,
-      capacity: 2,
-      active: 0,
       mac: "available",
     });
-
-    const first = bridge.acquireWorkflow();
-    const fallback = bridge.acquireWorkflow();
-    if (first.status !== "accepted" || fallback.status !== "accepted") {
-      throw new Error("Expected both workers to accept workflows");
-    }
-    const cloudJob: ChatbotJob = {
-      id: "cloud-job",
+    const lease = bridge.acquireWorkflow(["chat"]);
+    if (lease.status !== "accepted")
+      throw new Error("Expected container workflow");
+    expect(bridge.acquireWorkflow(["chat"])).toEqual({ status: "busy" });
+    expect(lease.workflow.route(["chat", "mac"])).toEqual({
+      status: "offline",
+    });
+    expect(lease.workflow.route(["mac"])).toEqual({ status: "accepted" });
+    const job: ChatbotJob = {
+      id: "mac-file-job",
       requesterUserId: "owner",
       purpose: "answer",
-      executionRoute: "chat",
+      executionRoute: "mac",
       mcpAccessToken: "test-token",
       channelId: "channel-1",
       requestMessageId: "message-1",
-      request: "Review a PR",
+      request: "Find report.pdf on my Mac",
       messages: [],
     };
-    const macJob = { ...cloudJob, id: "mac-job", request: "Open Xcode" };
-    const cloudDispatch = first.workflow.dispatch(cloudJob);
-    const fallbackDispatch = fallback.workflow.dispatch(macJob);
-    expect(JSON.parse(cloud.sent.at(-1)!)).toEqual({
-      type: "job",
-      job: cloudJob,
-    });
-    expect(JSON.parse(mac.sent.at(-1)!)).toEqual({
-      type: "job",
-      job: macJob,
-    });
+    const dispatch = lease.workflow.dispatch(job);
+    expect(JSON.parse(mac.sent.at(-1)!)).toEqual({ type: "job", job });
     bridge.message(
       mac.socket,
       JSON.stringify({
         type: "result",
-        jobId: "cloud-job",
+        jobId: job.id,
         ok: true,
-        content: "wrong worker",
+        content: "found",
       }),
     );
-    expect(bridge.getWorkerSummary().active).toBe(2);
-    bridge.message(
-      cloud.socket,
-      JSON.stringify({
-        type: "result",
-        jobId: "cloud-job",
-        ok: true,
-        content: "routed",
-      }),
-    );
-    bridge.message(
-      mac.socket,
-      JSON.stringify({
-        type: "result",
-        jobId: "mac-job",
-        ok: true,
-        content: "fallback",
-      }),
-    );
-    if (
-      cloudDispatch.status !== "accepted" ||
-      fallbackDispatch.status !== "accepted"
-    ) {
-      throw new Error("Expected routed jobs");
-    }
-    await Promise.all([cloudDispatch.result, fallbackDispatch.result]);
-    fallback.workflow.release();
-
-    expect(first.workflow.route(["chat", "mac"])).toEqual({
-      status: "accepted",
-    });
-    const localDispatch = first.workflow.dispatch({
-      ...macJob,
-      id: "local-job",
-      executionRoute: "mac",
-    });
-    expect(JSON.parse(mac.sent.at(-1)!)).toEqual({
-      type: "job",
-      job: {
-        ...macJob,
-        id: "local-job",
-        executionRoute: "mac",
-      },
-    });
-    bridge.message(
-      mac.socket,
-      JSON.stringify({
-        type: "result",
-        jobId: "local-job",
-        ok: true,
-        content: "local",
-      }),
-    );
-    if (localDispatch.status !== "accepted") {
-      throw new Error("Expected Mac-routed job");
-    }
-    expect(await localDispatch.result).toEqual({ ok: true, content: "local" });
-    expect(
-      first.workflow.route(["dev", "mac"], "sago-cream/mini-sago"),
-    ).toEqual({
-      status: "accepted",
-    });
-    first.workflow.release();
+    if (dispatch.status !== "accepted")
+      throw new Error("Expected file request");
+    expect(await dispatch.result).toEqual({ ok: true, content: "found" });
+    lease.workflow.release();
+    bridge.close(cloud.socket);
+    expect(bridge.getStatus(["chat"])).toBe("offline");
+    expect(bridge.getStatus(["mac"])).toBe("available");
+    expect(bridge.acquireWorkflow(["chat"])).toEqual({ status: "offline" });
+    expect(bridge.getStatus(["dev"])).toBe("offline");
+    bridge.close(mac.socket);
   });
 
   test("enforces repository scope before dispatching a dev job", () => {

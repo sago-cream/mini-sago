@@ -31,10 +31,6 @@ RUN python3 /tmp/install-gh-image.py "$(dpkg --print-architecture)" \
   && gh-image --version \
   && rm /tmp/install-gh-image.py
 
-ARG CODEX_VERSION=0.160.0
-RUN BUN_INSTALL=/usr/local bun add --cafile=/etc/ssl/certs/ca-certificates.crt --global "@openai/codex@${CODEX_VERSION}" \
-  && codex --version
-
 FROM runtime AS worker
 
 WORKDIR /app/worker
@@ -65,7 +61,6 @@ RUN mkdir -p /home/bun/.codex /home/bun/.config/gh /var/lib/minisago /workspace/
 ENV MINISAGO_HEADLESS=true
 ENV HOME=/home/bun
 ENV MINISAGO_CODEX_HOME=/home/bun/.codex
-ENV MINISAGO_CODEX_PATH=/usr/local/bin/codex
 ENV MINISAGO_TRACE_DATABASE_PATH=/var/lib/minisago/traces.sqlite
 ENV MINISAGO_WORKSPACE_ROOT=/workspace
 ENV MINISAGO_GITHUB_WORKTREE_ROOT=/workspace/worktrees

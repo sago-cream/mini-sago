@@ -5,9 +5,10 @@
 An AI-powered Discord bot for conversation, channel summaries, emoji management,
 and development through T3 coding sessions.
 
-Set `OPENAI_API_KEY` on the worker to run chat, voice replies, routing, and
-digests through the regular OpenAI Responses API. Without a key, chat uses the
-worker's ChatGPT-authenticated Codex runtime. See [API chat setup](docs/workers.md#openai-api-chat).
+All hosted bot model jobs require `OPENAI_API_KEY`: chat, voice replies, routing,
+digests, Mac file replies, and image generation use the OpenAI API.
+Chat and voice run in a container; an optional Mac helper handles explicit file
+requests only. See [API setup](docs/workers.md#openai-api-chat).
 
 Check out the full feature list on our [site](https://mini.sagocream.com/).
 
@@ -37,7 +38,7 @@ deployment job used by T3. See [CD setup](docs/operations.md#continuous-deployme
 Ask Sago to generate an image or edit an attachment, avatar, or existing emoji.
 She sends the result back as a Discord attachment and can add an edited copy as
 an emoji or sticker when requested. Image generation uses the Linux worker's
-ChatGPT sign-in; no separate API key is needed. See
+OpenAI API key and Image API quota. See
 [image generation and emoji edits](docs/workers.md#image-generation-and-emoji-edits).
 
 Reply to a poll message and ask who reacted. Sago reads live reaction counts and

@@ -8,7 +8,7 @@
     "dev": "bun --watch src/server.ts",
     "dev:site": "bun run --cwd site dev --port 3101",
     "deploy": "bun scripts/deploy.mjs",
-    "release": "bun run deploy && bun run worker:update",
+    "release": "bun run deploy",
     "build": "tsc --noEmit",
     "start": "bun src/server.ts",
     "test": "bun test",

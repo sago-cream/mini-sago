@@ -136,9 +136,9 @@ Discord delivery add their usual latency, while RSS polling stays at five minute
   explicitly blank value makes all services instant.
 
 Summaries use the existing authenticated chat worker and
-`MINISAGO_CHATBOT_OWNER_USER_ID`; no separate model API key is required. The
+`MINISAGO_CHATBOT_OWNER_USER_ID` plus the worker's required `OPENAI_API_KEY`. The
 dedicated `x_post_digest` job has no Discord tools, media tools, or web search.
-Host and chat workers must be updated together to worker protocol version 37.
+Host and chat workers must be updated together to worker protocol version 38.
 Feed text is untrusted data. The worker returns a bounded Chinese summary per
 post; the host validates IDs and lengths, builds source links from the actual
 author (including retweets), splits messages below Discord's limit, and disables
@@ -230,42 +230,41 @@ variables, separate from bot and worker settings. See
 
 ## Workers
 
-| Name                             | Required | Purpose                                                         |
-| -------------------------------- | -------- | --------------------------------------------------------------- |
-| `MINISAGO_BRIDGE_URL`            | No       | Hosted WebSocket URL; plain `ws://` is local-only               |
-| `MINISAGO_MCP_URL`               | No       | MCP endpoint; derived from the bridge origin by default         |
-| `MINISAGO_MAC_BRIDGE_SECRET`     | Yes      | Profile secret matching the hosted service                      |
-| `MINISAGO_MAC_FILE_ROOTS`        | No       | Colon-separated roots for owner Mac file requests               |
-| `OPENAI_API_KEY`                 | No       | Regular OpenAI API chat; blank uses ChatGPT-authenticated Codex |
-| `MINISAGO_CODEX_PATH`            | No       | Codex executable                                                |
-| `MINISAGO_CODEX_HOME`            | No       | Isolated Codex state                                            |
-| `MINISAGO_SESSION_MONITOR_PATH`  | Mac      | Compiled macOS lock monitor                                     |
-| `MINISAGO_TRACE_DATABASE_PATH`   | No       | Local response-trace database                                   |
-| `MINISAGO_WORKSPACE_ROOT`        | No       | Worker runtime directory                                        |
-| `MINISAGO_MAX_CONCURRENT_JOBS`   | No       | Capacity advertised to the bridge, from 1 to 16                 |
-| `MINISAGO_SANDBOX_URL`           | Linux    | Internal request-local computation broker URL                   |
-| `MINISAGO_HEADLESS`              | Linux    | Keep a worker connected without a session monitor               |
-| `MINISAGO_WORKER_ID`             | No       | Stable worker identity                                          |
-| `MINISAGO_CHATBOT_REPOSITORY`    | No       | Repository that owns chatbot behavior                           |
-| `MINISAGO_CHATBOT_OWNER_USER_ID` | Yes      | Same owner ID as the hosted service                             |
-| `MINISAGO_GITHUB_CONFIG_DIR`     | No       | GitHub state for optional worker Skillbook sync                 |
+| Name                             | Required | Purpose                                                          |
+| -------------------------------- | -------- | ---------------------------------------------------------------- |
+| `MINISAGO_BRIDGE_URL`            | No       | Hosted WebSocket URL; plain `ws://` is local-only                |
+| `MINISAGO_MCP_URL`               | No       | MCP endpoint; derived from the bridge origin by default          |
+| `MINISAGO_MAC_BRIDGE_SECRET`     | Yes      | Profile secret matching the hosted service                       |
+| `MINISAGO_MAC_FILE_ROOTS`        | No       | Colon-separated roots for owner Mac file requests                |
+| `OPENAI_API_KEY`                 | Yes      | API key for all bot model jobs, including Mac replies and images |
+| `MINISAGO_IMAGE_MODEL`           | No       | Image API model; defaults to `gpt-image-2.6-flare`               |
+| `MINISAGO_CODEX_HOME`            | No       | Storage root for optional Skillbook cache                        |
+| `MINISAGO_SESSION_MONITOR_PATH`  | Mac      | Compiled macOS lock monitor                                      |
+| `MINISAGO_TRACE_DATABASE_PATH`   | No       | Local response-trace database                                    |
+| `MINISAGO_WORKSPACE_ROOT`        | No       | Worker runtime directory                                         |
+| `MINISAGO_MAX_CONCURRENT_JOBS`   | No       | Capacity advertised to the bridge, from 1 to 16                  |
+| `MINISAGO_SANDBOX_URL`           | Linux    | Internal request-local computation broker URL                    |
+| `MINISAGO_HEADLESS`              | Linux    | Keep a worker connected without a session monitor                |
+| `MINISAGO_WORKER_ID`             | No       | Stable worker identity                                           |
+| `MINISAGO_CHATBOT_REPOSITORY`    | No       | Repository that owns chatbot behavior                            |
+| `MINISAGO_CHATBOT_OWNER_USER_ID` | Yes      | Same owner ID as the hosted service                              |
+| `MINISAGO_GITHUB_CONFIG_DIR`     | No       | GitHub state for optional worker Skillbook sync                  |
 
 Worker URLs must use TLS outside local or container-local hosts. Bridge secrets
 must contain at least 32 bytes. The owner ID is validated as a Discord snowflake
 on both sides.
 
 See [OpenAI API chat](workers.md#openai-api-chat) for setup and billing. The API
-key belongs only on chat workers; it is not needed by the hosted Discord service.
+key belongs on the container worker and optional Mac file helper; the hosted
+Discord service does not need it. Chat and voice never fall back to the Mac.
 
 Prompt policy and context budgets are versioned with the application. Roll them
 back by deploying the corresponding commit.
 
-The Linux media MCP's `generate_image` tool uses the same Codex executable and
-ChatGPT sign-in configured by `MINISAGO_CODEX_PATH` and `MINISAGO_CODEX_HOME`.
-Image generation needs no separate API key or registration setting. The worker
-passes these trusted paths to its MCP adapter; tool callers supply only a prompt,
-request-local media IDs, and image options. See
-[image generation and emoji edits](workers.md#image-generation-and-emoji-edits)
+The Linux worker's `generate_image` tool calls the OpenAI Image API with the
+worker's key. `MINISAGO_IMAGE_MODEL` selects the model. The key stays in the worker;
+tool callers supply only a prompt, request-local media IDs, and image options.
+See [image generation and emoji edits](workers.md#image-generation-and-emoji-edits)
 for formats, delivery, and limits.
 
 ## T3 coding

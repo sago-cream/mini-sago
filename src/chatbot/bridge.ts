@@ -10,7 +10,6 @@ import {
   type ChatbotOutgoingFile,
   type ChatbotTaskProgress,
   type ChatbotWorkerCapability,
-  type CodexUsageSnapshot,
   type MacAgentClientMessage,
   type MacAgentServerMessage,
   type WorkerSkillbookStatus,
@@ -32,12 +31,6 @@ type PendingJob = {
   onReplyDelta?: (delta: string) => void;
   replyCharacters: number;
   stopping?: boolean;
-};
-
-type PendingUsageRequest = {
-  workerId: string;
-  resolve: (usage: CodexUsageSnapshot | null) => void;
-  timer: ReturnType<typeof setTimeout>;
 };
 
 type Worker = {
@@ -99,7 +92,6 @@ export type WorkflowLease = {
     capabilities: ChatbotWorkerCapability[],
     repository?: string,
   ) => WorkerSelectionResult;
-  getCodexUsage: () => Promise<CodexUsageSnapshot | null>;
   release: () => void;
 };
 
@@ -173,39 +165,6 @@ function validOutgoingFiles(
   );
 }
 
-function validCodexUsage(value: unknown): value is CodexUsageSnapshot | null {
-  return (
-    value === null ||
-    Boolean(
-      value &&
-      typeof value === "object" &&
-      typeof (value as CodexUsageSnapshot).updatedAt === "string" &&
-      (value as CodexUsageSnapshot).updatedAt.length <= 40 &&
-      Number.isFinite(Date.parse((value as CodexUsageSnapshot).updatedAt)) &&
-      Array.isArray((value as CodexUsageSnapshot).windows) &&
-      (value as CodexUsageSnapshot).windows.length <= 4 &&
-      (value as CodexUsageSnapshot).windows.every(
-        (window) =>
-          typeof window.label === "string" &&
-          window.label.length <= 40 &&
-          Number.isInteger(window.windowMinutes) &&
-          window.windowMinutes > 0 &&
-          window.windowMinutes <= 525_600 &&
-          Number.isFinite(window.usedPercent) &&
-          window.usedPercent >= 0 &&
-          window.usedPercent <= 100 &&
-          Number.isFinite(window.remainingPercent) &&
-          window.remainingPercent >= 0 &&
-          window.remainingPercent <= 100 &&
-          (window.resetsAt === null ||
-            (typeof window.resetsAt === "string" &&
-              window.resetsAt.length <= 40 &&
-              Number.isFinite(Date.parse(window.resetsAt)))),
-      ),
-    )
-  );
-}
-
 function validSkillbookStatus(value: unknown): value is WorkerSkillbookStatus {
   if (!value || typeof value !== "object") return false;
   const status = value as WorkerSkillbookStatus;
@@ -260,7 +219,9 @@ function repositoryKey(repository: string) {
 }
 
 function supports(worker: Worker, capabilities: ChatbotWorkerCapability[]) {
-  return worker.profile === "mac" || !capabilities.includes("mac");
+  return worker.profile === "mac"
+    ? capabilities.every((capability) => capability === "mac")
+    : !capabilities.includes("mac");
 }
 
 function profilePriority(profile: WorkerProfile) {
@@ -305,7 +266,6 @@ export class MacAgentBridge {
     ReturnType<typeof setTimeout>
   >();
   private pendingJobs = new Map<string, PendingJob>();
-  private pendingUsageRequests = new Map<string, PendingUsageRequest>();
   private workflows = new Map<string, Workflow>();
 
   isConfigured() {
@@ -367,7 +327,11 @@ export class MacAgentBridge {
   dispatch(
     job: ChatbotJob,
     capabilities: ChatbotWorkerCapability[] = [
-      job.executionRoute === "oracle" ? "dev" : "chat",
+      job.executionRoute === "oracle"
+        ? "dev"
+        : job.executionRoute === "mac"
+          ? "mac"
+          : "chat",
     ],
     onReplyDelta?: (delta: string) => void,
     onProgress?: (progress: ChatbotTaskProgress) => void,
@@ -402,7 +366,6 @@ export class MacAgentBridge {
         stop: (jobId) => this.stopJob(jobId, workflowId),
         route: (requiredCapabilities, repository) =>
           this.routeWorkflow(workflowId, requiredCapabilities, repository),
-        getCodexUsage: () => this.getWorkflowCodexUsage(workflowId),
         release: () => {
           this.workflows.delete(workflowId);
         },
@@ -522,11 +485,6 @@ export class MacAgentBridge {
       return;
     }
 
-    if (message.type === "codex_usage_result") {
-      this.finishUsageRequest(worker, message);
-      return;
-    }
-
     if (message.type === "skill_sync_result") {
       if (
         typeof message.requestId === "string" &&
@@ -554,31 +512,8 @@ export class MacAgentBridge {
     this.workers.delete(workerId);
     this.failPendingJobs(
       workerId,
-      "The Codex worker disconnected while answering.",
+      "The API worker disconnected while answering.",
     );
-    this.failPendingUsageRequests(workerId);
-  }
-
-  private getWorkflowCodexUsage(
-    workflowId: string,
-  ): Promise<CodexUsageSnapshot | null> {
-    const workflow = this.workflows.get(workflowId);
-    const worker = workflow ? this.workers.get(workflow.workerId) : undefined;
-    if (!worker) return Promise.resolve(null);
-
-    const requestId = randomUUID();
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.pendingUsageRequests.delete(requestId);
-        resolve(null);
-      }, 7_000);
-      this.pendingUsageRequests.set(requestId, {
-        workerId: worker.id,
-        resolve,
-        timer,
-      });
-      send(worker.socket, { type: "codex_usage_request", requestId });
-    });
   }
 
   private dispatchWorkflowJob(
@@ -765,7 +700,7 @@ export class MacAgentBridge {
     if (oldWorker && oldWorker.socket !== socket) {
       this.failPendingJobs(
         oldWorker.id,
-        "The Codex worker reconnected while answering.",
+        "The API worker reconnected while answering.",
       );
       oldWorker.socket.close(4003, "Connection replaced");
     }
@@ -826,26 +761,6 @@ export class MacAgentBridge {
             ...(message.stopped ? { stopped: true } : {}),
           },
     );
-  }
-
-  private finishUsageRequest(
-    worker: Worker,
-    message: Extract<MacAgentClientMessage, { type: "codex_usage_result" }>,
-  ) {
-    const pending = this.pendingUsageRequests.get(message.requestId);
-    if (!pending || pending.workerId !== worker.id) return;
-    clearTimeout(pending.timer);
-    this.pendingUsageRequests.delete(message.requestId);
-    pending.resolve(validCodexUsage(message.usage) ? message.usage : null);
-  }
-
-  private failPendingUsageRequests(workerId: string) {
-    for (const [requestId, pending] of this.pendingUsageRequests) {
-      if (pending.workerId !== workerId) continue;
-      clearTimeout(pending.timer);
-      this.pendingUsageRequests.delete(requestId);
-      pending.resolve(null);
-    }
   }
 
   private failPendingJobs(workerId: string, error: string) {

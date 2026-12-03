@@ -1,18 +1,8 @@
 import { randomBytes } from "node:crypto";
-import {
-  access,
-  chmod,
-  lstat,
-  mkdir,
-  readlink,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveCodexPath } from "../worker/src/codex-path.ts";
 
 const action = process.argv[2];
 const supportedActions = new Set(["install", "status", "uninstall"]);
@@ -94,42 +84,6 @@ function envLine(name, value) {
   return `${name}=${JSON.stringify(value)}`;
 }
 
-async function ensureAuthLink() {
-  const source = join(userHome, ".codex", "auth.json");
-  const destination = join(codexHome, "auth.json");
-  try {
-    await access(source);
-  } catch {
-    throw new Error(
-      "Local Codex auth.json was not found. Sign in with Codex CLI first.",
-    );
-  }
-
-  await mkdir(codexHome, { recursive: true, mode: 0o700 });
-  await chmod(codexHome, 0o700);
-
-  let existing;
-  try {
-    existing = await lstat(destination);
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      throw error;
-    }
-  }
-
-  if (existing) {
-    if (existing.isSymbolicLink() && (await readlink(destination)) === source) {
-      return;
-    }
-
-    throw new Error(
-      `${destination} already exists and was not created by this installer.`,
-    );
-  }
-
-  await symlink(source, destination);
-}
-
 async function install() {
   const bridgeSecret = process.env.MINISAGO_MAC_BRIDGE_SECRET?.trim();
   if (!bridgeSecret || Buffer.byteLength(bridgeSecret) < 32) {
@@ -140,12 +94,12 @@ async function install() {
     process.exit(1);
   }
 
-  const codexPath = await resolveCodexPath();
+  if (!process.env.OPENAI_API_KEY?.trim())
+    throw new Error("OPENAI_API_KEY is required for the Mac file helper.");
 
   await mkdir(binDirectory, { recursive: true, mode: 0o700 });
   await mkdir(logsDirectory, { recursive: true, mode: 0o700 });
   await mkdir(dirname(launchAgentFile), { recursive: true });
-  await ensureAuthLink();
 
   run(Bun.which("bun") || process.execPath, ["install", "--frozen-lockfile"], {
     cwd: workerRoot,
@@ -174,7 +128,7 @@ async function install() {
 
   const environment = [
     envLine("PATH", workerPath),
-    envLine("OPENAI_API_KEY", process.env.OPENAI_API_KEY?.trim() || ""),
+    envLine("OPENAI_API_KEY", process.env.OPENAI_API_KEY.trim()),
     envLine(
       "MINISAGO_BRIDGE_URL",
       process.env.MINISAGO_BRIDGE_URL?.trim() ||
@@ -216,7 +170,6 @@ async function install() {
       process.env.MINISAGO_GITHUB_WORKTREE_ROOT?.trim() ||
         join(userHome, "Projects", "worktrees"),
     ),
-    envLine("MINISAGO_CODEX_PATH", codexPath),
     envLine("MINISAGO_SESSION_MONITOR_PATH", sessionMonitor),
     envLine(
       "MINISAGO_TRACE_DATABASE_PATH",

@@ -1,3 +1,10 @@
+import type OpenAI from "openai";
+import { MediaProcessor } from "./media/media";
+import {
+  ImageGenerator,
+  apiImageGeneration,
+  imageGenerationTool,
+} from "./media/image-generation";
 import { runOpenAIChat, type ChatToolServer } from "./openai-chat";
 import { timing, type TimingSink } from "../../src/observability/timing";
 import { dirname, join } from "node:path";
@@ -23,14 +30,11 @@ import type {
 } from "../../contracts/worker-contract";
 import { prepareAttachments } from "./media/attachments";
 import { httpMediaClient } from "./media/media-client";
-export { developerFilesystemPermissions } from "./developer-runtime";
-import { developerFilesystemPermissions } from "./developer-runtime";
 import {
   prepareGeneratedArtifacts,
   prepareOutgoingFiles,
 } from "./media/outgoing-files";
 import { buildPromptPlan, outputSchemaForJob } from "./prompts";
-import type { CodexAppServerManager } from "./codex-app-server";
 
 export {
   ARTIFACT_ANSWER_OUTPUT_SCHEMA,
@@ -62,33 +66,6 @@ const MAC_FILES_MCP_SERVER_PATH = join(
   "mac-files-mcp.ts",
 );
 export const NTHU_CAMPUS_MCP_URL = "https://api.nthusa.tw/mcp";
-export const EXPRESSION_ADD_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.add_guild_expression.approval_mode="approve"';
-export const EMOJI_RENAME_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.rename_guild_emoji.approval_mode="approve"';
-export const CHANNEL_MESSAGE_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.send_channel_message.approval_mode="approve"';
-export const MEMBER_MENTIONS_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.mention_members.approval_mode="approve"';
-export const SERVER_MEMORY_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.manage_server_memory.approval_mode="approve"';
-export const CHANNEL_QUIET_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.pause_channel_activity.approval_mode="approve"';
-export const TRIP_PLAN_EDIT_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.edit_trip_plan.approval_mode="approve"';
-export const CALENDAR_CREATE_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.create_calendar_event.approval_mode="approve"';
-export const CALENDAR_EDIT_MCP_APPROVAL_CONFIG =
-  'mcp_servers.minisago.tools.edit_calendar_event.approval_mode="approve"';
-export const CHAT_LOCAL_TOOLS_CONFIG = "features.shell_tool=false";
-
-export function minisagoMcpApprovalMode(
-  job: AnswerJob,
-  accessConfig: ChatbotAccessConfig,
-) {
-  return job.requesterUserId === accessConfig.ownerUserId ? "approve" : "auto";
-}
-
 export const COMMUNITY_CHATBOT_PROFILE = {
   model: "gpt-6.1-sol",
   reasoningEffort: "medium",
@@ -113,16 +90,12 @@ export const CHATBOT_MODEL_VERBOSITY = "medium";
 
 type CodexRunOptions = {
   chatApiKey?: string;
+  chatClient?: OpenAI;
+  imageModel?: string;
   onTiming?: TimingSink;
-  warmChat?: boolean;
-  appServer?: CodexAppServerManager;
-  codexHome: string;
-  codexPath: string;
-  githubConfigDir: string;
   macFileRoots: string[];
   mcpUrl: string;
   sandboxUrl: string;
-  workspaceRoot: string;
   chatbotAccess: ChatbotAccessConfig;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
   onPromptCompiled?: (telemetry: ChatbotPromptTelemetry) => void;
@@ -130,63 +103,6 @@ type CodexRunOptions = {
   onReplyDelta?: (delta: string) => void;
   signal?: AbortSignal;
 };
-
-export function progressForCodexEvent(
-  value: string,
-): ChatbotTaskProgress | undefined {
-  try {
-    const event = JSON.parse(value) as {
-      type?: string;
-      thread_id?: string;
-      item?: { type?: string; text?: string; command?: string };
-    };
-    if (event.type === "thread.started" && event.thread_id) {
-      return {
-        phase: "preparing",
-        summary: "Codex session started.",
-        sessionId: event.thread_id,
-      };
-    }
-    if (
-      event.type === "item.completed" &&
-      event.item?.type === "agent_message" &&
-      event.item.text?.trim()
-    ) {
-      return {
-        phase: "reviewing",
-        summary: event.item.text.trim().slice(0, 2_000),
-        kind: "trace",
-      };
-    }
-    if (
-      event.type === "item.started" &&
-      event.item?.type === "command_execution"
-    ) {
-      const checks = /\b(?:test|check|build|lint|typecheck|pytest)\b/iu.test(
-        event.item.command ?? "",
-      );
-      return checks
-        ? { phase: "testing", summary: "Running repository checks." }
-        : { phase: "exploring", summary: "Inspecting the repository." };
-    }
-    if (event.type !== "item.completed") return undefined;
-    if (event.item?.type === "file_change") {
-      return { phase: "implementing", summary: "Updated the working tree." };
-    }
-    if (event.item?.type === "command_execution") {
-      return { phase: "exploring", summary: "Finished a repository command." };
-    }
-    if (event.item?.type === "agent_message" && event.item.text?.trim()) {
-      return {
-        phase: "reviewing",
-        summary: "Preparing the task summary.",
-      };
-    }
-  } catch {
-    // The final parser will report malformed JSONL with full context.
-  }
-  return undefined;
-}
 
 export class StreamingReplyParser {
   private mode: "search" | "string" | "escape" | "unicode" | "done" = "search";
@@ -254,101 +170,6 @@ export class StreamingReplyParser {
 
     if (output) this.onDelta(output);
   }
-}
-
-function recordCodexEventTiming(line: string, sink?: TimingSink) {
-  if (!sink) return;
-  try {
-    const event = JSON.parse(line);
-    const types = [
-      "thread.started",
-      "turn.started",
-      "turn.completed",
-      "turn.failed",
-      "item.started",
-      "item.completed",
-    ];
-    if (!types.includes(event.type)) return;
-    const itemTypes = [
-      "reasoning",
-      "agent_message",
-      "mcp_tool_call",
-      "web_search",
-      "command_execution",
-    ];
-    const item = itemTypes.includes(event.item?.type)
-      ? `.${event.item.type}`
-      : "";
-    timing(sink).mark(`codex.${event.type}${item}`);
-  } catch {
-    /* Non-JSON diagnostics contain no timing events. */
-  }
-}
-
-async function consumeCodexDiagnostics(
-  stream: ReadableStream<Uint8Array>,
-  sink?: TimingSink,
-) {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let output = "",
-    pending = "";
-  const record = (line: string) => {
-    const match = line.match(
-      /^mcp: (minisago|nthusa|minisago_media|mac_files) (starting|ready|failed)\b/,
-    );
-    if (match) timing(sink).mark(`codex.mcp.${match[1]}.${match[2]}`);
-    if (/^mcp startup:/.test(line))
-      timing(sink).mark("codex.mcp.startup_summary");
-  };
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const text = decoder.decode(value, { stream: true });
-    output += text;
-    pending += text;
-    const lines = pending.split("\n");
-    pending = lines.pop() ?? "";
-    for (const line of lines) record(line);
-  }
-  const tail = decoder.decode();
-  output += tail;
-  record(pending + tail);
-  return output;
-}
-
-async function consumeCodexOutput(
-  stream: ReadableStream<Uint8Array>,
-  onProgress?: CodexRunOptions["onProgress"],
-  onTiming?: TimingSink,
-) {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let output = "";
-  let pending = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const text = decoder.decode(value, { stream: true });
-    output += text;
-    pending += text;
-    const lines = pending.split("\n");
-    pending = lines.pop() ?? "";
-    for (const line of lines) {
-      recordCodexEventTiming(line, onTiming);
-      const progress = progressForCodexEvent(line);
-      if (progress) onProgress?.(progress);
-    }
-  }
-  const tail = decoder.decode();
-  output += tail;
-  pending += tail;
-  if (pending) {
-    recordCodexEventTiming(pending, onTiming);
-    const progress = progressForCodexEvent(pending);
-    if (progress) onProgress?.(progress);
-  }
-  return output;
 }
 
 export function codexProfileForJob(
@@ -428,7 +249,6 @@ export function mediaMcpConfig(
     bunPath?: string;
     serverPath?: string;
     developerAttachments?: boolean;
-    imageGeneration?: { codexPath: string; codexHome: string; model: string };
   } = {},
 ) {
   const bunPath = options.bunPath ?? process.execPath;
@@ -440,7 +260,7 @@ export function mediaMcpConfig(
       "--config",
       `mcp_servers.minisago_media.args=[${JSON.stringify(serverPath)}]`,
       "--config",
-      'mcp_servers.minisago_media.env_vars=["MINISAGO_MEDIA_MANIFEST","MINISAGO_SANDBOX_URL","MINISAGO_MCP_URL","MINISAGO_MCP_TOKEN","MINISAGO_MEDIA_DEVELOPER","MINISAGO_IMAGE_CODEX_PATH","MINISAGO_IMAGE_CODEX_HOME","MINISAGO_IMAGE_MODEL"]',
+      'mcp_servers.minisago_media.env_vars=["MINISAGO_MEDIA_MANIFEST","MINISAGO_SANDBOX_URL","MINISAGO_MCP_URL","MINISAGO_MCP_TOKEN","MINISAGO_MEDIA_DEVELOPER"]',
       "--config",
       "mcp_servers.minisago_media.required=true",
       "--config",
@@ -456,27 +276,7 @@ export function mediaMcpConfig(
       MINISAGO_MCP_URL: mcpUrl,
       MINISAGO_MCP_TOKEN: mcpToken,
       MINISAGO_MEDIA_DEVELOPER: options.developerAttachments ? "1" : "0",
-      MINISAGO_IMAGE_CODEX_PATH: options.imageGeneration?.codexPath ?? "",
-      MINISAGO_IMAGE_CODEX_HOME: options.imageGeneration?.codexHome ?? "",
-      MINISAGO_IMAGE_MODEL: options.imageGeneration?.model ?? "",
     },
-  };
-}
-
-export function nthuCampusMcpConfig(url = NTHU_CAMPUS_MCP_URL) {
-  return {
-    arguments: [
-      "--config",
-      `mcp_servers.nthusa.url=${JSON.stringify(url)}`,
-      "--config",
-      "mcp_servers.nthusa.required=false",
-      "--config",
-      'mcp_servers.nthusa.default_tools_approval_mode="approve"',
-      "--config",
-      "mcp_servers.nthusa.startup_timeout_sec=10",
-      "--config",
-      "mcp_servers.nthusa.tool_timeout_sec=30",
-    ],
   };
 }
 
@@ -508,42 +308,15 @@ export function macFilesMcpConfig(
   };
 }
 
-function escapeSeatbeltLiteral(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
-export function buildSeatbeltProfile(
-  codexPath: string,
-  allowedExecutables: string[] = [],
-) {
-  const executableRules = [codexPath, ...allowedExecutables]
-    .map(
-      (path) =>
-        `(allow process-exec (literal "${escapeSeatbeltLiteral(path)}"))`,
-    )
-    .join("\n");
-  return `(version 1)
-(allow default)
-(deny process-exec)
-${executableRules}`;
-}
-
-export function usesOuterSeatbelt(
-  hasDeveloperAccess: boolean,
-  hasMacFileAccess: boolean,
-  platform: NodeJS.Platform = process.platform,
-) {
-  return platform === "darwin" && !hasDeveloperAccess && !hasMacFileAccess;
-}
-
-export function codexEnvironment(
-  codexHome: string,
-  codexPath: string,
-  allowDeveloperTools = false,
-  developerEnvironment: Record<string, string> = {},
-  runtimeEnvironment: Record<string, string> = {},
-) {
-  const allowedNames = [
+export function toolEnvironment() {
+  const environment: Record<string, string> = {
+    PATH: [dirname(process.execPath), "/usr/bin:/bin:/usr/sbin:/sbin"].join(
+      ":",
+    ),
+    TERM: "dumb",
+    NO_COLOR: "1",
+  };
+  for (const name of [
     "HOME",
     "LANG",
     "LC_ALL",
@@ -554,409 +327,10 @@ export function codexEnvironment(
     "SSL_CERT_FILE",
     "TMPDIR",
     "USER",
-  ];
-  const restrictedPath = "/usr/bin:/bin:/usr/sbin:/sbin";
-  const path = [
-    dirname(codexPath),
-    "/usr/local/bun-node-fallback-bin",
-    allowDeveloperTools ? process.env.PATH : restrictedPath,
-  ]
-    .filter((value): value is string => Boolean(value))
-    .join(":");
-  const environment: Record<string, string> = {
-    CODEX_HOME: codexHome,
-    PATH: path,
-    TERM: "dumb",
-    NO_COLOR: "1",
-  };
-
-  for (const name of allowedNames) {
-    const value = process.env[name];
-    if (value) {
-      environment[name] = value;
-    }
+  ]) {
+    if (process.env[name]) environment[name] = process.env[name]!;
   }
-
-  Object.assign(environment, runtimeEnvironment);
-
-  if (allowDeveloperTools) {
-    Object.assign(environment, developerEnvironment);
-  }
-
   return environment;
-}
-
-function sanitizedToolArguments(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const sanitize = (item: unknown, depth = 0): unknown => {
-    if (depth >= 5) return "[truncated]";
-    if (typeof item === "string") return item.slice(0, 1_024);
-    if (
-      typeof item === "number" ||
-      typeof item === "boolean" ||
-      item === null
-    ) {
-      return item;
-    }
-    if (Array.isArray(item)) {
-      return item.slice(0, 25).map((entry) => sanitize(entry, depth + 1));
-    }
-    if (item && typeof item === "object") {
-      return Object.fromEntries(
-        Object.entries(item)
-          .slice(0, 25)
-          .map(([key, entry]) => [
-            key.slice(0, 100),
-            sanitize(entry, depth + 1),
-          ]),
-      );
-    }
-    return String(item).slice(0, 1_024);
-  };
-  return sanitize(value) as Record<string, unknown>;
-}
-
-export function parseFinalResponse(
-  output: string,
-  allowDeveloperTools = false,
-  onMcpToolCall?: CodexRunOptions["onMcpToolCall"],
-  allowCommandExecution = allowDeveloperTools,
-) {
-  let finalResponse = "";
-
-  for (const line of output.split("\n")) {
-    if (!line.trim()) {
-      continue;
-    }
-
-    const event = JSON.parse(line) as {
-      type?: string;
-      item?: {
-        type?: string;
-        text?: string;
-        server?: string;
-        tool?: string;
-        arguments?: unknown;
-        result?: unknown;
-        status?: string;
-      };
-    };
-
-    if (event.item?.type === "command_execution" && !allowCommandExecution) {
-      throw new Error("Codex attempted a disabled local tool.");
-    }
-    if (event.item?.type === "file_change" && !allowDeveloperTools) {
-      throw new Error("Codex attempted a disabled local tool.");
-    }
-
-    if (
-      event.type === "item.completed" &&
-      event.item?.type === "mcp_tool_call" &&
-      (event.item.server === "minisago" ||
-        event.item.server === "minisago_media" ||
-        event.item.server === "mac_files") &&
-      event.item.tool
-    ) {
-      const result =
-        event.item.result &&
-        typeof event.item.result === "object" &&
-        "structured_content" in event.item.result
-          ? (
-              event.item.result as {
-                structured_content?: unknown;
-              }
-            ).structured_content
-          : undefined;
-      const resultRecord =
-        result && typeof result === "object"
-          ? (result as Record<string, unknown>)
-          : undefined;
-      const resultCount =
-        event.item.tool === "resolve_context" &&
-        resultRecord?.search &&
-        typeof resultRecord.search === "object" &&
-        Array.isArray((resultRecord.search as Record<string, unknown>).results)
-          ? (
-              (resultRecord.search as Record<string, unknown>)
-                .results as unknown[]
-            ).length
-          : undefined;
-      onMcpToolCall?.({
-        name:
-          event.item.server === "minisago_media"
-            ? `media.${event.item.tool}`.slice(0, 100)
-            : event.item.server === "mac_files"
-              ? `mac.${event.item.tool}`.slice(0, 100)
-              : event.item.tool.slice(0, 100),
-        arguments: sanitizedToolArguments(event.item.arguments),
-        ...(typeof resultCount === "number" ? { resultCount } : {}),
-        ...(event.item.status
-          ? { status: event.item.status.slice(0, 30) }
-          : {}),
-      });
-    }
-
-    if (
-      event.type === "item.completed" &&
-      event.item?.type === "agent_message" &&
-      event.item.text
-    ) {
-      finalResponse = event.item.text;
-    }
-  }
-
-  if (!finalResponse.trim()) {
-    throw new Error("Codex returned no final answer.");
-  }
-
-  return finalResponse.trim();
-}
-
-export function codexFailureMessage(
-  stdout: string,
-  stderr: string,
-  exitCode: number,
-) {
-  for (const line of stdout.trim().split("\n").reverse()) {
-    try {
-      const event = JSON.parse(line) as {
-        message?: unknown;
-        error?: { message?: unknown };
-      };
-      const message =
-        typeof event.error?.message === "string"
-          ? event.error.message
-          : typeof event.message === "string"
-            ? event.message
-            : undefined;
-      if (message) return message.slice(0, 2_000);
-    } catch {
-      // Ignore non-event output and fall back to stderr.
-    }
-  }
-
-  return (
-    stderr.trim().split("\n").at(-1) || `Codex exited with status ${exitCode}.`
-  );
-}
-
-async function executeCodex({
-  codexArguments,
-  input,
-  environment,
-  signal,
-  seatbelt,
-  onProgress,
-  allowDeveloperTools = false,
-  onMcpToolCall,
-  onTiming,
-}: {
-  onTiming?: TimingSink;
-  codexArguments: string[];
-  input: string;
-  environment: Record<string, string>;
-  signal: AbortSignal;
-  seatbelt: boolean;
-  onProgress?: CodexRunOptions["onProgress"];
-  allowDeveloperTools?: boolean;
-  onMcpToolCall?: CodexRunOptions["onMcpToolCall"];
-}) {
-  const command = seatbelt
-    ? [
-        "/usr/bin/sandbox-exec",
-        "-p",
-        buildSeatbeltProfile(codexArguments[0]!),
-        ...codexArguments,
-      ]
-    : codexArguments;
-  const clock = timing(onTiming);
-  clock.mark("codex.spawn");
-  const child = Bun.spawn(command, {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: environment,
-  });
-  const stop = () => child.kill();
-  signal.addEventListener("abort", stop, { once: true });
-  child.stdin.write(input);
-  child.stdin.end();
-
-  try {
-    const [stdout, stderr, exitCode] = await Promise.all([
-      consumeCodexOutput(child.stdout, onProgress, onTiming),
-      consumeCodexDiagnostics(child.stderr, onTiming),
-      child.exited,
-    ]);
-    clock.mark("codex.exited");
-    if (signal.aborted) {
-      throw new Error("Codex request was cancelled or timed out.");
-    }
-    if (exitCode !== 0) {
-      throw new Error(codexFailureMessage(stdout, stderr, exitCode));
-    }
-    const parseDone = clock.start("codex.parse_output");
-    const result = parseFinalResponse(
-      stdout,
-      allowDeveloperTools,
-      onMcpToolCall,
-      allowDeveloperTools,
-    );
-    parseDone();
-    return result;
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
-
-export async function checkCodexAuthentication({
-  codexHome,
-  codexPath,
-}: Pick<CodexRunOptions, "codexHome" | "codexPath">) {
-  const process = Bun.spawn([codexPath, "login", "status"], {
-    stdout: "ignore",
-    stderr: "ignore",
-    env: codexEnvironment(codexHome, codexPath),
-  });
-
-  return (await process.exited) === 0;
-}
-
-async function repairAnswerIdentity(
-  reply: string,
-  directory: string,
-  profile: ReturnType<typeof codexProfileForJob>,
-  options: CodexRunOptions,
-  signal: AbortSignal,
-) {
-  const schemaPath = join(directory, "identity-repair-schema.json");
-  await Bun.write(schemaPath, JSON.stringify(IDENTITY_REPAIR_OUTPUT_SCHEMA));
-  const codexArguments = [
-    options.codexPath,
-    "exec",
-    "--json",
-    "--skip-git-repo-check",
-    "--ignore-user-config",
-    "--strict-config",
-    "--model",
-    profile.model,
-    "--cd",
-    directory,
-    "--config",
-    'model_reasoning_effort="low"',
-    "--config",
-    'model_verbosity="low"',
-    "--config",
-    'approval_policy="never"',
-    "--config",
-    "features.hooks=false",
-    "--config",
-    "features.memories=false",
-    "--config",
-    "allow_login_shell=false",
-    "--config",
-    "project_doc_max_bytes=0",
-    "--config",
-    'default_permissions="minisago-chatbot"',
-    "--config",
-    'permissions.minisago-chatbot.filesystem={":minimal"="read",":workspace_roots"={"."="read"}}',
-    "--config",
-    "permissions.minisago-chatbot.network.enabled=false",
-    "--config",
-    `developer_instructions=${JSON.stringify(IDENTITY_REPAIR_INSTRUCTIONS)}`,
-    "--output-schema",
-    schemaPath,
-    "--ephemeral",
-    "Repair <candidate_reply_json>.",
-  ];
-  const repaired = JSON.parse(
-    await executeCodex({
-      codexArguments,
-      input: `<candidate_reply_json>\n${JSON.stringify({ reply })}\n</candidate_reply_json>`,
-      environment: codexEnvironment(options.codexHome, options.codexPath),
-      signal,
-      seatbelt: usesOuterSeatbelt(false, false),
-    }),
-  ) as { reply?: unknown };
-  if (typeof repaired.reply !== "string" || !repaired.reply.trim()) {
-    throw new Error("Codex returned no identity repair.");
-  }
-  return repaired.reply.trim();
-}
-
-function warmProcessOptions(
-  options: Pick<CodexRunOptions, "codexPath" | "codexHome">,
-) {
-  return {
-    command: [
-      options.codexPath,
-      "app-server",
-      "--strict-config",
-      "--config",
-      "mcp_servers={}",
-    ],
-    processCwd: options.codexHome,
-    environment: codexEnvironment(options.codexHome, options.codexPath, false),
-  };
-}
-
-export async function prewarmChatRuntime(options: CodexRunOptions) {
-  if (process.platform !== "linux" || !options.appServer) return;
-  await options.appServer.prewarm({
-    ...warmProcessOptions(options),
-    jobId: "prewarm",
-    taskId: "prewarm",
-    cwd: options.codexHome,
-    model: "",
-    effort: "",
-    developerInstructions: "",
-    prompt: "",
-    imagePaths: [],
-  });
-}
-
-export function warmThreadConfig(
-  arguments_: string[],
-  environment?: Record<string, string>,
-) {
-  const config: Record<string, any> = {};
-  const merge = (target: Record<string, any>, source: Record<string, any>) => {
-    for (const [key, value] of Object.entries(source)) {
-      if (value && typeof value === "object" && !Array.isArray(value))
-        merge((target[key] ??= {}), value);
-      else target[key] = value;
-    }
-  };
-  for (let index = 0; index < arguments_.length; index++) {
-    if (arguments_[index] === "--config")
-      merge(config, Bun.TOML.parse(arguments_[++index]!));
-  }
-  // A fresh process can resolve its own environment references without inlining tokens.
-  if (!environment) return config;
-  for (const server of Object.values(config.mcp_servers ?? {}) as Record<
-    string,
-    any
-  >[]) {
-    if (server.bearer_token_env_var) {
-      server.http_headers = {
-        ...server.http_headers,
-        Authorization: `Bearer ${environment[server.bearer_token_env_var]}`,
-      };
-      delete server.bearer_token_env_var;
-    }
-    if (server.env_vars) {
-      server.env = {
-        ...server.env,
-        ...Object.fromEntries(
-          server.env_vars
-            .filter((key: string) => environment[key] !== undefined)
-            .map((key: string) => [key, environment[key]]),
-        ),
-      };
-      server.env_vars = [];
-    }
-  }
-  return config;
 }
 
 export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
@@ -967,6 +341,10 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
   if (job.executionRoute === "oracle")
     throw new Error(
       "Coding sessions run in T3. This worker handles chat and Mac file requests.",
+    );
+  if (!options.chatApiKey?.trim())
+    throw new Error(
+      "OPENAI_API_KEY is required for hosted bot jobs; subscription fallback is disabled.",
     );
   const hasMacFileAccess = canUseMacFiles(job, options.chatbotAccess);
   const hasMediaTools = canUseMediaTools(job);
@@ -1009,283 +387,85 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
           options.sandboxUrl,
           options.mcpUrl,
           job.mcpAccessToken,
-          {
-            ...(!job.streamReply
-              ? {
-                  imageGeneration: {
-                    codexPath: options.codexPath,
-                    codexHome: options.codexHome,
-                    model: OWNER_CHATBOT_PROFILE.model,
-                  },
-                }
-              : {}),
-          },
         )
       : undefined;
     const macFilesMcp = hasMacFileAccess
       ? macFilesMcpConfig(options.macFileRoots)
       : undefined;
-    const nthuCampusMcp =
-      job.purpose === "answer" && !job.developerTask
-        ? nthuCampusMcpConfig()
-        : undefined;
-    const codexArguments = [
-      options.codexPath,
-      "exec",
-      "--json",
-      "--skip-git-repo-check",
-      "--ignore-user-config",
-      "--strict-config",
-      "--model",
-      profile.model,
-      "--cd",
-      prepared.directory,
-      "--config",
-      `model_reasoning_effort="${profile.reasoningEffort}"`,
-      "--config",
-      `model_verbosity="${CHATBOT_MODEL_VERBOSITY}"`,
-      "--config",
-      'model_reasoning_summary="detailed"',
-      "--config",
-      "hide_agent_reasoning=false",
-      "--config",
-      'approval_policy="never"',
-      "--config",
-      job.purpose === "x_post_digest"
-        ? 'web_search="disabled"'
-        : 'web_search="live"',
-      "--config",
-      hasMacFileAccess
-        ? 'default_permissions="minisago-dev"'
-        : 'default_permissions="minisago-chatbot"',
-      "--config",
-      "features.hooks=false",
-      "--config",
-      "features.memories=false",
-      ...(hasMediaTools ? ["--config", "features.image_generation=false"] : []),
-      "--config",
-      CHAT_LOCAL_TOOLS_CONFIG,
-      "--config",
-      "allow_login_shell=false",
-      "--config",
-      "project_doc_max_bytes=0",
-      "--config",
-      `developer_instructions=${JSON.stringify(prompt.developerInstructions)}`,
-    ];
-
-    if (hasMacFileAccess) {
-      const permissionName = "minisago-dev";
-      codexArguments.push(
-        "--config",
-        `permissions.${permissionName}.filesystem=${developerFilesystemPermissions(
-          options.codexHome,
-          options.macFileRoots,
-          [prepared.outputsDirectory],
-        )}`,
-        "--config",
-        `permissions.${permissionName}.network.enabled=true`,
-      );
-    } else {
-      codexArguments.push(
-        "--config",
-        `permissions.minisago-chatbot.filesystem={":minimal"="read",${JSON.stringify(prepared.outputsDirectory)}="write",":workspace_roots"={"."="read"}}`,
-        "--config",
-        "permissions.minisago-chatbot.network.enabled=false",
-      );
-    }
-
-    if (job.purpose === "answer") {
-      codexArguments.push(
-        "--config",
-        `mcp_servers.minisago.url=${JSON.stringify(options.mcpUrl)}`,
-        "--config",
-        'mcp_servers.minisago.bearer_token_env_var="MINISAGO_MCP_TOKEN"',
-        "--config",
-        "mcp_servers.minisago.required=true",
-        "--config",
-        `mcp_servers.minisago.default_tools_approval_mode="${minisagoMcpApprovalMode(
-          job,
-          options.chatbotAccess,
-        )}"`,
-        "--config",
-        EXPRESSION_ADD_MCP_APPROVAL_CONFIG,
-        "--config",
-        EMOJI_RENAME_MCP_APPROVAL_CONFIG,
-        "--config",
-        CHANNEL_MESSAGE_MCP_APPROVAL_CONFIG,
-        "--config",
-        MEMBER_MENTIONS_MCP_APPROVAL_CONFIG,
-        "--config",
-        SERVER_MEMORY_MCP_APPROVAL_CONFIG,
-        "--config",
-        CHANNEL_QUIET_MCP_APPROVAL_CONFIG,
-        "--config",
-        TRIP_PLAN_EDIT_MCP_APPROVAL_CONFIG,
-        "--config",
-        CALENDAR_CREATE_MCP_APPROVAL_CONFIG,
-        "--config",
-        CALENDAR_EDIT_MCP_APPROVAL_CONFIG,
-        "--config",
-        "mcp_servers.minisago.startup_timeout_sec=10",
-        "--config",
-        "mcp_servers.minisago.tool_timeout_sec=105",
-      );
-    }
-
-    if (mediaMcp) codexArguments.push(...mediaMcp.arguments);
-    if (macFilesMcp) codexArguments.push(...macFilesMcp.arguments);
-    if (nthuCampusMcp) codexArguments.push(...nthuCampusMcp.arguments);
-
-    const runEnvironment = codexEnvironment(
-      options.codexHome,
-      options.codexPath,
-      false,
-      {},
-      {
-        ...(job.mcpAccessToken
-          ? { MINISAGO_MCP_TOKEN: job.mcpAccessToken }
-          : {}),
-        TMPDIR: prepared.outputsDirectory,
-        ...mediaMcp?.environment,
-        ...macFilesMcp?.environment,
-        ...(hasMacFileAccess ? { ZDOTDIR: prepared.directory } : {}),
-      },
-    );
-
+    const environment = toolEnvironment();
     promptDone();
-    let content: string | undefined;
-    const useApi = Boolean(options.chatApiKey && job.executionRoute !== "mac");
-    if (useApi) {
-      const servers: ChatToolServer[] = [];
-      if (job.purpose === "answer") {
-        servers.push({
-          name: "minisago",
-          url: options.mcpUrl,
-          token: job.mcpAccessToken,
-        });
-        if (mediaMcp)
-          servers.push({
-            name: "minisago_media",
-            command: process.execPath,
-            args: [MEDIA_MCP_SERVER_PATH],
-            env: {
-              ...codexEnvironment(options.codexHome, options.codexPath),
-              ...mediaMcp.environment,
-            },
-          });
-        servers.push({
-          name: "nthusa",
-          url: NTHU_CAMPUS_MCP_URL,
-          optional: true,
-        });
-      }
-      const replyParser = new StreamingReplyParser(
-        options.onReplyDelta ?? (() => undefined),
+    const localTools = [];
+    if (hasMediaTools && !job.streamReply) {
+      const processor = await MediaProcessor.fromFile(
+        prepared.mediaManifestPath,
+        httpMediaClient(options.mcpUrl, job.mcpAccessToken),
       );
-      content = await runOpenAIChat({
-        apiKey: options.chatApiKey!,
-        ...profile,
-        instructions: prompt.developerInstructions,
-        prompt: `${prompt.taskInstruction}\n\n${prompt.context}`.trim(),
-        schema: outputSchema as unknown as Record<string, unknown>,
-        imagePaths: prepared.imagePaths,
-        servers,
-        webSearch: job.purpose !== "x_post_digest",
-        onTextDelta:
-          job.purpose === "answer" && job.streamReply
-            ? (delta) => replyParser.push(delta)
-            : undefined,
-        onMcpToolCall: options.onMcpToolCall,
-        signal: timeoutController.signal,
-      });
-    }
-    if (
-      !useApi &&
-      options.warmChat !== false &&
-      process.platform === "linux" &&
-      job.purpose === "answer" &&
-      job.executionRoute === "chat" &&
-      !job.streamReply &&
-      options.appServer
-    ) {
-      content = await options.appServer.runWarm({
-        jobId: job.id,
-        taskId: job.id,
-        warm: true,
-        ...warmProcessOptions(options),
-        model: profile.model,
-        effort: profile.reasoningEffort,
-        developerInstructions: prompt.developerInstructions,
-        prompt: `${prompt.taskInstruction}\n\n${prompt.context}`.trim(),
-        imagePaths: prepared.imagePaths,
-        outputSchema: outputSchema as unknown as Record<string, unknown>,
-        threadConfig: warmThreadConfig(codexArguments, runEnvironment),
-        onTiming: options.onTiming,
-        onMcpToolCall: options.onMcpToolCall,
-        signal: timeoutController.signal,
-        // Each thread uses its own workspace even though the server process is stable.
-        cwd: prepared.directory,
-      });
-    }
-    if (content !== undefined) {
-      // The same validation and artifact path below applies to warm answers.
-    } else if (
-      job.purpose === "answer" &&
-      job.streamReply &&
-      options.appServer &&
-      outputSchema
-    ) {
-      const replyParser = new StreamingReplyParser(
-        options.onReplyDelta ?? (() => undefined),
+      localTools.push(
+        imageGenerationTool(
+          new ImageGenerator(
+            processor,
+            prepared.directory,
+            prepared.outputsDirectory,
+            apiImageGeneration({
+              apiKey: options.chatApiKey,
+              model: options.imageModel,
+              client: options.chatClient,
+            }),
+          ),
+        ),
       );
-      content = await options.appServer.run({
-        jobId: job.id,
-        taskId: job.id,
-        ephemeral: true,
-        command: [
-          options.codexPath,
-          "app-server",
-          "--strict-config",
-          ...codexArguments.slice(codexArguments.indexOf("--config")),
-        ],
-        cwd: prepared.directory,
-        environment: runEnvironment,
-        model: profile.model,
-        effort: profile.reasoningEffort,
-        developerInstructions: prompt.developerInstructions,
-        prompt: `${prompt.taskInstruction}\n\n${prompt.context}`.trim(),
-        imagePaths: prepared.imagePaths,
-        outputSchema: outputSchema as unknown as Record<string, unknown>,
-        onAgentMessageDelta: (delta) => replyParser.push(delta),
-        onProgress: options.onProgress,
-        onMcpToolCall: options.onMcpToolCall,
-        signal: timeoutController.signal,
+    }
+    const servers: ChatToolServer[] = [];
+    if (job.purpose === "answer") {
+      servers.push({
+        name: "minisago",
+        url: options.mcpUrl,
+        token: job.mcpAccessToken,
       });
-    } else {
-      if (outputSchema) {
-        const schemaPath = join(prepared.directory, "output-schema.json");
-        await Bun.write(schemaPath, JSON.stringify(outputSchema));
-        codexArguments.push("--output-schema", schemaPath);
-      }
-
-      for (const imagePath of prepared.imagePaths) {
-        codexArguments.push("--image", imagePath);
-      }
-
-      codexArguments.push("--ephemeral", prompt.taskInstruction);
-
-      content = await executeCodex({
-        codexArguments,
-        input: prompt.context,
-        environment: runEnvironment,
-        signal: timeoutController.signal,
-        seatbelt: usesOuterSeatbelt(false, hasMacFileAccess),
-        onProgress: options.onProgress,
-        allowDeveloperTools: false,
-        onMcpToolCall: options.onMcpToolCall,
-        onTiming: options.onTiming,
+      if (mediaMcp)
+        servers.push({
+          name: "minisago_media",
+          command: process.execPath,
+          args: [MEDIA_MCP_SERVER_PATH],
+          env: {
+            ...environment,
+            ...mediaMcp.environment,
+          },
+        });
+      if (macFilesMcp)
+        servers.push({
+          name: "mac_files",
+          command: process.execPath,
+          args: [MAC_FILES_MCP_SERVER_PATH],
+          env: { ...environment, ...macFilesMcp.environment },
+        });
+      servers.push({
+        name: "nthusa",
+        url: NTHU_CAMPUS_MCP_URL,
+        optional: true,
       });
     }
+    const replyParser = new StreamingReplyParser(
+      options.onReplyDelta ?? (() => undefined),
+    );
+    const content = await runOpenAIChat({
+      apiKey: options.chatApiKey,
+      client: options.chatClient,
+      ...profile,
+      instructions: prompt.developerInstructions,
+      prompt: `${prompt.taskInstruction}\n\n${prompt.context}`.trim(),
+      schema: outputSchema as unknown as Record<string, unknown>,
+      imagePaths: prepared.imagePaths,
+      servers,
+      localTools,
+      webSearch: job.purpose !== "x_post_digest",
+      onTextDelta:
+        job.purpose === "answer" && job.streamReply
+          ? (delta) => replyParser.push(delta)
+          : undefined,
+      onMcpToolCall: options.onMcpToolCall,
+      signal: timeoutController.signal,
+    });
     if (job.purpose !== "answer") return { content, files: [] };
     const validationDone = clock.start("worker.validate_identity");
     const answer = JSON.parse(content) as Record<string, unknown>;
@@ -1293,31 +473,24 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
       let safeReply = enforceFirstPersonIdentity(answer.reply.trim(), false);
       if (!safeReply) {
         safeReply = enforceFirstPersonIdentity(
-          useApi
-            ? (
-                JSON.parse(
-                  await runOpenAIChat({
-                    apiKey: options.chatApiKey!,
-                    ...profile,
-                    instructions: IDENTITY_REPAIR_INSTRUCTIONS,
-                    prompt: JSON.stringify({ candidate: answer.reply }),
-                    schema: IDENTITY_REPAIR_OUTPUT_SCHEMA,
-                    signal: timeoutController.signal,
-                  }),
-                ) as { reply: string }
-              ).reply
-            : await repairAnswerIdentity(
-                answer.reply,
-                prepared.directory,
-                profile,
-                options,
-                timeoutController.signal,
-              ),
+          (
+            JSON.parse(
+              await runOpenAIChat({
+                apiKey: options.chatApiKey,
+                client: options.chatClient,
+                ...profile,
+                instructions: IDENTITY_REPAIR_INSTRUCTIONS,
+                prompt: JSON.stringify({ candidate: answer.reply }),
+                schema: IDENTITY_REPAIR_OUTPUT_SCHEMA,
+                signal: timeoutController.signal,
+              }),
+            ) as { reply: string }
+          ).reply,
           false,
         );
       }
       if (!safeReply) {
-        throw new Error("Codex identity repair did not use first person.");
+        throw new Error("Reply identity repair did not use first person.");
       }
       answer.reply = safeReply;
     }

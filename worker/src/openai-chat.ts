@@ -8,7 +8,10 @@ import type {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  type CallToolResult,
+  CallToolResultSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import type { ChatbotMcpTraceCall } from "../../contracts/worker-contract";
 
 export type ChatToolServer = {
@@ -21,6 +24,17 @@ export type ChatToolServer = {
   optional?: boolean;
 };
 
+export type ChatLocalTool = {
+  name: string;
+  traceName: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  call(
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<CallToolResult>;
+};
+
 type ChatOptions = {
   apiKey: string;
   model: string;
@@ -30,6 +44,7 @@ type ChatOptions = {
   schema: Record<string, unknown>;
   imagePaths?: string[];
   servers?: ChatToolServer[];
+  localTools?: ChatLocalTool[];
   webSearch?: boolean;
   onTextDelta?: (delta: string) => void;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
@@ -37,7 +52,10 @@ type ChatOptions = {
   client?: OpenAI;
 };
 
-type BoundTool = { client: Client; name: string };
+type BoundTool = {
+  name: string;
+  call(args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
+};
 const MAX_TOOL_ROUNDS = 24;
 
 /** The model only sees advertised tools; request-bound MCP hosts authorize every call. */
@@ -48,6 +66,17 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
   const boundTools = new Map<string, BoundTool>();
   const serverInstructions: string[] = [];
   try {
+    for (const tool of options.localTools ?? []) {
+      if (boundTools.has(tool.name)) throw new Error("Duplicate tool name.");
+      tools.push({
+        type: "function",
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+        strict: false,
+      });
+      boundTools.set(tool.name, { name: tool.traceName, call: tool.call });
+    }
     for (const server of options.servers ?? []) {
       options.signal?.throwIfAborted();
       const client = new Client({ name: "minisago-chat", version: "1.0.0" });
@@ -94,7 +123,15 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
               // MCP schemas retain optional fields and are validated by the host.
               strict: false,
             });
-            bindings.set(name, { client, name: tool.name });
+            bindings.set(name, {
+              name: tool.name,
+              call: (args, signal) =>
+                client.callTool(
+                  { name: tool.name, arguments: args },
+                  CallToolResultSchema,
+                  { signal, timeout: 270_000 },
+                ),
+            });
           }
           cursor = listing.nextCursor;
         } while (cursor);
@@ -171,11 +208,7 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
           throw new Error("OpenAI returned invalid tool arguments.");
         const arguments_ = args as Record<string, unknown>;
         const result = CallToolResultSchema.parse(
-          await tool.client.callTool(
-            { name: tool.name, arguments: arguments_ },
-            CallToolResultSchema,
-            { signal: options.signal, timeout: 270_000 },
-          ),
+          await tool.call(arguments_, options.signal),
         );
         const structured = result.structuredContent as
           | Record<string, unknown>

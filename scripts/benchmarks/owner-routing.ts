@@ -9,11 +9,7 @@ import { supplementalCapabilities } from "../../src/chatbot/chatbot";
 import { parseExecutionRoute } from "../../src/chatbot/chatbot-routing";
 import { registerChatbotMcpSession } from "../../src/chatbot/mcp";
 import type { ExecutionRouteJob } from "../../contracts/worker-contract";
-import {
-  checkCodexAuthentication,
-  OWNER_ROUTER_PROFILE,
-  runCodexJob,
-} from "../../worker/src/codex";
+import { OWNER_ROUTER_PROFILE, runCodexJob } from "../../worker/src/codex";
 import { buildPromptPlan } from "../../worker/src/prompts";
 
 export const ROUTING_CASES = [
@@ -89,7 +85,6 @@ export function benchmarkCapabilities() {
         executionRoute: "chat",
       }),
       resolveContext: unavailable,
-      getCodexUsage: unavailable,
       listFeatureAvailability: unavailable,
       configureFeatureAvailability: unavailable,
       listManagedServices: unavailable,
@@ -121,30 +116,15 @@ async function main() {
     return index < 0 ? undefined : Bun.argv[index + 1];
   };
   const provider = value("--provider") ?? "jev";
-  if (provider !== "jev" && provider !== "codex") {
-    throw new Error("--provider must be jev or codex.");
+  if (provider !== "jev" && provider !== "openai") {
+    throw new Error("--provider must be jev or openai.");
   }
   const dryRun = Bun.argv.includes("--dry-run");
   const outputPath = resolve(
     value("--output") ?? `.data/benchmarks/owner-routing-${provider}.json`,
   );
-  const applicationSupport = join(
-    homedir(),
-    "Library",
-    "Application Support",
-    "MiniSago",
-  );
   const config = {
-    codexHome:
-      process.env.MINISAGO_CODEX_HOME ?? join(applicationSupport, "codex-home"),
-    codexPath:
-      process.env.MINISAGO_CODEX_PATH ??
-      "/Applications/ChatGPT.app/Contents/Resources/codex",
-    githubConfigDir: join(applicationSupport, "github"),
-    githubRepositories: ["sago-cream/mini-sago"],
-    chatbotRepository: "sago-cream/mini-sago",
-    githubWorktreeRoot: join(dirname(outputPath), "unused-worktrees"),
-    workspaceRoot: dirname(outputPath),
+    chatApiKey: process.env.OPENAI_API_KEY?.trim(),
     macFileRoots: [],
     mcpUrl: "http://127.0.0.1:1/unused",
     sandboxUrl: "http://127.0.0.1:1/unused",
@@ -158,13 +138,10 @@ async function main() {
   const capabilities = benchmarkCapabilities();
   const key =
     !dryRun && provider === "jev" ? await readTypesafeKey() : undefined;
-  if (
-    !dryRun &&
-    provider === "codex" &&
-    !(await checkCodexAuthentication(config))
-  ) {
-    throw new Error("Worker Codex authentication unavailable.");
-  }
+  if (!dryRun && provider === "openai" && !config.chatApiKey)
+    throw new Error(
+      "OPENAI_API_KEY is required for the OpenAI routing benchmark.",
+    );
   const report = {
     startedAt: new Date().toISOString(),
     provider,

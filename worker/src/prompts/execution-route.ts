@@ -30,7 +30,7 @@ Choose oracle only when the request needs developer tools for PR review, reposit
 
 Choose chat when an available_capabilities_json entry can complete the request through its host-bound tools. Owner-only host tools still run in chat; authorization does not imply repository work. Choose chat for image generation, image edits, and creating or modifying emojis and stickers through the media tools. Also choose chat for ordinary conversation, Discord history lookup, summarization, explanation, public web research, and drafting text that does not need a developer tool. A URL alone does not imply oracle unless it identifies code, a repository, a pull request, or an issue.
 
-Choose mac only when the request explicitly needs files, applications, browser state, hardware, or another resource on Hsi's Mac.
+Choose mac only for an explicit filename search or file upload from Hsi's allowlisted Mac folders. The Mac helper cannot control apps, inspect browser state, use hardware, or execute commands. It is never a chat or voice fallback; choose chat for unsupported Mac actions and explain the limitation there.
 
 Set repository to one exact value from available_repositories_json as the starting T3 project. For work spanning several repositories, choose the most directly relevant one, or the first explicitly named repository if equally relevant. The task can access additional repositories later in the same thread. Use chatbot_repository_json only when the request requires changing the implementation of your behavior, replies, access, Discord handling, or other chatbot capabilities. A request to use an available host tool does not require the chatbot repository. Use null when no advertised starting repository is identifiable.
 

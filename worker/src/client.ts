@@ -8,21 +8,12 @@ import {
   type MacAgentServerMessage,
 } from "../../contracts/worker-contract";
 import type { MacAgentConfig } from "./config";
-import {
-  checkCodexAuthentication,
-  codexProfileForJob,
-  PROMPT_VERSION,
-  prewarmChatRuntime,
-  runCodexJob,
-} from "./codex";
+import { codexProfileForJob, PROMPT_VERSION, runCodexJob } from "./codex";
 import { SessionMonitor } from "./mac/session-monitor";
 import { ChatbotTraceStore } from "./trace-store";
-import { readCodexUsage } from "./codex-usage";
-import { CodexAppServerManager } from "./codex-app-server";
 import { SkillbookSync } from "./skillbook";
 
 const HEARTBEAT_INTERVAL_MS = 20_000;
-const AUTH_RETRY_MS = 30_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
 type JobPhase =
@@ -82,12 +73,6 @@ function parseServerMessage(value: unknown) {
       return record as MacAgentServerMessage;
     }
     if (
-      record.type === "codex_usage_request" &&
-      typeof record.requestId === "string"
-    ) {
-      return record as MacAgentServerMessage;
-    }
-    if (
       record.type === "skill_sync_request" &&
       typeof record.requestId === "string"
     ) {
@@ -100,17 +85,13 @@ function parseServerMessage(value: unknown) {
 }
 
 export class MacAgentClient {
-  private appServer = new CodexAppServerManager();
   private authenticated = false;
-  private authRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  private codexAuthenticated = false;
   private currentJobs = new Map<string, AbortController>();
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private sessionMonitor: SessionMonitor | null;
   private skillbook?: SkillbookSync;
-  private skillsChanged = false;
   private socket: WebSocket | null = null;
   private stopped = false;
   private traceStore: ChatbotTraceStore;
@@ -140,21 +121,12 @@ export class MacAgentClient {
     if (this.stopped) return;
     void this.skillbook
       ?.start(
-        () => this.markSkillsChanged(),
+        () => this.sendAvailability(),
         () => this.sendAvailability(),
       )
       .catch(() => console.warn("Skillbook background sync could not start."));
     if (this.config.headless) {
       this.unlocked = true;
-      if (!this.config.chatApiKey)
-        void prewarmChatRuntime({
-          ...this.config,
-          appServer: this.appServer,
-        }).catch(() =>
-          console.warn(
-            "Chat runtime prewarm unavailable; the next request will start it.",
-          ),
-        );
       void this.connectWhenReady();
       console.log("MiniSago headless worker started.");
       return;
@@ -167,10 +139,8 @@ export class MacAgentClient {
   stop() {
     this.stopped = true;
     this.unlocked = false;
-    this.codexAuthenticated = false;
     this.clearTimers();
     this.abortAllJobs();
-    this.appServer.close();
     this.skillbook?.stop();
     this.socket?.close(1000, "Helper stopped");
     this.socket = null;
@@ -179,22 +149,14 @@ export class MacAgentClient {
   }
 
   health() {
-    const appServer = this.appServer.status();
     const bridge =
       this.authenticated && this.socket?.readyState === WebSocket.OPEN;
     return {
-      ok: Boolean(
-        this.unlocked &&
-        bridge &&
-        (Boolean(this.config.chatApiKey) ||
-          (this.codexAuthenticated && appServer.ok)),
-      ),
+      ok: Boolean(this.unlocked && bridge && this.config.chatApiKey),
       bridge,
-      chatBackend: this.config.chatApiKey ? "openai-api" : "codex",
-      codexAuthenticated: this.codexAuthenticated,
+      chatBackend: "openai-api",
+      apiConfigured: Boolean(this.config.chatApiKey),
       activeJobs: this.currentJobs.size,
-      appServer,
-      warmChat: this.appServer.warmStatus(),
       ...(this.skillbook ? { skillbook: this.skillbook.status() } : {}),
     };
   }
@@ -203,10 +165,8 @@ export class MacAgentClient {
     if (state === "locked") {
       this.unlocked = false;
       this.authenticated = false;
-      this.codexAuthenticated = false;
       this.clearTimers();
       this.abortAllJobs();
-      this.appServer.close();
       this.socket?.close(1000, "Mac locked or sleeping");
       this.socket = null;
       console.log("Mac locked; worker unavailable.");
@@ -226,13 +186,8 @@ export class MacAgentClient {
       return;
     }
 
-    this.codexAuthenticated = await checkCodexAuthentication(this.config);
-    if (!this.codexAuthenticated && !this.config.chatApiKey) {
-      console.warn("Local Codex authentication unavailable; chatbot offline.");
-      this.authRetryTimer = setTimeout(
-        () => void this.connectWhenReady(),
-        AUTH_RETRY_MS,
-      );
+    if (!this.config.chatApiKey?.trim()) {
+      console.warn("OPENAI_API_KEY is required; worker offline.");
       return;
     }
 
@@ -267,7 +222,6 @@ export class MacAgentClient {
       this.authenticated = false;
       this.stopHeartbeat();
       this.abortAllJobs();
-      this.appServer.close();
       this.scheduleReconnect();
     });
     socket.addEventListener("error", () => {
@@ -306,18 +260,6 @@ export class MacAgentClient {
       return;
     }
 
-    if (message.type === "codex_usage_request") {
-      const usage = await readCodexUsage(this.config);
-      if (this.authenticated) {
-        this.send({
-          type: "codex_usage_result",
-          requestId: message.requestId,
-          usage,
-        });
-      }
-      return;
-    }
-
     if (message.type === "skill_sync_request") {
       let changed = false;
       if (this.skillbook) {
@@ -329,7 +271,7 @@ export class MacAgentClient {
           );
           return false;
         });
-        if (changed) this.markSkillsChanged();
+        if (changed) this.sendAvailability();
       }
       this.send({
         type: "skill_sync_result",
@@ -387,14 +329,13 @@ export class MacAgentClient {
         type: "result",
         jobId: job.id,
         ok: false,
-        error: "Codex worker is busy.",
+        error: "API worker is busy.",
         failureKind: "unavailable",
       });
       return;
     }
 
     const controller = new AbortController();
-    this.reloadSkillsIfIdle();
     this.currentJobs.set(job.id, controller);
     const startedAt = Date.now();
     let phase: JobPhase = "preparing";
@@ -408,7 +349,6 @@ export class MacAgentClient {
         });
         const answer = await runCodexJob(job, {
           ...this.config,
-          appServer: this.appServer,
           onMcpToolCall: (call) => toolCalls.push(call),
           onPromptCompiled: (prompt) =>
             this.traceStore.recordPrompt(job.id, prompt),
@@ -471,20 +411,7 @@ export class MacAgentClient {
       );
     } finally {
       this.currentJobs.delete(job.id);
-      this.reloadSkillsIfIdle();
     }
-  }
-
-  private markSkillsChanged() {
-    this.skillsChanged = true;
-    this.reloadSkillsIfIdle();
-    this.sendAvailability();
-  }
-
-  private reloadSkillsIfIdle() {
-    if (!this.skillsChanged || this.currentJobs.size > 0) return;
-    this.appServer.close();
-    this.skillsChanged = false;
   }
 
   private send(message: MacAgentClientMessage) {
@@ -531,11 +458,6 @@ export class MacAgentClient {
 
   private clearTimers() {
     this.stopHeartbeat();
-
-    if (this.authRetryTimer) {
-      clearTimeout(this.authRetryTimer);
-      this.authRetryTimer = undefined;
-    }
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
