@@ -32,7 +32,10 @@ able to reach the endpoint. The T3 UI and provider processes stay on the machine
 that owns the environment; bot deployment does not replace them. Tokens refresh
 through the standard MCP OAuth client when the server supports refresh. If the
 grant expires or is revoked, run the login again; never send credentials through
-Discord.
+Discord. MiniSago reads atomically replaced credentials on its next MCP request,
+so host-managed renewal does not require a bot restart. The Sago Cloud host checks
+the dedicated grant daily and renews it with seven days remaining. Disable its
+`sago-cloud-t3-bot-renewal.timer` before permanently revoking automated access.
 
 The core image includes the login script. For a container deployment, run that
 script in an ephemeral container with host networking and the same persistent

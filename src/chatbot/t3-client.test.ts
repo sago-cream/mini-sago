@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, stat, readFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  rm,
+  stat,
+  readFile,
+  writeFile,
+  rename,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,8 +15,15 @@ import { z } from "zod";
 import { T3Client, t3Projects } from "./t3-client";
 import { T3OAuthProvider, t3Config } from "./t3-auth";
 
-async function mcpFixture() {
+async function mcpFixture(authenticated = false) {
   const root = await mkdtemp(join(tmpdir(), "minisago-t3-"));
+  const credentialsPath = join(root, "auth.json");
+  let token = "initial-token";
+  const credentials = () => ({
+    serverUrl: `http://127.0.0.1:${server.port}/mcp`,
+    redirectUrl: "http://127.0.0.1:38471/callback",
+    tokens: { access_token: token, token_type: "Bearer" },
+  });
   let fail = false;
   let initializations = 0;
   let releaseWait!: () => void;
@@ -24,6 +38,11 @@ async function mcpFixture() {
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
+      if (
+        authenticated &&
+        request.headers.get("authorization") !== `Bearer ${token}`
+      )
+        return new Response("Expired grant", { status: 401 });
       const body = await request
         .clone()
         .json()
@@ -106,12 +125,20 @@ async function mcpFixture() {
       return transport.handleRequest(request);
     },
   });
+  if (authenticated)
+    await writeFile(credentialsPath, JSON.stringify(credentials()));
   const client = new T3Client({
     url: `http://127.0.0.1:${server.port}/mcp`,
-    credentialsPath: join(root, "auth.json"),
+    credentialsPath,
   });
   return {
     client,
+    async rotateGrant() {
+      token = "renewed-token";
+      const temporary = join(root, "renewed.json");
+      await writeFile(temporary, JSON.stringify(credentials()));
+      await rename(temporary, credentialsPath);
+    },
     fail(value = true) {
       fail = value;
     },
@@ -134,6 +161,18 @@ test("uses standard MCP transport, structured results, and project pagination", 
       { id: "a", repository: "owner/repo" },
       { id: "b", repository: "owner/other" },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("an open MCP connection uses a host-renewed grant on its next request", async () => {
+  const f = await mcpFixture(true);
+  try {
+    expect(await t3Projects(f.client)).toHaveLength(2);
+    await f.rotateGrant();
+    expect(await t3Projects(f.client)).toHaveLength(2);
+    expect(f.initializations()).toBe(1);
   } finally {
     await f.close();
   }
@@ -207,6 +246,33 @@ test("keeps a separate, private OAuth grant bound to the selected environment", 
     expect(() => provider.redirectToAuthorization(new URL(config.url))).toThrow(
       "t3:login",
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("saving a verifier preserves a renewed grant and its expiry", async () => {
+  const root = await mkdtemp(join(tmpdir(), "minisago-t3-renewal-"));
+  const config = {
+    url: "https://t3.example/mcp",
+    credentialsPath: join(root, "auth.json"),
+  };
+  try {
+    const running = new T3OAuthProvider(config);
+    const renewal = new T3OAuthProvider(config);
+    renewal.saveTokens({
+      access_token: "renewed",
+      token_type: "Bearer",
+      expires_in: 2592000,
+    });
+    running.saveCodeVerifier("verifier");
+    const saved = JSON.parse(await readFile(config.credentialsPath, "utf8"));
+    expect(saved.tokens.access_token).toBe("renewed");
+    expect(Date.parse(saved.tokensExpiresAt)).toBeGreaterThan(
+      Date.now() + 29 * 86400_000,
+    );
+    await rm(config.credentialsPath);
+    expect(running.tokens()).toBeUndefined();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

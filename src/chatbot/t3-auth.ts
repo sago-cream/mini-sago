@@ -72,6 +72,7 @@ type Credentials = {
   redirectUrl: string;
   client?: OAuthClientInformationMixed;
   tokens?: OAuthTokens;
+  tokensExpiresAt?: string;
   verifier?: string;
 };
 
@@ -85,15 +86,25 @@ export class T3OAuthProvider implements OAuthClientProvider {
     private authorize?: (url: URL) => void,
     redirectUrl = "http://127.0.0.1:38471/callback",
   ) {
+    this.value = { serverUrl: config.url, redirectUrl };
+    this.reload();
+  }
+  private reload() {
     try {
-      this.value = JSON.parse(readFileSync(config.credentialsPath, "utf8"));
-      if (this.value.serverUrl !== config.url)
+      const value: Credentials = JSON.parse(
+        readFileSync(this.config.credentialsPath, "utf8"),
+      );
+      if (value.serverUrl !== this.config.url)
         throw new Error(
           "The saved T3 grant belongs to another environment. Run bun run t3:login.",
         );
+      this.value = value;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      this.value = { serverUrl: config.url, redirectUrl };
+      this.value = {
+        serverUrl: this.config.url,
+        redirectUrl: this.value.redirectUrl,
+      };
     }
   }
   get redirectUrl() {
@@ -112,24 +123,34 @@ export class T3OAuthProvider implements OAuthClientProvider {
     return this.stateValue;
   }
   clientInformation() {
+    this.reload();
     return this.value.client;
   }
   saveClientInformation(client: OAuthClientInformationMixed) {
+    this.reload();
     this.value.client = client;
     this.save();
   }
   tokens() {
+    // The host can renew the dedicated grant while this transport stays open.
+    this.reload();
     return this.value.tokens;
   }
   saveTokens(tokens: OAuthTokens) {
+    this.reload();
     this.value.tokens = tokens;
+    this.value.tokensExpiresAt = tokens.expires_in
+      ? new Date(Date.now() + tokens.expires_in * 1_000).toISOString()
+      : undefined;
     this.save();
   }
   saveCodeVerifier(verifier: string) {
+    this.reload();
     this.value.verifier = verifier;
     this.save();
   }
   codeVerifier() {
+    this.reload();
     if (!this.value.verifier)
       throw new Error("T3 sign-in has no code verifier.");
     return this.value.verifier;
@@ -144,8 +165,12 @@ export class T3OAuthProvider implements OAuthClientProvider {
   invalidateCredentials(
     scope: "all" | "client" | "tokens" | "verifier" | "discovery",
   ) {
+    this.reload();
     if (scope === "all" || scope === "client") delete this.value.client;
-    if (scope === "all" || scope === "tokens") delete this.value.tokens;
+    if (scope === "all" || scope === "tokens") {
+      delete this.value.tokens;
+      delete this.value.tokensExpiresAt;
+    }
     if (scope === "all" || scope === "verifier") delete this.value.verifier;
     this.save();
   }
