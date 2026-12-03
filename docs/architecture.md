@@ -202,7 +202,7 @@ authority from their display names. See [link reading configuration](configurati
 
 ## Background features
 
-The Gateway also handles improved Instagram, X, and Threads embeds, quick-reply
+The Gateway also handles improved Instagram, X, Threads, and Facebook embeds, quick-reply
 nudges, voice, and optional ambient reactions. Ambient messages are buffered;
 a delayed evaluation may add one validated reaction and never an unsolicited
 reply. Monitors and webhooks use persistent state to avoid duplicate delivery.

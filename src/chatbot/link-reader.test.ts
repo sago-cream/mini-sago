@@ -45,6 +45,45 @@ describe("Shared link reader", () => {
     );
   });
 
+  test.each([
+    "facebook.com",
+    "www.facebook.com",
+    "m.facebook.com",
+    "mobile.facebook.com",
+    "web.facebook.com",
+    "mbasic.facebook.com",
+    "facebed.com",
+  ])(
+    "reads %s through the original Facebook URL, preserving identifiers",
+    async (host) => {
+      const canonical =
+        "https://www.facebook.com/watch/?v=123&comment_id=456&reply_comment_id=789";
+      expect(
+        normalizeLinkUrl(
+          `http://${host}/watch/?v=123&comment_id=456&reply_comment_id=789#comment`,
+        ),
+      ).toBe(canonical);
+      const requests: string[] = [];
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+        requests.push(String(input));
+        return new Response("Markdown Content: Public Facebook excerpt");
+      }) as unknown as typeof fetch;
+      expect(
+        await readLink(
+          {
+            url: `https://${host}/watch/?v=123&comment_id=456&reply_comment_id=789`,
+          },
+          "https://reader.test/",
+        ),
+      ).toMatchObject({
+        status: "complete",
+        url: canonical,
+        content: "Public Facebook excerpt",
+      });
+      expect(requests).toEqual([`https://reader.test/${canonical}`]);
+    },
+  );
+
   test("reads ordinary public pages without searching or following embedded links", async () => {
     const requests: string[] = [];
     globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {

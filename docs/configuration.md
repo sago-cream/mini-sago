@@ -170,8 +170,11 @@ relevant same-account posts returned by that feed; other page links are not foll
 registered, authorized tools. Public reader requests must not include private
 links, credentials, or signed access parameters.
 
-Original and fixed-preview Threads, X/Twitter, and Instagram URLs normalize to
-their source hosts. Tracking parameters are removed from recognized post URLs;
+Original and fixed-preview Threads, X/Twitter, Instagram, and Facebook URLs normalize to
+their source hosts. Facebook preserves query parameters, including video IDs and
+comment permalinks. Automatic Facebook previews use Facebed with no extra
+configuration; see [Facebook previews](discord-setup.md#facebook-previews).
+Tracking parameters are removed from recognized post URLs;
 ordinary website query parameters are preserved. The tool rejects IP literals,
 local/reserved hostnames, non-HTTP(S) URLs, credentials, nonstandard ports, and
 recognized token/signature query parameters before contacting the reader.

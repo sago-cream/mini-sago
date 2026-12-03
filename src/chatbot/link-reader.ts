@@ -81,6 +81,19 @@ export function normalizeLinkUrl(input: string) {
       url.search = "";
       url.pathname = url.pathname.replace(/\/$/u, "");
     }
+  } else if (
+    [
+      "facebook.com",
+      "www.facebook.com",
+      "m.facebook.com",
+      "mobile.facebook.com",
+      "web.facebook.com",
+      "mbasic.facebook.com",
+      "facebed.com",
+    ].includes(hostname)
+  ) {
+    url.protocol = "https:";
+    url.hostname = "www.facebook.com";
   }
   return url.toString();
 }
