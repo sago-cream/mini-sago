@@ -8,6 +8,7 @@ import {
   startCalendarDraftExpiry,
 } from "../chatbot/calendar/calendar-confirmation";
 import {
+  getFacebookReplyUrls,
   getInstagramReplyUrls,
   getSocialLinkReplacement,
   getThreadsReplyUrls,
@@ -783,6 +784,7 @@ class InstagramGatewayClient implements VoiceGateway {
       ...getInstagramReplyUrls(content),
       ...getTwitterReplyUrls(content),
       ...getThreadsReplyUrls(content),
+      ...getFacebookReplyUrls(content),
     ];
 
     if (replyUrls.length === 0) {

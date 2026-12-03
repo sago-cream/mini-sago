@@ -35,6 +35,17 @@ function isThreadsHost(hostname: string) {
   );
 }
 
+function isFacebookHost(hostname: string) {
+  return [
+    "facebook.com",
+    "www.facebook.com",
+    "m.facebook.com",
+    "mobile.facebook.com",
+    "web.facebook.com",
+    "mbasic.facebook.com",
+  ].includes(hostname.toLowerCase());
+}
+
 function transformedUrl(
   rawUrl: string,
   matchesHost: (hostname: string) => boolean,
@@ -67,7 +78,8 @@ function socialUrl(rawUrl: string) {
       hostname.replace(/instagram\.com$/i, "kkinstagram.com"),
     ) ??
     transformedUrl(rawUrl, isTwitterHost, () => "fxtwitter.com") ??
-    transformedUrl(rawUrl, isThreadsHost, () => "fixthreads.seria.moe")
+    transformedUrl(rawUrl, isThreadsHost, () => "fixthreads.seria.moe") ??
+    transformedUrl(rawUrl, isFacebookHost, () => "facebed.com")
   );
 }
 
@@ -107,6 +119,12 @@ export function getTwitterReplyUrls(content: string) {
 export function getThreadsReplyUrls(content: string) {
   return replyUrls(content, (candidate) =>
     transformedUrl(candidate, isThreadsHost, () => "fixthreads.seria.moe"),
+  );
+}
+
+export function getFacebookReplyUrls(content: string) {
+  return replyUrls(content, (candidate) =>
+    transformedUrl(candidate, isFacebookHost, () => "facebed.com"),
   );
 }
 

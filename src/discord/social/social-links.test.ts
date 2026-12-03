@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  getFacebookReplyUrls,
   getInstagramReplyUrls,
   getSocialLinkReplacement,
   getThreadsReplyUrls,
@@ -121,5 +122,56 @@ describe("getSocialLinkReplacement", () => {
 
   test("returns null when there is no original social link", () => {
     expect(getSocialLinkReplacement("https://example.com")).toBeNull();
+  });
+});
+
+describe("Facebook previews", () => {
+  test.each([
+    "facebook.com",
+    "www.facebook.com",
+    "m.facebook.com",
+    "mobile.facebook.com",
+    "web.facebook.com",
+    "mbasic.facebook.com",
+  ])("normalizes %s and preserves video and comment parameters", (host) => {
+    expect(
+      getFacebookReplyUrls(
+        `(https://${host}/watch/?v=123&comment_id=456#comment),`,
+      ),
+    ).toEqual(["https://facebed.com/watch/?v=123&comment_id=456#comment"]);
+  });
+
+  test("preserves share, reel, post, group, and comment paths", () => {
+    for (const path of [
+      "/share/r/18WMhEx3aR/",
+      "/reel/578721235067082",
+      "/alice/posts/123",
+      "/groups/123/permalink/456/?comment_id=789&reply_comment_id=10",
+    ]) {
+      expect(getFacebookReplyUrls(`https://www.facebook.com${path}`)).toEqual([
+        `https://facebed.com${path}`,
+      ]);
+    }
+  });
+
+  test.each([
+    "https://facebed.com/reel/123",
+    "https://fxfb.seria.moe/reel/123",
+    "https://notfacebook.com/reel/123",
+    "https://facebook.com.example.com/reel/123",
+    "https://facebook.com@example.com/reel/123",
+  ])("leaves unrelated or existing preview URLs alone: %s", (url) => {
+    expect(getFacebookReplyUrls(url)).toEqual([]);
+    expect(getSocialLinkReplacement(url)).toBeNull();
+  });
+
+  test("replaces Facebook alongside other social links without double suppression", () => {
+    expect(
+      getSocialLinkReplacement(
+        "watch <https://m.facebook.com/reel/123>, then https://x.com/alice/status/1!",
+      ),
+    ).toBe(
+      "watch <https://m.facebook.com/reel/123>, then <https://x.com/alice/status/1>!\nhttps://facebed.com/reel/123\nhttps://fxtwitter.com/alice/status/1",
+    );
   });
 });

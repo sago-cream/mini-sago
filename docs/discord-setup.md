@@ -46,7 +46,7 @@ The synchronized permission bitfield is `9124124388416`:
 - Create Expressions
 
 Manage Messages pins PR review requests and lets MiniSago replace original
-Instagram, X, and Threads messages after their proxy succeeds. Embed Links and
+Instagram, X, Threads, and Facebook messages after their proxy succeeds. Embed Links and
 Manage Webhooks let those replacements retain the sender's display name and avatar
 while showing the improved social embed. Thread permissions support review
 discussions. Add Reactions supports answer and ambient reactions. Connect and
@@ -105,3 +105,17 @@ Production posts to the `專案討論` channel `1521506395034226830` in guild
 thread-send, and thread-management permission there. Persist the mapping state
 so repeated deliveries reuse the same thread and closed pull requests archive
 the correct discussion.
+
+## Facebook previews
+
+Public Facebook links use [Facebed](https://github.com/facebed/facebed), as
+[Seria's archived fxfacebook service recommends](https://github.com/seriaati/fxfacebook).
+MiniSago accepts facebook.com and its www, m, mobile, web, and mbasic hosts,
+preserving paths and query parameters for reels, watch videos, shared posts,
+and comment permalinks. Private or unavailable content may only show a fallback
+card. Existing Facebed links are left alone.
+
+Facebook uses the same webhook replacement and reply fallback as the other
+social previews. This runs automatically without a mention, feature registration,
+or additional environment variables. Preview availability depends on Facebed and
+Facebook; a preview does not mean the agent has watched a video.
