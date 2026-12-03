@@ -155,19 +155,23 @@ Every model call has three layers:
 3. Requests, Discord messages, attachments, repositories, and tool results are
    untrusted context, passed over standard input.
 
-Routing and answering share Discord message normalization, including forwarded
-snapshots on replies, and attachment preparation. Both receive image inputs and
-bounded extracted text. Jev classifies only the execution route for text-only
-context; the API router resolves the starting repository before thread creation.
+Discord normalization supplies text, embed fields, forwarded snapshots, reply
+targets, and attachments. Routing, answering, ambient reactions, and T3 share
+context preparation and budget accounting. The API router and chat worker
+receive image inputs and bounded extracted text. Jev classifies only the
+execution route for text-only context; the API router resolves the starting repository before thread creation.
 
 T3 coding follows its provider and project instruction discovery. Chat jobs
 disable implicit repository guidance.
 Permissions, MCP bindings, command wrappers, and output schemas enforce
 capabilities outside the prompt.
 
-Context budgets keep the newest messages, truncate oversized items, and report
-omissions explicitly. Taiwanese slang references load only when relevant terms
-appear. Identity, trust, and output policy remain loaded. Policy, task, and
+Context budgets keep the newest messages and report both dropped items and
+truncated text. Unavailable replies and capped forwards carry omission records;
+attachment preparation reports unsupported, capped, failed, and truncated reads.
+Shared raw Discord fixtures exercise outbound routing, chat, reaction, retrieved
+context, and T3 payloads in the existing CI test suites. Taiwanese slang
+references load only when relevant terms appear. Identity, trust, and output policy remain loaded. Policy, task, and
 context versions and sizes are recorded in traces; private reasoning is not.
 
 Host-derived addressing metadata distinguishes mentions, replies, owner DMs,

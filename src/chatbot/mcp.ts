@@ -269,9 +269,14 @@ export function budgetResolvedContext(
   const history = budgetMessages(
     result.history.messages,
     Math.floor(budget / 2),
+    "resolved_history",
   );
   const fixedCharacters = JSON.stringify({
     ...result,
+    contextOmissions: [
+      ...(result.contextOmissions ?? []),
+      ...history.omissions,
+    ],
     history: { ...result.history, messages: [] },
     search: { ...result.search, results: [] },
   }).length;
@@ -279,14 +284,12 @@ export function budgetResolvedContext(
   const search = budgetMessages(
     result.search.results,
     Math.max(2, budget - fixedCharacters - historyCharacters),
+    "resolved_search",
   );
-  const omissions: ContextOmission[] = [
-    ...(history.omission
-      ? [{ ...history.omission, section: "resolved_history" }]
-      : []),
-    ...(search.omission
-      ? [{ ...search.omission, section: "resolved_search" }]
-      : []),
+  const omissions = [
+    ...(result.contextOmissions ?? []),
+    ...history.omissions,
+    ...search.omissions,
   ];
 
   return {

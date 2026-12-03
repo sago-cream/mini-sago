@@ -5,12 +5,13 @@ import type {
 } from "../../../contracts/worker-contract";
 import {
   budgetJsonItems,
-  budgetMessages,
+  prepareMessageContext,
   budgetTextItems,
   CHATBOT_CONTEXT_BUDGETS,
   type ContextOmission,
-  truncateContextText,
 } from "../../../contracts/context-budget";
+
+import { modelMessage as promptMessage } from "../../../contracts/message-context";
 
 function block(name: string, value: unknown) {
   const content = typeof value === "string" ? value : JSON.stringify(value);
@@ -34,99 +35,50 @@ function addressingReferences(request: string) {
   };
 }
 
-function promptAttachment({
-  id: mediaId,
-  filename,
-  contentType,
-}: ChatbotMessage["attachments"][number]) {
-  return {
-    mediaId,
-    filename,
-    ...(contentType ? { contentType } : {}),
-  };
-}
-
-function promptMessage(message: ChatbotMessage): Record<string, unknown> {
-  return {
-    id: message.id,
-    ...(message.channelId ? { channelId: message.channelId } : {}),
-    ...(message.role ? { role: message.role } : {}),
-    author: message.role === "assistant" ? "self" : message.author,
-    ...(message.authorId ? { authorId: message.authorId } : {}),
-    ...(message.role !== "assistant" && message.authorAliases?.length
-      ? { authorAliases: message.authorAliases }
-      : {}),
-    timestamp: message.timestamp,
-    content: message.content,
-    ...(message.attachments.length > 0
-      ? { attachments: message.attachments.map(promptAttachment) }
-      : {}),
-    ...(message.reactions?.length ? { reactions: message.reactions } : {}),
-    ...(message.channelName ? { channelName: message.channelName } : {}),
-    ...(message.jumpUrl ? { jumpUrl: message.jumpUrl } : {}),
-    ...(message.referencedMessage
-      ? { referencedMessage: promptMessage(message.referencedMessage) }
-      : {}),
-  };
-}
-
-function requestMessageContext(job: CodexJob) {
-  const message = job.requestMessage;
+function requestMessageContext(
+  message: ChatbotMessage | undefined,
+  request: string,
+) {
   if (!message) return undefined;
-
-  return {
-    author: message.author,
-    ...(message.authorId ? { authorId: message.authorId } : {}),
-    timestamp: message.timestamp,
-    ...(message.content !== job.request
-      ? {
-          content: truncateContextText(
-            message.content,
-            CHATBOT_CONTEXT_BUDGETS.messageCharacters,
-          ),
-        }
-      : {}),
-    ...(message.authorAliases?.length
-      ? { authorAliases: message.authorAliases }
-      : {}),
-    ...(message.attachments.length > 0
-      ? { attachments: message.attachments.map(promptAttachment) }
-      : {}),
-    ...(message.reactions?.length ? { reactions: message.reactions } : {}),
-  };
+  const {
+    content,
+    referencedMessage: _reply,
+    ...metadata
+  } = promptMessage(message);
+  return { ...metadata, ...(content !== request ? { content } : {}) };
 }
 
 export function requestContext(
   job: CodexJob,
   messageBlock = "discord_messages_json",
 ) {
-  const omissions: ContextOmission[] = [];
-  const request = truncateContextText(
-    job.request,
-    CHATBOT_CONTEXT_BUDGETS.currentRequestCharacters,
-  );
-  if (request.length < job.request.length) {
-    omissions.push({
-      section: "current_request",
-      omittedItems: 0,
-      omittedCharacters: job.request.length - request.length,
-      reason: "item_limit",
-    });
-  }
+  // Keep distinct snapshots of edited reply targets, but avoid repeating an identical one.
+  const replyTarget = job.requestMessage?.referencedMessage;
+  const replyContext =
+    replyTarget && JSON.stringify(promptMessage(replyTarget));
+  const prepared = prepareMessageContext({
+    ...job,
+    messages: job.messages.filter(
+      (message) =>
+        message.id !== replyTarget?.id ||
+        JSON.stringify(promptMessage(message)) !== replyContext,
+    ),
+  });
+  const { request, omissions } = prepared;
   const sections = [block("current_request", request)];
-  const currentMessage = requestMessageContext(job);
-
-  if (currentMessage) {
+  const currentMessage = requestMessageContext(
+    prepared.requestMessage,
+    request,
+  );
+  if (currentMessage)
     sections.push(block("current_message_context_json", currentMessage));
-  }
-  if (job.requestMessage?.referencedMessage) {
+  if (prepared.requestMessage?.referencedMessage)
     sections.push(
       block(
         "replied_to_message_json",
-        promptMessage(job.requestMessage.referencedMessage),
+        promptMessage(prepared.requestMessage.referencedMessage),
       ),
     );
-  }
   if (job.addressingMode) {
     sections.push(
       block("conversation_addressing_json", {
@@ -147,20 +99,7 @@ export function requestContext(
     );
   }
 
-  // The reply target already has a dedicated block. Keep different snapshots
-  // (for example, an edited message) rather than deduplicating by ID alone.
-  const replyTarget = job.requestMessage?.referencedMessage;
-  const replyContext =
-    replyTarget && JSON.stringify(promptMessage(replyTarget));
-  const budgeted = budgetMessages(
-    job.messages.filter(
-      (message) =>
-        message.id !== replyTarget?.id ||
-        JSON.stringify(promptMessage(message)) !== replyContext,
-    ),
-  );
-  if (budgeted.omission) omissions.push(budgeted.omission);
-  sections.push(block(messageBlock, budgeted.messages.map(promptMessage)));
+  sections.push(block(messageBlock, prepared.messages.map(promptMessage)));
   if (omissions.length)
     sections.push(block("context_omissions_json", omissions));
   return sections.join("\n\n");

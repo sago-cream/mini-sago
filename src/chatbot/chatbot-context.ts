@@ -1,3 +1,4 @@
+import type { ContextOmission } from "../../contracts/context-budget";
 import { CHATBOT_CONTEXT_LIMITS } from "./context-limits";
 import type {
   ChatbotAttachment,
@@ -41,6 +42,12 @@ export type DiscordMessage = {
     title?: string;
     description?: string;
     url?: string;
+    author?: { name?: string; url?: string };
+    footer?: { text?: string };
+    fields?: Array<{ name?: string; value?: string }>;
+    image?: { url?: string };
+    thumbnail?: { url?: string };
+    video?: { url?: string };
   }>;
   sticker_items?: Array<{ name?: string }>;
   reactions?: Array<{
@@ -158,7 +165,20 @@ function plainMessageContent(
 
   for (const embed of message.embeds ?? []) {
     parts.push(
-      [embed.title, embed.description, embed.url].filter(Boolean).join("\n"),
+      [
+        embed.author?.name,
+        embed.author?.url,
+        embed.title,
+        embed.description,
+        embed.url,
+        ...(embed.fields ?? []).flatMap((field) => [field.name, field.value]),
+        embed.footer?.text,
+        ...[embed.image?.url, embed.thumbnail?.url, embed.video?.url]
+          .filter(Boolean)
+          .map((url) => `[Embed media URL: ${url}]`),
+      ]
+        .filter(Boolean)
+        .join("\n"),
     );
   }
 
@@ -171,11 +191,13 @@ function plainMessageContent(
   return parts.filter(Boolean).join("\n");
 }
 
+const MAX_FORWARDED_SNAPSHOTS = 10;
+
 function messageContent(message: DiscordMessage) {
   return [
     plainMessageContent(message),
     ...(message.message_snapshots ?? [])
-      .slice(0, 10)
+      .slice(0, MAX_FORWARDED_SNAPSHOTS)
       .map(
         ({ message: snapshot }) =>
           `[Forwarded message]\n${plainMessageContent(snapshot)}`,
@@ -189,7 +211,7 @@ export function discordMessageAttachments(message: DiscordMessage) {
   const items = [
     ...(message.attachments ?? []),
     ...(message.message_snapshots ?? [])
-      .slice(0, 10)
+      .slice(0, MAX_FORWARDED_SNAPSHOTS)
       .flatMap((snapshot) => snapshot.message.attachments ?? []),
   ];
   const seen = new Set<string>();
@@ -222,6 +244,25 @@ function contextMessage(
   botUserId?: string,
 ): Omit<ChatbotMessage, "referencedMessage"> {
   const aliases = message.webhook_id ? [] : authorAliases(message);
+  const contextOmissions: ContextOmission[] = [];
+  const omittedSnapshots =
+    (message.message_snapshots?.length ?? 0) - MAX_FORWARDED_SNAPSHOTS;
+  if (omittedSnapshots > 0)
+    contextOmissions.push({
+      section: "forwarded_messages",
+      messageId: message.id,
+      omittedItems: omittedSnapshots,
+      omittedCharacters: 0,
+      reason: "item_limit",
+    });
+  if (message.referenced_message === null)
+    contextOmissions.push({
+      section: "reply_target",
+      messageId: message.id,
+      omittedItems: 1,
+      omittedCharacters: 0,
+      reason: "unavailable",
+    });
 
   return {
     id: message.id,
@@ -239,6 +280,7 @@ function contextMessage(
     ...(aliases.length > 1 ? { authorAliases: aliases } : {}),
     timestamp: message.timestamp,
     content: messageContent(message),
+    ...(contextOmissions.length ? { contextOmissions } : {}),
     attachments: discordMessageAttachments(message).map(attachment),
     ...(message.reactions?.length
       ? { reactions: messageReactions(message) }

@@ -1,3 +1,8 @@
+import { prepareMessageContext } from "../../../contracts/context-budget";
+import {
+  hasContextAttachments,
+  modelMessage,
+} from "../../../contracts/message-context";
 import type { SocialActionJob } from "../../../contracts/worker-contract";
 
 export const SOCIAL_ACTION_OUTPUT_SCHEMA = {
@@ -32,27 +37,29 @@ export const SOCIAL_ACTION_TASK_INSTRUCTION = "Choose a reaction or ignore.";
 
 export function socialActionContext(job: SocialActionJob) {
   const candidateIds = new Set(job.socialActionCandidateMessageIds ?? []);
-  const messages = job.messages.map((message) => ({
+  const current = job.requestMessage;
+  const messagesWithCurrent =
+    current && !job.messages.some((message) => message.id === current.id)
+      ? [...job.messages, current]
+      : job.messages;
+  const prepared = prepareMessageContext({
+    ...job,
+    requestMessage: undefined,
+    messages: messagesWithCurrent,
+  });
+  const messages = prepared.messages.map((message) => ({
     id: message.id,
     candidate: candidateIds.has(message.id),
-    author: message.author,
-    timestamp: message.timestamp,
-    content: message.content,
-    ...(message.attachments.length
-      ? {
-          attachments: message.attachments.map(({ filename, contentType }) => ({
-            filename,
-            ...(contentType ? { contentType } : {}),
-          })),
-        }
-      : {}),
-    ...(message.reactions?.length ? { reactions: message.reactions } : {}),
+    ...modelMessage(message),
   }));
+  const attachmentNote = hasContextAttachments({ messages: prepared.messages })
+    ? "\n\n<attachment_context_note>Attachment contents are not downloaded for ambient reactions; only metadata is supplied.</attachment_context_note>"
+    : "";
   return `<available_tools_json>
 ${JSON.stringify(job.availableTools ?? [])}
 </available_tools_json>
 
 <conversation_messages_json>
 ${JSON.stringify(messages)}
-</conversation_messages_json>`;
+</conversation_messages_json>${attachmentNote}${prepared.omissions.length ? `\n\n<context_omissions_json>\n${JSON.stringify(prepared.omissions)}\n</context_omissions_json>` : ""}`;
 }

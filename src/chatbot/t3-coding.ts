@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { prepareMessageContext } from "../../contracts/context-budget";
+import {
+  messageContextEntries,
+  modelMessage,
+} from "../../contracts/message-context";
 import type { OracleAnswerJob } from "../../contracts/worker-contract";
 import type { ChatbotAccessConfig } from "./access";
 import {
@@ -301,17 +306,20 @@ export class DeveloperTaskRegistry {
             },
           };
           this.store.save(task);
-          const recent = job.messages
-            .filter((entry) => entry.id !== message.id)
-            .map((entry) => `${entry.author}: ${entry.content}`)
-            .join("\n")
-            .slice(-8_000);
+          const prepared = prepareMessageContext(
+            {
+              ...job,
+              requestMessage: job.requestMessage ?? toChatbotMessage(message),
+              messages: job.messages.filter((entry) => entry.id !== message.id),
+            },
+            8_000,
+          );
           const source = `https://discord.com/channels/${message.guild_id ?? "@me"}/${message.channel_id}/${message.id}`;
           const sessionContext = newThread
             ? "This is the separate coding session requested below. The host has already created its Discord thread and T3 worktree. Do the requested repository work in this session.\n\n"
             : "";
-          const initial = `${sessionContext}${job.request}\n\nDiscord conversation: ${source}${recent ? `\n\nRecent Discord context (reference):\n${recent}` : ""}`;
-          await this.send(task, message, initial, discord);
+          const initial = `${sessionContext}${prepared.request}\n\nDiscord conversation: ${source}`;
+          await this.send(task, message.id, prepared, discord, initial);
           await this.sync(task, discord);
           if (threadId !== message.channel_id && newThread)
             await discord(`/channels/${message.channel_id}/messages`, {
@@ -357,7 +365,12 @@ export class DeveloperTaskRegistry {
         const text = (message.content ?? "")
           .replace(new RegExp(`<@!?${botUserId}>`, "gu"), "")
           .trim();
-        const normalized = toChatbotMessage(message, botUserId);
+        const prepared = prepareMessageContext({
+          request: text,
+          requestMessage: toChatbotMessage(message, botUserId),
+          messages: [],
+        });
+        const normalized = prepared.requestMessage!;
         const references = normalized.referencedMessage;
         const client = this.boundClient(task);
         if (/^(?:status|進度|狀態)[?？\s]*$/iu.test(text))
@@ -379,15 +392,10 @@ export class DeveloperTaskRegistry {
             normalized.content ||
             normalized.attachments.length ||
             references?.content ||
-            references?.attachments.length)
+            references?.attachments.length ||
+            prepared.omissions.length)
         ) {
-          await this.send(
-            task,
-            message,
-            text ||
-              "Use the Discord message context and attached files to continue.",
-            discord,
-          );
+          await this.send(task, message.id, prepared, discord);
         }
         await this.sync(task, discord);
       } catch (error) {
@@ -602,21 +610,28 @@ export class DeveloperTaskRegistry {
 
   private async send(
     task: SavedDeveloperThread,
-    message: DiscordMessage,
-    text: string,
+    messageId: string,
+    prepared: ReturnType<typeof prepareMessageContext>,
     discord: DiscordRequest,
+    initialText?: string,
   ) {
     const client = this.boundClient(task);
     const state = task.t3!;
-    if (state.seenMessageIds.includes(message.id)) return;
-    // The caller supplies the request text; normalize the remaining visible context
-    // together with forwards, embeds, stickers, and referenced messages.
-    const normalized = toChatbotMessage({ ...message, content: undefined }, "");
+    if (state.seenMessageIds.includes(messageId)) return;
+    const normalized = prepared.requestMessage!;
     const references = normalized.referencedMessage;
-    const attachments = [
-      ...normalized.attachments,
-      ...(references?.attachments ?? []),
-    ];
+    const direct = messageContextEntries({
+      requestMessage: normalized,
+      messages: [],
+    });
+    const seen = new Set<string>();
+    const attachments = direct
+      .flatMap(({ message }) => message.attachments)
+      .filter((file) => {
+        if (seen.has(file.id)) return false;
+        seen.add(file.id);
+        return true;
+      });
     if (
       attachments.length > 8 ||
       attachments.reduce((sum, file) => sum + file.size, 0) > 40 * 1024 * 1024
@@ -624,17 +639,46 @@ export class DeveloperTaskRegistry {
       throw new Error(
         "T3 accepts up to eight attachments and 40 MB total per message.",
       );
+    const request = prepared.request;
+    const content =
+      normalized.content === request
+        ? ""
+        : request && normalized.content.startsWith(`${request}\n`)
+          ? normalized.content.slice(request.length).trimStart()
+          : normalized.content;
+    const history = prepared.messages.map(modelMessage);
+    const historyFiles = new Set(
+      messageContextEntries({ messages: prepared.messages })
+        .flatMap(({ message }) => message.attachments.map((file) => file.id))
+        .filter((id) => !attachments.some((file) => file.id === id)),
+    );
     const context = [
-      ...(normalized.content
-        ? [`Discord message context:\n${normalized.content}`]
+      ...(content ? [`Discord message context:\n${content}`] : []),
+      ...(normalized.reactions?.length
+        ? [`Current Discord reactions: ${JSON.stringify(normalized.reactions)}`]
         : []),
-      ...(references?.content
-        ? [`Referenced Discord message (context):\n${references.content}`]
+      ...(references
+        ? [
+            `Referenced Discord message (context):\n${JSON.stringify(modelMessage(references))}`,
+          ]
         : []),
-    ]
-      .map((content) => `\n\n${content}`)
-      .join("");
-    const payload = text + context;
+      ...(history.length
+        ? [`Recent Discord context (reference):\n${JSON.stringify(history)}`]
+        : []),
+      ...(historyFiles.size
+        ? [
+            `${historyFiles.size} nearby-history attachment(s) are listed as metadata only; reply to or forward the message to send the files.`,
+          ]
+        : []),
+      ...(prepared.omissions.length
+        ? [`Context omissions:\n${JSON.stringify(prepared.omissions)}`]
+        : []),
+    ].join("\n\n");
+    const text =
+      initialText ??
+      (request ||
+        "Use the Discord message context and attached files to continue.");
+    const payload = context ? `${text}\n\n${context}` : text;
     if (state.pendingQuestion && !attachments.length) {
       const pending = z.object({ requestIds: z.array(z.string()) }).parse(
         await client.call("t3_pending_request", {
@@ -678,10 +722,7 @@ export class DeveloperTaskRegistry {
           form.answers = { [question.questionId]: text };
           form.submitted = true;
         }
-        state.seenMessageIds = [
-          ...state.seenMessageIds.slice(-255),
-          message.id,
-        ];
+        state.seenMessageIds = [...state.seenMessageIds.slice(-255), messageId];
         this.store.save(task);
         try {
           await client.call("t3_pending_request", {
@@ -748,7 +789,7 @@ export class DeveloperTaskRegistry {
       throw error;
     }
     // Record before dispatch. An ambiguous network failure must not replay a mutation.
-    state.seenMessageIds = [...state.seenMessageIds.slice(-255), message.id];
+    state.seenMessageIds = [...state.seenMessageIds.slice(-255), messageId];
     this.store.save(task);
     try {
       if (uploaded.length)
@@ -762,7 +803,7 @@ export class DeveloperTaskRegistry {
           threadId: state.threadId,
           message: payload,
           mode: "auto",
-          clientRequestId: `discord-message:${message.id}`,
+          clientRequestId: `discord-message:${messageId}`,
         });
     } catch {
       throw new Error(

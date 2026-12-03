@@ -129,11 +129,7 @@ type DiscordMessageCreate = {
     size: number;
     url: string;
   }>;
-  embeds?: Array<{
-    title?: string;
-    description?: string;
-    url?: string;
-  }>;
+  embeds?: DiscordMessage["embeds"];
   sticker_items?: Array<{ name?: string }>;
   components?: unknown[];
   message_snapshots?: DiscordMessage["message_snapshots"];

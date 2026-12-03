@@ -133,6 +133,9 @@ describe("chatbot attachment limits", () => {
 
       expect(fetched).toBe(false);
       expect(prepared.textBlocks).toEqual([]);
+      expect(prepared.ignored).toContain(
+        "Attachment notes.docx: unsupported format; contents not read.",
+      );
       await prepared.cleanup();
     } finally {
       globalThis.fetch = originalFetch;
@@ -483,7 +486,9 @@ describe("chatbot attachment limits", () => {
           "8-history-3.png",
           "9-history-2.png",
         ]);
-        expect(prepared.ignored).toEqual([]);
+        expect(prepared.ignored).toEqual([
+          "2 attachment(s) not downloaded: 10-file limit.",
+        ]);
         await prepared.cleanup();
       } finally {
         globalThis.fetch = originalFetch;
@@ -630,6 +635,9 @@ test.serial(
         const prepared = await prepareAttachments(job);
         try {
           expect(prepared.imagePaths).toHaveLength(9);
+          expect(prepared.ignored).toContain(
+            "4 attachment(s) not downloaded: 10-file limit.",
+          );
           expect(await readFile(prepared.imagePaths[0]!)).toEqual(png);
           expect(basename(prepared.imagePaths[0]!)).toBe("0-image.png");
           expect(prepared.textBlocks).toEqual([

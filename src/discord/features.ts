@@ -263,7 +263,7 @@ export const FEATURE_DEFINITIONS = {
   },
   discord_context: {
     description:
-      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
+      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Context includes forwarded and replied-to messages, with explicit omission records for limits and unavailable replies. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
     access: "request",
     capability: {
       id: "discord_context",

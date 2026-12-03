@@ -1,3 +1,11 @@
+import {
+  discordContextFixtures,
+  forwardedFilesFixture,
+  contextFiles,
+} from "../../contracts/test-fixtures/discord-context";
+import { toChatbotMessage } from "../../src/chatbot/chatbot-context";
+import { runCodexJob } from "./codex";
+import type { CodexJob } from "../../contracts/worker-contract";
 import { expect, test } from "bun:test";
 import OpenAI from "openai";
 import { runOpenAIChat } from "./openai-chat";
@@ -112,6 +120,147 @@ test("uses API-key auth, stateless structured replies, and streamed text", async
     text: { format: { type: "json_schema", strict: true, schema } },
   });
   expect(JSON.stringify(requests)).not.toContain("test-key");
+});
+
+test("shared Discord context reaches the actual worker model requests", async () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jivsAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const fileResponse = (image: boolean) =>
+    new Response(image ? png : "document contents marker", {
+      headers: { "Content-Type": image ? "image/png" : "text/plain" },
+    });
+  const host = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith("/media/"))
+        return fileResponse(path.endsWith("forward-image"));
+      if (request.method === "GET") return new Response(null, { status: 405 });
+      if (request.method === "DELETE")
+        return new Response(null, { status: 200 });
+      const body = (await request.json()) as any;
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result:
+          body.method === "initialize"
+            ? {
+                protocolVersion: "2025-03-26",
+                capabilities: { tools: {} },
+                serverInfo: { name: "host", version: "1" },
+              }
+            : { tools: [] },
+      });
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://cdn.discordapp.com/"))
+        return Promise.resolve(fileResponse(url.endsWith(".png")));
+      if (url.startsWith("https://api.nthusa.tw/"))
+        return Promise.resolve(new Response("Unavailable", { status: 503 }));
+      return originalFetch(input, init);
+    },
+    originalFetch,
+  );
+  try {
+    for (const fixture of [
+      ...discordContextFixtures,
+      {
+        name: "forwarded files",
+        message: forwardedFilesFixture,
+        markers: contextFiles.map((file) => file.filename),
+      },
+    ]) {
+      const requestMessage = toChatbotMessage(fixture.message);
+      const base = {
+        id: "context-job",
+        requesterUserId: "owner",
+        channelId: "discord-thread",
+        requestMessageId: requestMessage.id,
+        request: fixture.message.content ?? "",
+        requestMessage,
+        messages: [],
+      };
+      const jobs: CodexJob[] = [
+        {
+          ...base,
+          purpose: "answer",
+          executionRoute: "chat",
+          mcpAccessToken: "test-token",
+        },
+        { ...base, purpose: "execution_route", availableRepositories: [] },
+        {
+          ...base,
+          purpose: "social_action",
+          messages: [requestMessage],
+          socialActionCandidateMessageIds: [requestMessage.id],
+          availableTools: [],
+        },
+      ];
+      for (const job of jobs) {
+        let wire = "";
+        const client = new OpenAI({
+          apiKey: "test-key",
+          fetch: async (_url, init) => {
+            const body = JSON.parse(String(init?.body));
+            wire = JSON.stringify(body.input);
+            expect(body.tools).toContainEqual({ type: "web_search" });
+            const reply =
+              job.purpose === "answer"
+                ? {
+                    reply: "OK",
+                    reaction: null,
+                    referenceResolution: [],
+                    artifacts: [],
+                  }
+                : job.purpose === "execution_route"
+                  ? {
+                      route: "chat",
+                      repository: null,
+                      threadTitle: null,
+                      reason: "Test",
+                    }
+                  : { action: "ignore", messageId: null, emoji: null };
+            return streamResponse(answer(JSON.stringify(reply)));
+          },
+        });
+        await runCodexJob(job, {
+          chatApiKey: "test-key",
+          chatClient: client,
+          chatbotAccess: {
+            ownerUserId: "owner",
+            guildIds: new Set(),
+            channelIds: new Set(),
+            roleIds: new Set(),
+          },
+          macFileRoots: [],
+          mcpUrl: `http://localhost:${host.port}/mcp`,
+          sandboxUrl: `http://localhost:${host.port}`,
+        });
+        for (const marker of fixture.markers) expect(wire).toContain(marker);
+        if (
+          fixture.name === "forwarded files" &&
+          job.purpose !== "social_action"
+        ) {
+          expect(wire).toContain("input_image");
+          expect(wire).toContain("document contents marker");
+        } else if (fixture.name === "forwarded files") {
+          expect(wire).toContain(
+            "Attachment contents are not downloaded for ambient reactions",
+          );
+        }
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    host.stop(true);
+  }
 });
 
 test("runs only advertised MCP tools with request-bound context and preserves reasoning", async () => {
