@@ -345,7 +345,7 @@ export const FEATURE_DEFINITIONS = {
   },
   link_read: {
     description:
-      "Read relevant shared public websites and social posts (including original and Facebed Facebook links) with read_link before making content claims. X profile links return up to 20 recent authored posts including replies and media URLs via FxTwitter; refresh known profiles for missing announcements. Cite sources, disclose unavailable or truncated reads and incomplete feed coverage, and distinguish previews and comments from original content. Use authorized connectors for protected sources.",
+      "Use native web browsing first for relevant public websites and social posts before making content claims. Use read_link for inaccessible or incomplete pages (including original and Facebed Facebook links) and X profile feeds. X profile links return up to 20 recent authored posts including replies and media URLs via FxTwitter; refresh known profiles for missing announcements. Cite sources, disclose unavailable or truncated reads and incomplete feed coverage, and distinguish previews and comments from original content. Use authorized connectors for protected sources.",
     access: "request",
     capability: {
       id: "link_read",
