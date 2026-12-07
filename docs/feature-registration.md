@@ -27,6 +27,7 @@ against Discord. Changes apply immediately and persist across restarts.
 | `trip_planner`        | Guild, channel   |
 | `ccxp_meetings`       | Guild            |
 | `calendar`            | Guild            |
+| `settle_up`           | Guild            |
 | `mail`                | Guild, channel   |
 | `drive`               | Guild            |
 
@@ -44,7 +45,7 @@ Mail replies can be seen by everyone who can view the requesting conversation.
 Registration grants access to configured connected mailboxes; each mailbox still
 needs its owner's read-only OAuth grant. Drive still requires the dedicated
 service account, approved drives, Google file ACLs, and mapped Discord roles.
-Calendar mutations still require confirmation.
+Calendar mutations still require confirmation. Settle Up requires a configured group and dedicated account; it is text-only, excludes DMs, and uses requester-only confirmation before each new transaction. See [Settle Up](settle-up.md).
 
 ## Automatic follow-ups
 
@@ -75,7 +76,7 @@ Its production default is `/app/state/feature-availability.json`. Saved policies
 including revocations and role filters, remain authoritative. An older policy
 without Drive gains its previous guild `1514899496797212683` once. Mail gains no
 initial registrations. Automatic follow-ups also gain no initial registrations,
-so upgrades disable them in every guild. The next owner change persists the
+so upgrades disable them in every guild. Settle Up gains its two approved initial guild registrations when absent. Existing saved Settle Up registrations remain authoritative. The next owner change persists the
 migrated snapshot.
 
 The shared store holds its current snapshot in memory. Use the owner tools for

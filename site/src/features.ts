@@ -40,6 +40,7 @@ export interface DemoMessage {
     readonly confirmation?: {
         readonly confirmLabel: string;
         readonly cancelLabel: string;
+        readonly cancelledText?: string;
     };
     readonly links?: ReadonlyArray<{
         readonly label: string;
@@ -535,6 +536,35 @@ export const FEATURES = [
             },
         ],
         note: '',
+    },
+    {
+        id: 'settle-up',
+        section: 'office',
+        title: 'Settle Up 分帳',
+        description:
+            '查詢群組成員與欠款，新增支出、收入或轉帳，支援均分、自訂金額、百分比、權重、多人付款及逐項分帳。',
+        channel: '日常聊天',
+        messages: [
+            {
+                author: 'user',
+                text: '@迷你西米露 幫我記帳：晚餐 600 元，小安先付，小安和小晴各 300 元。',
+            },
+            {
+                author: 'sago',
+                text: 'Settle Up · 示範群組 · 支出\n用途：晚餐\n付款人（比例）：小安 (1)\n1. TWD 600 → 小安 (300)、小晴 (300)\n括號內為分帳權重。確認後才會記帳。',
+                confirmation: {
+                    confirmLabel: '確認記帳',
+                    cancelLabel: '取消',
+                    cancelledText: '已取消，未記帳。',
+                },
+            },
+            {
+                author: 'sago',
+                replaces: 1,
+                text: 'Settle Up · 示範群組 · 支出\n用途：晚餐\n付款人（比例）：小安 (1)\n1. TWD 600 → 小安 (300)、小晴 (300)\n已記帳 · 交易 ID：demo-transaction',
+            },
+        ],
+        note: '示範資料；需在已註冊的伺服器使用，只有提出要求的人能確認記帳。',
     },
     {
         id: 'reminders',

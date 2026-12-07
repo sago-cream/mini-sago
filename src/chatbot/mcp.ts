@@ -1,3 +1,9 @@
+import {
+  settleUpSchemas,
+  settleUpDescriptions,
+  type SettleUpToolName,
+} from "./settle-up/settle-up";
+import type { SettleUpHandler } from "./settle-up/confirmation";
 import type {
   MessageReactionInput,
   MessageReactionResult,
@@ -489,6 +495,7 @@ export type ChatbotMcpSessionHandlers = {
     entryId: string;
   }>;
   calendar?: GoogleCalendarClient;
+  settleUp?: SettleUpHandler;
   mail?: GoogleMailClient;
   readLink?: (input: { url: string }) => Promise<Record<string, unknown>>;
   searchThreads?: (input: {
@@ -619,6 +626,7 @@ function availableCapabilities(
       featureCapability("drive", { availability: "available" }),
     );
   }
+  if (handlers.settleUp) capabilities.push(featureCapability("settle_up"));
   if (handlers.calendar) {
     capabilities.push(
       featureCapability("calendar", { availability: "available" }),
@@ -1036,6 +1044,25 @@ function createServer(session: ChatbotMcpSession) {
     }
   }
 
+  if (session.handlers.settleUp) {
+    for (const name of Object.keys(settleUpSchemas) as SettleUpToolName[]) {
+      registerFeatureTool(
+        name,
+        {
+          description: settleUpDescriptions[name],
+          inputSchema: settleUpSchemas[name],
+          annotations: {
+            readOnlyHint: name === "read_settle_up_group",
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true,
+          },
+        },
+        async (input: unknown) =>
+          toolResult(await session.handlers.settleUp!.call(name, input)),
+      );
+    }
+  }
   if (session.handlers.calendar) {
     for (const name of Object.keys(calendarSchemas) as CalendarToolName[]) {
       registerFeatureTool(

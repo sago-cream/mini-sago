@@ -157,7 +157,10 @@ export function DiscordMessage({
                     </span>
                 )}
                 {cancelled && message.confirmation ? (
-                    <p>已取消，不會建立活動或寄出邀請。</p>
+                    <p>
+                        {message.confirmation.cancelledText ??
+                            '已取消，不會建立活動或寄出邀請。'}
+                    </p>
                 ) : (
                     <>
                         {message.prelude !== undefined && (
