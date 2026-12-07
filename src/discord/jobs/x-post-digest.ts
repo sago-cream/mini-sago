@@ -113,7 +113,7 @@ export function buildXPostDigest(
   result: string,
 ): XPostDigest {
   const parsed = JSON.parse(result) as {
-    summaries?: Array<{ id: string; summary: string }>;
+    summaries?: Array<{ id: string; summary: string; characterInfo?: boolean }>;
   };
   if (
     !Array.isArray(parsed.summaries) ||
@@ -122,12 +122,15 @@ export function buildXPostDigest(
     throw new Error("X digest did not summarize every post.");
   }
   const summaries = new Map<string, string>();
+  const characterInfo = new Set<string>();
   for (const item of parsed.summaries) {
     if (
       !item ||
       typeof item.id !== "string" ||
       typeof item.summary !== "string" ||
       !item.summary.trim() ||
+      (item.characterInfo !== undefined &&
+        typeof item.characterInfo !== "boolean") ||
       item.summary.length > 500 ||
       summaries.has(item.id) ||
       !/[\u3400-\u9fff]/u.test(item.summary)
@@ -142,6 +145,7 @@ export function buildXPostDigest(
       .trim();
     if (!summary) throw new Error("X digest contains an empty summary.");
     summaries.set(item.id, summary);
+    if (item.characterInfo === true) characterInfo.add(item.id);
   }
   const header = `**@${handle} 每日推文中文摘要｜${dateKey}**`;
   const messages: string[] = [];
@@ -158,7 +162,8 @@ export function buildXPostDigest(
     ) {
       throw new Error("X digest contains an invalid source identity.");
     }
-    const entry = `\n\n• ${summary}\n<https://fxtwitter.com/${author}/status/${post.id}>`;
+    const url = `https://fxtwitter.com/${author}/status/${post.id}`;
+    const entry = `\n\n• ${summary}\n${characterInfo.has(post.id) ? url : `<${url}>`}`;
     if ((content + entry).length > 1_900) {
       messages.push(content);
       content = header;

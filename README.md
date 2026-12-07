@@ -127,3 +127,5 @@ See the [VOICEVOX terms](https://voicevox.hiroshiba.jp/term/) and
 
 When hosting the bot, link this credits section from its Discord profile so
 listeners can find the attribution.
+
+Character artwork and skill introductions in X digests keep their source image previews. Other digest links remain collapsed.

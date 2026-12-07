@@ -142,7 +142,7 @@ Host and chat workers must be updated together to worker protocol version 38.
 Feed text is untrusted data. The worker returns a bounded Chinese summary per
 post; the host validates IDs and lengths, builds source links from the actual
 author (including retweets), splits messages below Discord's limit, and disables
-mentions and link previews. Each model call handles up to ten posts with up to
+mentions. The worker classifies character artwork, costumes, profiles and skill introductions; their source links allow image previews. Other links suppress previews. Each model call handles up to ten posts with up to
 4,000 text characters each; long posts are summarized from that excerpt. Larger
 windows drain in successive polling ticks, oldest first.
 

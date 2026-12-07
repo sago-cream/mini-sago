@@ -281,7 +281,12 @@ export async function runXPostDigestTick(
     saveState: (state) => writeJsonFile(config.stateFile, state),
     summarize: summarizeXPosts,
     send: (destination, content) =>
-      sendXPayload(config, destination, content, true),
+      sendXPayload(
+        config,
+        destination,
+        content,
+        !/^https:\/\/fxtwitter\.com\//mu.test(content),
+      ),
     ...dependencies,
   };
   const state = await deps.readState();

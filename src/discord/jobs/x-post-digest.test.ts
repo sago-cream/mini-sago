@@ -123,7 +123,7 @@ describe("X daily Chinese digest", () => {
     }
   });
 
-  test("validates destination guilds and disables mentions and embeds in real Discord payloads", async () => {
+  test("validates destination guilds and selectively allows embeds in real Discord payloads", async () => {
     const f = fixture();
     const { send: _send, ...deps } = f.deps;
     const bodies: Array<Record<string, unknown>> = [];
@@ -147,13 +147,29 @@ describe("X daily Chinese digest", () => {
       expect(bodies).toHaveLength(2);
       expect(bodies[0]?.allowed_mentions).toEqual({ parse: [] });
       expect(bodies[0]?.flags).toBe(4);
+      const character = fixture();
+      const { send: _characterSend, ...characterDeps } = character.deps;
+      await runXPostDigestTick(character.config, destinations, after, {
+        ...characterDeps,
+        summarize: async (posts) =>
+          JSON.stringify({
+            summaries: posts.map(({ id }) => ({
+              id,
+              summary: "角色技能介紹",
+              characterInfo: true,
+            })),
+          }),
+      });
+      expect(bodies).toHaveLength(4);
+      expect(bodies[2]?.flags).toBeUndefined();
+      expect(bodies[2]?.allowed_mentions).toEqual({ parse: [] });
       wrongGuild = true;
       const other = fixture();
       const { send: _otherSend, ...otherDeps } = other.deps;
       await expect(
         runXPostDigestTick(other.config, destinations, after, otherDeps),
       ).rejects.toThrow("saved for retry");
-      expect(bodies).toHaveLength(2);
+      expect(bodies).toHaveLength(4);
       expect(other.state.digest).toBeDefined();
     } finally {
       fetchMock.mockRestore();
@@ -415,4 +431,25 @@ describe("X daily Chinese digest", () => {
       true,
     );
   });
+});
+
+test("character introductions expose trusted source previews while other posts stay suppressed", () => {
+  const posts = [post("2"), post("3")];
+  const digest = buildXPostDigest(
+    posts,
+    "2026-12-07",
+    "hololive_dreams",
+    JSON.stringify({
+      summaries: [
+        { id: "2", summary: "新角色技能介紹", characterInfo: true },
+        { id: "3", summary: "一般公告", characterInfo: false },
+      ],
+    }),
+  );
+  expect(digest.messages[0]).toContain(
+    "\nhttps://fxtwitter.com/thsottiaux/status/2",
+  );
+  expect(digest.messages[0]).toContain(
+    "<https://fxtwitter.com/thsottiaux/status/3>",
+  );
 });
