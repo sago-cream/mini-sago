@@ -176,3 +176,73 @@ Saved tasks from the previous worker runtime remain identifiable, and their file
 are preserved. Their Codex session IDs are never interpreted as T3 thread IDs.
 End the old association and start a new T3 task; preserve or transfer unfinished
 work before retiring the old worker workspace.
+
+## Discord chatbot tools
+
+T3 launch does **not** inject native per-thread MCP configuration. To restore
+Discord capabilities, install the explicit `minisago_discord_tools` adapter in
+the trusted owner's provider configuration. Deployment tools alone do not provide
+chatbot access. This setup is optional and is not enabled merely by deploying code.
+
+1. Create a dedicated directory shared between the bot container and owner T3
+   runtime. Give the bot UID ownership and mode 0700. Mount only that directory,
+   at `/app/tool-socket` in the bot and `/run/minisago-tools` in T3. Set
+   `MINISAGO_CHATBOT_TOOL_SOCKET=/app/tool-socket/chatbot.sock` on the bot. The
+   bot creates a mode-0600 socket; run the adapter under the same UID. No TCP
+   port, Docker socket, shell service or production credentials are required.
+2. Install this checkout and its Bun dependencies at a fixed path accessible
+   to the provider (for example `/opt/minisago`). Configure its stdio MCP server:
+
+   ```json
+   {
+     "mcpServers": {
+       "minisago-chatbot": {
+         "command": "bun",
+         "args": ["/opt/minisago/scripts/chatbot-mcp.ts"],
+         "env": {
+           "MINISAGO_CHATBOT_TOOL_SOCKET": "/run/minisago-tools/chatbot.sock"
+         }
+       }
+     }
+   }
+   ```
+
+   Adapt this object to the provider's MCP settings format and reload its server.
+   There is no supported universal T3 launch field for these settings.
+
+3. In a **linked MiniSago Discord development thread**, call
+   `minisago_discord_tools` with its exact T3 `threadId` and `action: "list"`.
+   Then use `action: "call"`, `name` and `arguments` from the returned schema.
+   Verify with `read_server_memory` or `resolve_context` before claiming
+   live access. Host launch instructions supply the thread ID; existing sessions
+   can use their saved T3 ID after provider reload. Standalone T3 sessions have
+   no Discord association and are rejected.
+
+The socket grants trusted owner-runtime access to saved owner Discord tasks; it
+is **not** an isolation boundary between mutually untrusted T3 projects or agents.
+Do not mount it into community or third-party runtimes. The supplied thread ID
+selects a saved context, never a caller-supplied requester, guild or channel. Each
+call checks the configured owner, T3 environment, current guild membership, source
+message author and both channels' guilds, then rebuilds normal feature policy and
+short-lived MCP handlers. Guild memory reads/updates and history use the original
+request context. `send_channel_message` defaults to that channel; explicit channel
+selection still follows existing owner tool rules. Reminders require the bot's
+reminder scheduler and feature authorization. Provider tool results are data, not
+authorization to act. Calendar drafts/media handles needing cross-call session
+state are not preserved by this adapter; use their ordinary chatbot flow.
+
+`open_developer_thread` requires the owner's exact explicit `task`, and optionally
+`repository` and `title`. It uses the existing MiniSago sibling creation path,
+creates a Discord thread plus T3 worktree/session, and returns the Discord ID and
+T3 link. It does not end the caller's coding session. Retrying the same task/title/
+repository from the same source is deduplicated. `end_developer_thread` defaults
+to the current coding thread and revokes subsequent proxy access.
+
+No raw request token is persisted or sent to the provider: a fresh session is
+created and revoked within each call, so long tasks require no token renewal.
+Restart recovery uses the durable thread association and original Discord
+message. Missing/deleted messages, lost membership, owner/environment changes,
+ended tasks or unavailable Discord fail closed. Restart the bot to reload its
+normal state; no MCP request replay occurs. Removing the socket mount or disabling
+its setting revokes the entire transport. The separate bounded deployment
+protocol remains unchanged.

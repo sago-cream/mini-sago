@@ -328,7 +328,7 @@ export const FEATURE_DEFINITIONS = {
     capability: {
       id: "server_memory",
       category: "memory",
-      tools: ["manage_server_memory"],
+      tools: ["read_server_memory", "manage_server_memory"],
     },
   },
   ccxp_sync: {
@@ -384,13 +384,13 @@ export const FEATURE_DEFINITIONS = {
   },
   developer_thread_control: {
     description:
-      "End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files.",
+      "Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files.",
     access: "owner",
     requires: ["A development thread in the current server."],
     capability: {
       id: "developer_thread_control",
       category: "discord",
-      tools: ["end_developer_thread"],
+      tools: ["open_developer_thread", "end_developer_thread"],
     },
   },
   channel_quiet_mode: {

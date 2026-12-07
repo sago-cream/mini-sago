@@ -106,6 +106,28 @@ export async function createDeveloperThread(
       );
     return thread.id;
   }
+  // The original message may already own a coding thread. Create a sibling
+  // independently rather than trying to attach a second thread to that message.
+  if (newThread) {
+    const thread = await discord<{ id: string }>(
+      `/channels/${message.channel_id}/threads`,
+      {
+        method: "POST",
+        body: {
+          name: developerThreadName(title),
+          auto_archive_duration: 4320,
+          ...([15, 16].includes(channel.type)
+            ? {
+                message: messageBody(
+                  `Coding request: https://discord.com/channels/${message.guild_id}/${message.channel_id}/${message.id}`,
+                ),
+              }
+            : { type: 11 }),
+        },
+      },
+    );
+    return thread.id;
+  }
   const thread = await discord<{ id: string }>(
     `/channels/${message.channel_id}/messages/${message.id}/threads`,
     {
@@ -247,12 +269,14 @@ export class DeveloperTaskRegistry {
     job,
     title,
     newThread = false,
+    siblingRequestKey,
     discordRequest: discord,
   }: {
     message: DiscordMessage;
     job: OracleAnswerJob;
     title?: string;
     newThread?: boolean;
+    siblingRequestKey?: string;
     discordRequest: DiscordRequest;
   }) {
     return this.recover(
@@ -267,7 +291,8 @@ export class DeveloperTaskRegistry {
                 task.guildId === (message.guild_id ?? "") &&
                 task.requesterUserId === job.requesterUserId &&
                 task.source?.channelId === message.channel_id &&
-                task.source.messageId === message.id,
+                task.source.messageId === message.id &&
+                task.source.requestKey === siblingRequestKey,
             )
         )
           return;
@@ -319,6 +344,7 @@ export class DeveloperTaskRegistry {
               guildId: message.guild_id ?? "",
               channelId: message.channel_id,
               messageId: message.id,
+              ...(siblingRequestKey ? { requestKey: siblingRequestKey } : {}),
             },
             t3: {
               url: client.url,
@@ -341,7 +367,7 @@ export class DeveloperTaskRegistry {
           const sessionContext = newThread
             ? "This is the separate coding session requested below. The host has already created its Discord thread and T3 worktree. Do the requested repository work in this session.\n\n"
             : "";
-          const initial = `${sessionContext}${prepared.request}\n\nDiscord conversation: ${source}`;
+          const initial = `${sessionContext}${prepared.request}\n\nDiscord conversation: ${source}\n\nMiniSago Discord tools: when configured, use minisago_discord_tools with threadId ${session.threadId}, action list first, then call with an authorized tool name and arguments. The proxy binds tools to the original Discord request. If unavailable, report the missing provider/socket setup; do not claim tool access.`;
           await this.send(task, message.id, prepared, discord, initial);
           await this.sync(task, discord);
           if (threadId !== message.channel_id && newThread)

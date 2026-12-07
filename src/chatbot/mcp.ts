@@ -445,6 +445,12 @@ export type ChatbotMcpSessionHandlers = {
     pausedUntil: string;
     durationMinutes: number;
   };
+  readServerMemory?: () => Promise<Record<string, unknown>>;
+  openDeveloperThread?: (input: {
+    task: string;
+    repository?: string;
+    title?: string;
+  }) => Promise<Record<string, unknown>>;
   endDeveloperThread?: (threadId?: string) => Promise<{
     status: "ended" | "not_found" | "unavailable";
     threadId: string;
@@ -647,7 +653,7 @@ function availableCapabilities(
       featureCapability("bot_status", { availability: "available" }),
     );
   }
-  if (handlers.endDeveloperThread) {
+  if (handlers.endDeveloperThread || handlers.openDeveloperThread) {
     capabilities.push(
       featureCapability("developer_thread_control", {
         availability: "available",
@@ -1201,6 +1207,24 @@ function createServer(session: ChatbotMcpSession) {
     );
   }
 
+  if (session.handlers.readServerMemory) {
+    registerFeatureTool(
+      "read_server_memory",
+      {
+        description:
+          "Read current shared memory for the host-bound Discord guild.",
+        inputSchema: {},
+        annotations: readAnnotations,
+      },
+      async () => {
+        try {
+          return toolResult(await session.handlers.readServerMemory!());
+        } catch (error) {
+          return unavailable(error);
+        }
+      },
+    );
+  }
   if (session.handlers.manageServerMemory) {
     registerFeatureTool(
       "manage_server_memory",
@@ -1375,6 +1399,33 @@ function createServer(session: ChatbotMcpSession) {
     );
   }
 
+  if (session.handlers.openDeveloperThread) {
+    registerFeatureTool(
+      "open_developer_thread",
+      {
+        description:
+          "Start a real linked MiniSago Discord sibling development thread only for an explicit owner request. Supply the exact explicit task. Keeps this session running. Optionally choose a registered repository and title.",
+        inputSchema: {
+          task: z.string().trim().min(1).max(16000),
+          repository: z.string().trim().min(1).optional(),
+          title: z.string().trim().min(1).max(100).optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      async (input) => {
+        try {
+          return toolResult(await session.handlers.openDeveloperThread!(input));
+        } catch (error) {
+          return unavailable(error);
+        }
+      },
+    );
+  }
   if (session.handlers.endDeveloperThread) {
     registerFeatureTool(
       "end_developer_thread",

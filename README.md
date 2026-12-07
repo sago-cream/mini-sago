@@ -40,6 +40,11 @@ Discord dev thread with a linked T3 session, never a standalone T3-only thread.
 Coding requests preserve their originating Discord guild, channel, and message.
 In the starting request, “here” means that origin channel; requested announcements
 must be sent there explicitly, even when development uses a separate thread.
+
+T3 can use the original Discord context through the separately configured local
+chatbot tool proxy, including guild memory, channel messages, reminders where
+enabled, and owner-requested sibling development threads. Each call rebuilds
+its authorization; no request bearer tokens are stored in T3 history.
 See [T3 coding setup](docs/t3-coding.md).
 
 MiniSago supports continuous deployment to Sago Cloud: after `main` passes checks
