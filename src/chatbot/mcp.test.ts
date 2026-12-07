@@ -350,6 +350,7 @@ describe("MiniSago MCP server", () => {
           ccxp_meetings: policy,
           mail: policy,
           calendar: policy,
+          settle_up: policy,
           drive: policy,
         },
       }),
@@ -1383,6 +1384,58 @@ test("calendar tools are conditional and preserve strict calendar schemas throug
   expect(calls).toHaveLength(1);
   await client.close();
   await absent.close();
+});
+
+test("Settle Up tools are conditional, scoped, and validate split input through MCP", async () => {
+  const calls: unknown[] = [];
+  const session = registerChatbotMcpSession({
+    ...handlers(),
+    settleUp: {
+      call: async (name, input) => {
+        calls.push({ name, input });
+        return { status: "awaiting_confirmation" };
+      },
+    },
+  });
+  const client = await connect(session.token);
+  expect(session.capabilities.find((c) => c.id === "settle_up")?.tools).toEqual(
+    ["read_settle_up_group", "create_settle_up_transaction"],
+  );
+  const tools = (await client.listTools()).tools;
+  expect(
+    tools.find((t) => t.name === "read_settle_up_group")?.annotations
+      ?.readOnlyHint,
+  ).toBe(true);
+  const args = {
+    type: "expense",
+    purpose: "Lunch",
+    payers: { mode: "equal", memberIds: ["a"] },
+    items: [
+      {
+        amount: "100",
+        split: { mode: "amounts", shares: [{ memberId: "b", value: "100" }] },
+      },
+    ],
+  };
+  expect(
+    (
+      await client.callTool({
+        name: "create_settle_up_transaction",
+        arguments: args,
+      })
+    ).structuredContent,
+  ).toMatchObject({ status: "awaiting_confirmation" });
+  expect(
+    (
+      await client.callTool({
+        name: "create_settle_up_transaction",
+        arguments: { ...args, groupId: "foreign" },
+      })
+    ).isError,
+  ).toBe(true);
+  expect(calls).toHaveLength(1);
+  await client.close();
+  session.revoke();
 });
 
 test("exposes the fallback link reader for public websites and social posts", async () => {

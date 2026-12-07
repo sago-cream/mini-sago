@@ -14,6 +14,7 @@ import {
   INITIAL_DRIVE_GUILD_ID,
   REGISTERED_FEATURE_IDS,
 } from "./features";
+import { settleUpSchemas } from "../chatbot/settle-up/settle-up";
 import { mailSchemas } from "../chatbot/mail/google-mail";
 import { calendarSchemas } from "../chatbot/calendar/google-calendar";
 import { driveSchemas } from "../chatbot/drive/google-drive";
@@ -77,6 +78,7 @@ test("legacy state preserves every saved policy and adds only the existing Drive
 test("registry tool mappings cover integration schemas and reject undeclared tools", () => {
   for (const [feature, schemas] of [
     ["mail", mailSchemas],
+    ["settle_up", settleUpSchemas],
     ["calendar", calendarSchemas],
     ["drive", driveSchemas],
     ["ccxp_meetings", ccxpSchemas],

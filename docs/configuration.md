@@ -15,6 +15,10 @@ Image and installer defaults live in `deploy/Dockerfile.worker` and
 `scripts/worker.mjs`. This reference explains each setting; setup procedures
 live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 
+For Settle Up authentication, group binding, initial guild registrations and
+supported split operations, see [Settle Up setup](settle-up.md). All
+`MINISAGO_SETTLE_UP_*` settings belong on the host, not the worker.
+
 ## Hosted service
 
 | Name                                   | Required  | Purpose                                                              |

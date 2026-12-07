@@ -91,6 +91,11 @@ permissions, or explicitly resync `/ask` to one guild without replacing other
 commands. Chat feature enablement and Discord command registration are separate.
 See [slash-command diagnostics](docs/bot-management.md#slash-command-diagnostics-and-repair).
 
+Ask Sago to read the shared Settle Up group or prepare a new expense, income,
+or transfer, including unequal shares, multiple payers and itemized bills.
+A requester-only Discord confirmation is required before recording anything.
+See [Settle Up integration](docs/settle-up.md).
+
 ## Self-host mini sago
 
 You need a Discord application, a host for the bot, a chat worker, and

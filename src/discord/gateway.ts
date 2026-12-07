@@ -1,3 +1,4 @@
+import { handleSettleUpConfirmation } from "../chatbot/settle-up/confirmation";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
 import { createFeatureAccess } from "./feature-access";
@@ -505,6 +506,8 @@ class InstagramGatewayClient implements VoiceGateway {
           this.discordRequest,
         )
       )
+        return;
+      if (await handleSettleUpConfirmation(interaction, this.discordRequest))
         return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;

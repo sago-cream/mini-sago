@@ -33,6 +33,7 @@ import { randomUUID } from "node:crypto";
 
 import { createGoogleDriveClient } from "./drive/google-drive";
 import { resolveDriveRequester } from "./drive/drive-discord-access";
+import { createSettleUpHandler } from "./settle-up/confirmation";
 import { createGoogleCalendarClient } from "./calendar/google-calendar";
 import { createGoogleMailClient } from "./mail/google-mail";
 import type { ChatbotAccessConfig } from "./access";
@@ -1140,6 +1141,12 @@ async function handleChatbotMentionRequest({
       const tripPlanner = tripAccess.available()
         ? createTripPlannerClient(process.env, `minisago-${message.id}`)
         : undefined;
+      const settleUp = createSettleUpHandler(
+        process.env,
+        featureContext,
+        discordRequest,
+        featureAvailability,
+      );
       const calendar = createGoogleCalendarClient(
         process.env,
         featureContext,
@@ -1227,6 +1234,7 @@ async function handleChatbotMentionRequest({
               ),
             }
           : {}),
+        ...(settleUp ? { settleUp } : {}),
         ...(drive ? { drive } : {}),
         ...(mail ? { mail } : {}),
         ...(quietTracker

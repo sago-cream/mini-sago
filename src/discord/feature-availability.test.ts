@@ -68,10 +68,38 @@ describe("feature availability", () => {
       "ambient_reactions",
       "trip_planner",
       "ccxp_meetings",
+      "settle_up",
       "calendar",
       "mail",
       "drive",
     ]);
+  });
+
+  test("Settle Up initially registers only the approved guilds and preserves revocations", async () => {
+    const { directory, store: availability } = await store();
+    const guilds = ["917436845187563610", "1282936453134815275"];
+    for (const guildId of guilds)
+      expect(availability.isEnabled("settle_up", { guildId })).toBe(true);
+    expect(
+      availability.isEnabled("settle_up", { guildId: "1000249491494019092" }),
+    ).toBe(false);
+    expect(availability.isEnabled("settle_up", {})).toBe(false);
+    const { settle_up, ...features } = availability.list().features;
+    const file = join(directory, "legacy.json");
+    await writeFile(file, JSON.stringify({ version: 1, features }));
+    const migrated = new FeatureAvailabilityStore(file, {});
+    expect(migrated.list().features.settle_up).toEqual(settle_up);
+    await migrated.configure({
+      feature: "settle_up",
+      scope: "guild",
+      targetId: guilds[0]!,
+      action: "disable",
+    });
+    expect(
+      new FeatureAvailabilityStore(file, {}).isEnabled("settle_up", {
+        guildId: guilds[0],
+      }),
+    ).toBe(false);
   });
 
   test("automatic follow-ups require explicit guild opt-in, including after upgrades", async () => {
