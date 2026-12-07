@@ -39,6 +39,25 @@ import {
   type DiscordRequest,
 } from "./chatbot-context";
 
+/** Transport identity stays separate from quoted/forwarded user content. */
+function discordOriginContext(task: SavedDeveloperThread, messageId: string) {
+  const source = task.source;
+  const guildId = source?.guildId ?? task.guildId;
+  const link = (channelId: string, id?: string) =>
+    `https://discord.com/channels/${guildId || "@me"}/${channelId}${id ? `/${id}` : ""}`;
+  return [
+    "Discord routing context (host-provided):",
+    source
+      ? `Origin: ${JSON.stringify({ guildId: guildId || null, channelId: source.channelId, messageId: source.messageId, url: link(source.channelId, source.messageId) })}`
+      : "Origin: unavailable for this legacy task. Ask for an explicit destination before origin-targeted actions; do not infer it from the development thread.",
+    `Development conversation: ${link(task.threadId)}; T3 thread ID: ${task.t3!.threadId}. These identify the coding session and relay destination.`,
+    `Current Discord message: ${link(source?.messageId === messageId ? source.channelId : task.threadId, messageId)}`,
+    'In the starting request, "here", "this channel", and "這裡／這個頻道" mean the origin Discord channel above, even when a separate development thread was created. Later follow-ups have their own current-message location; they do not replace the saved origin. Explicit user destinations take precedence.',
+    "Requests to open another thread for development default to a MiniSago Discord development thread with a linked T3 session. Use an authenticated MiniSago interface to create or bind it; never substitute a standalone T3 thread. If no such interface is available, report that blocker. Do not launch another session merely to fulfill the starting request: the host has already created this session.",
+    "Preserve the origin guild/channel/message IDs and URL when handing work to downstream tasks. For an authorized announcement requested in the origin channel, send to that channel explicitly; a T3 reply or development-thread relay alone does not complete it. If Discord sending tools or credentials are unavailable, report the precise blocker and never claim delivery.",
+  ].join("\n");
+}
+
 export function developerThreadName(title?: string) {
   return title?.replace(/\s+/gu, " ").trim().slice(0, 100) || "Coding task";
 }
@@ -296,7 +315,11 @@ export class DeveloperTaskRegistry {
             title: developerThreadName(title),
             requiresAddressing: false,
             expiresAt: Number.MAX_SAFE_INTEGER,
-            source: { channelId: message.channel_id, messageId: message.id },
+            source: {
+              guildId: message.guild_id ?? "",
+              channelId: message.channel_id,
+              messageId: message.id,
+            },
             t3: {
               url: client.url,
               threadId: session.threadId,
@@ -653,6 +676,7 @@ export class DeveloperTaskRegistry {
         .filter((id) => !attachments.some((file) => file.id === id)),
     );
     const context = [
+      discordOriginContext(task, messageId),
       ...(content ? [`Discord message context:\n${content}`] : []),
       ...(normalized.reactions?.length
         ? [`Current Discord reactions: ${JSON.stringify(normalized.reactions)}`]

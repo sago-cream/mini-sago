@@ -60,3 +60,26 @@ test.each([
 ])("leaves other requests alone: %s", (request) => {
   expect(endDeveloperThreadTarget(request, "current")).toBeUndefined();
 });
+
+test.each([
+  "open another thread to fix memory access",
+  "Please create a separate thread",
+  "另開討論串修正記憶存取",
+])(
+  "defaults unqualified thread creation to Discord development in a coding conversation: %s",
+  (request) => {
+    expect(requestsNewDeveloperThread(request, true)).toBe(true);
+    expect(requestsNewDeveloperThread(request)).toBe(false);
+  },
+);
+test.each([
+  "explain how to open another thread",
+  "do not open another thread",
+  "fix opening threads",
+  "open a new file",
+])(
+  "does not create threads from indirect wording in a coding conversation: %s",
+  (request) => {
+    expect(requestsNewDeveloperThread(request, true)).toBe(false);
+  },
+);

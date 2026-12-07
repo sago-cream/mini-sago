@@ -40,27 +40,33 @@ function response(route: string, confidence = 1) {
     },
   };
 }
-test("separate coding threads use the repository-aware router", async () => {
-  let called = false;
-  expect(
-    await routeWithJev(
-      {
-        ...job,
-        request:
-          "open another t3 linked dev thread to work on next.js version update",
-        currentRepository: "sago-cream/mini-sago",
-      },
-      {
-        apiKey: "test",
-        fetch: async () => {
-          called = true;
-          return Response.json(response("chat"));
+test.each([
+  "open another t3 linked dev thread to work on next.js version update",
+  "open another thread to fix memory access",
+  "另開討論串修正記憶存取",
+])(
+  "separate coding threads use the repository-aware router: %s",
+  async (request) => {
+    let called = false;
+    expect(
+      await routeWithJev(
+        {
+          ...job,
+          request,
+          currentRepository: "sago-cream/mini-sago",
         },
-      },
-    ),
-  ).toBeUndefined();
-  expect(called).toBe(false);
-});
+        {
+          apiKey: "test",
+          fetch: async () => {
+            called = true;
+            return Response.json(response("chat"));
+          },
+        },
+      ),
+    ).toBeUndefined();
+    expect(called).toBe(false);
+  },
+);
 
 test("Jev accepts confident chat/Mac and falls back for uncertain, repository, malformed, and failed routing", async () => {
   for (const route of ["chat", "mac"]) {

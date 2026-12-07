@@ -35,6 +35,11 @@ Ask to open another coding thread to start separate work in a sibling Discord
 thread under the same channel, with its own linked T3 session and worktree.
 Authorized self-deployments run as host jobs while T3 stays running; completion
 and failure return through the same Discord thread after the bot reconnects.
+Requests to open another thread in a coding conversation default to a MiniSago
+Discord dev thread with a linked T3 session, never a standalone T3-only thread.
+Coding requests preserve their originating Discord guild, channel, and message.
+In the starting request, “here” means that origin channel; requested announcements
+must be sent there explicitly, even when development uses a separate thread.
 See [T3 coding setup](docs/t3-coding.md).
 
 MiniSago supports continuous deployment to Sago Cloud: after `main` passes checks

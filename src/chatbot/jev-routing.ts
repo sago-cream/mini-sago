@@ -83,7 +83,10 @@ export async function routeWithJev(
     fetch?: (input: string, init: RequestInit) => Promise<Response>;
   } = {},
 ): Promise<string | undefined> {
-  if (hasContextAttachments(job) || requestsNewDeveloperThread(job.request))
+  if (
+    hasContextAttachments(job) ||
+    requestsNewDeveloperThread(job.request, Boolean(job.currentRepository))
+  )
     return undefined;
   const key = options.apiKey ?? process.env.TYPESAFE_API_KEY?.trim();
   if (!key) return undefined;

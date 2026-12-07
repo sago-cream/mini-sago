@@ -277,7 +277,10 @@ for formats, delivery, and limits.
 
 Run `bun run t3:login` on the bot host to approve its separate grant. Projects,
 models, permission modes, skills, and workspaces are configured in T3. Coding is
-owner-only. See [T3 setup](t3-coding.md).
+owner-only. Origin guild/channel/message context is saved with the association and
+passed to T3 automatically; no additional configuration is required. Origin-channel
+announcements require Discord sending tools and credentials in the coding environment;
+the relay only delivers to the development conversation. See [T3 setup](t3-coding.md).
 
 ## Gamer forum notifications
 
