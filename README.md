@@ -129,3 +129,5 @@ When hosting the bot, link this credits section from its Discord profile so
 listeners can find the attribution.
 
 Character artwork and skill introductions in X digests keep their source image previews. Other digest links remain collapsed.
+
+Holodori event announcements with a concrete end time automatically schedule a channel reminder one hour before the event ends, independently of the daily digest.

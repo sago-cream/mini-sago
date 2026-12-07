@@ -5,7 +5,11 @@ import type { ServiceDestination } from "../service-subscriptions";
 import type { XPost } from "./x-post-monitor";
 
 export type XPostDigestSchedule = { time: string; timezone: string };
-export type PendingXPost = { post: XPost; dateKey: string };
+export type PendingXPost = {
+  post: XPost;
+  dateKey: string;
+  eventsAnalyzed?: boolean;
+};
 export type XPostDigest = {
   dateKey: string;
   postIds: string[];
@@ -93,7 +97,11 @@ export async function summarizeXPosts(
       channelId: destination.channelId,
       requestMessageId: id,
       request: JSON.stringify(
-        posts.map(({ id, text }) => ({ id, text: text.slice(0, 4_000) })),
+        posts.map(({ id, text, publishedAt }) => ({
+          id,
+          text: text.slice(0, 4_000),
+          publishedAt,
+        })),
       ),
       messages: [],
     },
