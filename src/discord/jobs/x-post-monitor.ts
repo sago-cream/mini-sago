@@ -368,6 +368,10 @@ export async function runXPostDigestTick(
   if (!state.digest) {
     const dueDate = xPostDigestDueDate(now, config.digestSchedule);
     const eligible = (state.pendingPosts ?? [])
+      .filter(
+        (entry) =>
+          config.service !== "x_posts_hololive_dreams" || entry.eventsAnalyzed,
+      )
       .filter(({ dateKey }) => dateKey <= dueDate)
       .sort(
         (a, b) =>

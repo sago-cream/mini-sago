@@ -497,3 +497,35 @@ test("Holodori schedules on collection before daily cutoff and sends saved remin
     2,
   );
 });
+
+test("Holodori never drains a digest post before its event analysis batch", async () => {
+  const f = fixture();
+  f.setFeed(
+    Array.from({ length: 11 }, (_, index) =>
+      post(
+        String(index + 2),
+        "活動公告",
+        index === 10 ? "2026-10-26T12:00:00Z" : undefined,
+      ),
+    ),
+  );
+  const config = {
+    ...f.config,
+    service: "x_posts_hololive_dreams" as const,
+    handle: "hololive_dreams",
+  };
+  const analyzed: string[][] = [];
+  const deps = {
+    ...f.deps,
+    analyzeEvents: async (posts: XPost[]) => {
+      analyzed.push(posts.map(({ id }) => id));
+      return summaries(posts);
+    },
+  };
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(analyzed[0]).toHaveLength(10);
+  expect(f.state.pendingPosts?.map(({ post }) => post.id)).toContain("12");
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(analyzed[1]).toEqual(["12"]);
+  expect(f.state.pendingPosts).toEqual([]);
+});
