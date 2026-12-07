@@ -453,3 +453,79 @@ test("character introductions expose trusted source previews while other posts s
     "<https://fxtwitter.com/thsottiaux/status/3>",
   );
 });
+
+test("Holodori schedules on collection before daily cutoff and sends saved reminders during a feed outage", async () => {
+  const f = fixture();
+  f.setFeed([post("2", "活動「聖夜」即將結束"), post("1")]);
+  const config = {
+    ...f.config,
+    service: "x_posts_hololive_dreams" as const,
+    handle: "hololive_dreams",
+  };
+  let analyses = 0;
+  const deps = {
+    ...f.deps,
+    analyzeEvents: async () => {
+      analyses++;
+      return JSON.stringify({
+        summaries: [
+          {
+            id: "2",
+            summary: "活動聖夜即將結束",
+            eventEnd: { name: "聖夜", endAt: "2026-10-27T14:00:00Z" },
+          },
+        ],
+      });
+    },
+  };
+  await runXPostDigestTick(config, destinations, before, deps);
+  expect(f.state.eventReminders).toHaveLength(1);
+  expect(f.sent).toHaveLength(0);
+  expect(f.summaryCalls).toBe(0);
+  await runXPostDigestTick(config, destinations, before, deps);
+  expect(analyses).toBe(1);
+  deps.fetchPosts = async () => {
+    throw Error("offline");
+  };
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(f.sent.filter(({ content }) => content.startsWith("⏰"))).toHaveLength(
+    2,
+  );
+  expect(f.state.eventReminders?.[0]?.delivered).toEqual(["one", "two"]);
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(f.sent.filter(({ content }) => content.startsWith("⏰"))).toHaveLength(
+    2,
+  );
+});
+
+test("Holodori never drains a digest post before its event analysis batch", async () => {
+  const f = fixture();
+  f.setFeed(
+    Array.from({ length: 11 }, (_, index) =>
+      post(
+        String(index + 2),
+        "活動公告",
+        index === 10 ? "2026-10-26T12:00:00Z" : undefined,
+      ),
+    ),
+  );
+  const config = {
+    ...f.config,
+    service: "x_posts_hololive_dreams" as const,
+    handle: "hololive_dreams",
+  };
+  const analyzed: string[][] = [];
+  const deps = {
+    ...f.deps,
+    analyzeEvents: async (posts: XPost[]) => {
+      analyzed.push(posts.map(({ id }) => id));
+      return summaries(posts);
+    },
+  };
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(analyzed[0]).toHaveLength(10);
+  expect(f.state.pendingPosts?.map(({ post }) => post.id)).toContain("12");
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(analyzed[1]).toEqual(["12"]);
+  expect(f.state.pendingPosts).toEqual([]);
+});

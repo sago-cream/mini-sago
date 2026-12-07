@@ -663,3 +663,21 @@ person more than once. Unresolved identities or unfinished pages cannot prove
 someone has not voted. Results reflect a live poll and may change between calls.
 This read-only tool does not send notifications; explicit notification requests
 use `mention_members`.
+
+### Holodori event deadline reminders
+
+While `x_posts_hololive_dreams` uses daily digest delivery, newly collected posts
+are also analyzed immediately by the same tool-free worker for a named game
+event's concrete end time. The host saves a channel reminder for one hour before
+the deadline; it does not wait for 21:00. Japanese official times default to JST,
+and reminders display Taiwan time. Missing or ambiguous deadlines, start-only
+announcements, and announcements observed less than an hour before the end are
+skipped. No extra configuration or server-memory rule is needed.
+
+The existing minute scheduler checks reminders; processing and retries can delay
+delivery. Exact source event titles and end times deduplicate repeat promotions.
+Confirmed sends are checkpointed per subscribed channel and retried independently
+on failure, including during feed outages. Expired events are discarded rather
+than delivered late. A crash after sending but before checkpointing can repeat a
+reminder. State is stored in the existing Holodori X state file. Instant mode
+pauses this automation along with daily digests.

@@ -1,3 +1,8 @@
+import {
+  collectEventReminders,
+  sendDueEventReminders,
+  type XEventReminder,
+} from "./x-event-reminders";
 import { createDiscordRequest } from "../api/request";
 import {
   deliverToServiceDestinations,
@@ -62,6 +67,7 @@ export type XPostState = {
   pendingPosts?: PendingXPost[];
   pendingReposts?: { post: XPost; deliveredChannelIds: string[] }[];
   digest?: XPostDigest;
+  eventReminders?: XEventReminder[];
 };
 
 type DiscordChannel = {
@@ -261,6 +267,7 @@ type DigestDependencies = {
   fetchPosts: (url: string) => Promise<XPost[]>;
   readState: () => Promise<XPostState>;
   saveState: (state: XPostState) => Promise<void>;
+  analyzeEvents: typeof summarizeXPosts;
   summarize: (
     posts: XPost[],
     destination: ServiceDestination,
@@ -280,6 +287,7 @@ export async function runXPostDigestTick(
     readState: () => readJsonFile<XPostState>(config.stateFile, () => ({})),
     saveState: (state) => writeJsonFile(config.stateFile, state),
     summarize: summarizeXPosts,
+    analyzeEvents: summarizeXPosts,
     send: (destination, content) =>
       sendXPayload(
         config,
@@ -333,9 +341,37 @@ export async function runXPostDigestTick(
       await deps.saveState(state);
     }
   }
+  if (config.service === "x_posts_hololive_dreams") {
+    // Deadlines are independent of the daily digest cutoff. Check saved reminders
+    // even during feed/worker outages, then classify each newly observed post.
+    await sendDueEventReminders(state, destinations, now, deps.send, () =>
+      deps.saveState(state),
+    );
+    const batch = (state.pendingPosts ?? [])
+      .filter((entry) => !entry.eventsAnalyzed)
+      .slice(0, 10);
+    if (batch.length) {
+      const source = batch.map(({ post }) => post);
+      const result = await deps.analyzeEvents(source, destinations[0]!);
+      // Reuse the digest validator before trusting model IDs or summaries.
+      buildXPostDigest(source, batch[0]!.dateKey, config.handle, result);
+      state.eventReminders = collectEventReminders(
+        state.eventReminders ?? [],
+        source,
+        result,
+        now,
+      );
+      for (const entry of batch) entry.eventsAnalyzed = true;
+      await deps.saveState(state);
+    }
+  }
   if (!state.digest) {
     const dueDate = xPostDigestDueDate(now, config.digestSchedule);
     const eligible = (state.pendingPosts ?? [])
+      .filter(
+        (entry) =>
+          config.service !== "x_posts_hololive_dreams" || entry.eventsAnalyzed,
+      )
       .filter(({ dateKey }) => dateKey <= dueDate)
       .sort(
         (a, b) =>
@@ -409,7 +445,10 @@ async function sendXPostAlertsIfNeeded(
   await runXPostRepostTick(config, destinations, now);
 }
 
-type RepostDependencies = Omit<DigestDependencies, "summarize" | "send"> & {
+type RepostDependencies = Omit<
+  DigestDependencies,
+  "summarize" | "send" | "analyzeEvents"
+> & {
   send: (destination: ServiceDestination, post: XPost) => Promise<void>;
 };
 
