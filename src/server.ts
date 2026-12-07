@@ -1,3 +1,4 @@
+import { startDeveloperToolSocket } from "./chatbot/developer-tools";
 import { startDeveloperThreadRelay } from "./chatbot/chatbot";
 import { startCcxpAuthNotificationMonitor } from "./discord/jobs/ccxp-auth-notifications";
 import { handleVoiceDebugRequest } from "./discord/voice/voice-debug/http";
@@ -122,6 +123,7 @@ const server = Bun.serve({
 const reminderBotToken = process.env.DISCORD_BOT_TOKEN?.trim();
 if (reminderBotToken) {
   const discordRequest = createDiscordRequest(reminderBotToken);
+  startDeveloperToolSocket(discordRequest);
   startDeveloperThreadRelay(
     discordRequest,
     getChatbotAccessConfig().ownerUserId,

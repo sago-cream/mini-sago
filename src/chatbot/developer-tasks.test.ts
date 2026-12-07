@@ -1721,3 +1721,99 @@ test("acknowledges form submission before contacting T3", async () => {
   );
   f.store.close();
 });
+
+test("owner MCP opens a linked sibling without a worker lease or stopping its current task", async () => {
+  const { handleChatbotMcpRequest } = await import("./mcp");
+  const f = fixture();
+  await f.start();
+  const discord = (async (path, init) => {
+    if (path === "/channels/discord-thread" && !init?.method)
+      return { type: 11, parent_id: "parent" };
+    if (path === "/channels/parent") return { type: 0 };
+    if (path.includes("/messages") && !init?.method) return [];
+    return f.discord(path, init);
+  }) as DiscordRequest;
+  let response: any;
+  let token = "";
+  const request = () =>
+    handleChatbotMention({
+      message: message("open sibling", "origin"),
+      botUserId: "bot",
+      accessConfig: access,
+      discordRequest: discord,
+      developerTaskRegistry: f.registry,
+      invocation: {
+        request: "tool setup",
+        addressingMode: "continuation",
+        chatOnly: true,
+        silent: true,
+      },
+      prepareSession: async (session) => {
+        const result = await handleChatbotMcpRequest(
+          new Request("http://localhost/api/chatbot/mcp", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${session.token}`,
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: {
+                name: "open_developer_thread",
+                arguments: {
+                  task: "Fix server memory access",
+                  repository: "owner/repo",
+                  title: "Memory",
+                },
+              },
+            }),
+          }),
+        );
+        response = await result.json();
+      },
+    });
+  await request();
+  expect(response.result.structuredContent.status).toBe("complete");
+  expect(
+    (
+      await handleChatbotMcpRequest(
+        new Request("http://localhost/api/chatbot/mcp", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      )
+    ).status,
+  ).toBe(401);
+  expect(f.store.list()).toHaveLength(2);
+  expect(f.registry.has("discord-thread")).toBe(true);
+  expect(
+    f.calls.filter((call) => call.name === "t3_thread_launch"),
+  ).toHaveLength(2);
+  expect(f.calls.some((call) => call.name === "t3_thread_interrupt")).toBe(
+    false,
+  );
+  const sent = f.calls.filter((call) => call.name === "t3_thread_send");
+  expect(JSON.stringify(sent.at(-1))).toContain("Fix server memory access");
+  await request();
+  expect(f.store.list()).toHaveLength(2);
+  f.store.close();
+});
+
+test("a sibling from the original channel does not reuse its message-attached thread", async () => {
+  const calls: string[] = [];
+  await createDeveloperThread(
+    message("task"),
+    "Sibling",
+    (async (path) => {
+      calls.push(path);
+      return { id: "sibling", type: 0 };
+    }) as DiscordRequest,
+    true,
+  );
+  expect(calls).toEqual([
+    "/channels/discord-thread",
+    "/channels/discord-thread/threads",
+  ]);
+});

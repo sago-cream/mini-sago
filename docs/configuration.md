@@ -681,3 +681,11 @@ on failure, including during feed outages. Expired events are discarded rather
 than delivered late. A crash after sending but before checkpointing can repeat a
 reminder. State is stored in the existing Holodori X state file. Instant mode
 pauses this automation along with daily digests.
+
+### T3 chatbot tools
+
+`MINISAGO_CHATBOT_TOOL_SOCKET` enables a separate private Unix HTTP socket on the
+bot and selects the socket for `bun scripts/chatbot-mcp.ts` on the T3 host. Use an
+absolute path, a dedicated shared directory and the same UID (socket mode 0600).
+Do not share bot state, credentials, the Docker socket or the deployment socket.
+See [provider setup](t3-coding.md#discord-chatbot-tools).

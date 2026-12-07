@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createMessageReactionReader } from "./message-reactions";
 import {
   endDeveloperThreadTarget,
@@ -593,7 +594,7 @@ export class ChatbotRequestResources {
   private session?: TaskMcpSession;
   private released = false;
 
-  constructor(readonly workflow: WorkflowLease) {}
+  constructor(readonly workflow?: WorkflowLease) {}
 
   attachSession(session: TaskMcpSession) {
     this.session = session;
@@ -604,7 +605,7 @@ export class ChatbotRequestResources {
     this.released = true;
     const snapshot = this.session?.snapshot();
     this.session?.revoke();
-    this.workflow.release();
+    this.workflow?.release();
     return snapshot;
   }
 }
@@ -745,6 +746,8 @@ async function handleChatbotMentionRequest({
   guildMemoryStore = getGuildMemoryStore(),
   executionOptions = {},
   developerTaskRegistry = developerTasks,
+  prepareSession,
+  prepareThread,
 }: {
   message: ChatbotMention;
   botUserId: string;
@@ -760,6 +763,10 @@ async function handleChatbotMentionRequest({
   guildMemoryStore?: Pick<GuildMemoryStore, "ensure" | "mutate">;
   executionOptions?: ChatbotExecutionOptions;
   developerTaskRegistry?: DeveloperTaskRegistry;
+  prepareThread?: { threadId: string; repository: string };
+  prepareSession?: (
+    session: ReturnType<typeof registerChatbotMcpSession>,
+  ) => Promise<void>;
 }) {
   const clock = timing(executionOptions.onTiming);
   clock.mark("handler.received");
@@ -907,21 +914,23 @@ async function handleChatbotMentionRequest({
 
   if (!webhookLoopTracker.allowResponse(message)) return true;
 
-  const acquired = macAgentBridge.acquireWorkflow(["chat"]);
+  const acquired = prepareSession
+    ? undefined
+    : macAgentBridge.acquireWorkflow(["chat"]);
 
-  if (acquired.status === "offline") {
+  if (acquired?.status === "offline") {
     const content = "我現在沒接上工作機 晚點再叫我一次 💤";
     await respond(content);
     return true;
   }
 
-  if (acquired.status === "busy") {
+  if (acquired?.status === "busy") {
     const content = "我正在幫別人做事 等我一下下";
     await respond(content);
     return true;
   }
 
-  const { workflow } = acquired;
+  const workflow = acquired?.workflow;
   let result: MacAgentJobResult;
   let developerTaskStarted = false;
   const resources = new ChatbotRequestResources(workflow);
@@ -1005,6 +1014,7 @@ async function handleChatbotMentionRequest({
         (previousTracePromise ??= clock.span(
           "host.previous_trace",
           async () => {
+            if (!workflow) return { status: "unavailable" as const };
             const dispatch = workflow.dispatch({
               id: randomUUID(),
               requesterUserId,
@@ -1426,6 +1436,59 @@ async function handleChatbotMentionRequest({
               updateCustomStatus,
               ...(message.guild_id
                 ? {
+                    openDeveloperThread: async ({
+                      task,
+                      repository,
+                      title,
+                    }) => {
+                      const repositories =
+                        await developerTaskRegistry.availableRepositories();
+                      const selected =
+                        repository ??
+                        prepareThread?.repository ??
+                        developerTaskRegistry.saved(message.channel_id)
+                          ?.repository ??
+                        process.env.MINISAGO_CHATBOT_REPOSITORY?.trim();
+                      if (!selected || !repositories.includes(selected))
+                        throw new Error("Choose an available repository.");
+                      const siblingRequestKey = createHash("sha256")
+                        .update(JSON.stringify({ task, selected, title }))
+                        .digest("hex");
+                      await developerTaskRegistry.start({
+                        message: { ...message, content: task },
+                        title,
+                        newThread: true,
+                        siblingRequestKey,
+                        discordRequest,
+                        job: {
+                          id: randomUUID(),
+                          requesterUserId,
+                          purpose: "answer",
+                          executionRoute: "oracle",
+                          channelId: message.channel_id,
+                          requestMessageId: message.id,
+                          request: task,
+                          requestMessage: { ...requestMessage, content: task },
+                          messages: [],
+                          repository: selected,
+                          mcpAccessToken: "",
+                        } satisfies OracleAnswerJob,
+                      });
+                      const created = developerTaskRegistry.store
+                        .list()
+                        .find(
+                          (entry) =>
+                            entry.source?.requestKey === siblingRequestKey &&
+                            entry.source?.channelId === message.channel_id &&
+                            entry.guildId === message.guild_id &&
+                            entry.requesterUserId === requesterUserId,
+                        );
+                      return {
+                        status: created ? "complete" : "unavailable",
+                        threadId: created?.threadId,
+                        link: created?.t3?.link,
+                      };
+                    },
                     endDeveloperThread: (threadId?: string) => {
                       if (
                         (developerTaskRegistry.currentRequester(
@@ -1436,10 +1499,12 @@ async function handleChatbotMentionRequest({
                           "Only the owner can end development threads.",
                         );
                       return developerTaskRegistry.recover(
-                        threadId ?? contextChannelId,
+                        threadId ?? prepareThread?.threadId ?? contextChannelId,
                         () =>
                           developerTaskRegistry.end(
-                            threadId ?? contextChannelId,
+                            threadId ??
+                              prepareThread?.threadId ??
+                              contextChannelId,
                             message.guild_id!,
                             accessConfig.ownerUserId,
                             discordRequest,
@@ -1453,11 +1518,25 @@ async function handleChatbotMentionRequest({
                 channelId?: string;
                 server?: string;
                 channel?: string;
-              }) => sendChannelMessage({ ...input, discordRequest }),
+              }) =>
+                sendChannelMessage({
+                  ...input,
+                  ...(prepareSession &&
+                  !input.channelId &&
+                  !input.channel &&
+                  !input.server
+                    ? { channelId: message.channel_id }
+                    : {}),
+                  discordRequest,
+                }),
             }
           : {}),
         ...(message.guild_id
           ? {
+              readServerMemory: async () => ({
+                status: "complete",
+                ...(await guildMemoryStore.ensure(message.guild_id!)),
+              }),
               manageServerMemory: async (
                 input:
                   | { action: "add"; content: string }
@@ -1549,6 +1628,10 @@ async function handleChatbotMentionRequest({
       });
 
       resources.attachSession(mcpSession);
+      if (prepareSession) {
+        await prepareSession(mcpSession);
+        return { ok: true as const, content: "" };
+      }
 
       if (
         requesterUserId === accessConfig.ownerUserId &&
@@ -1592,7 +1675,7 @@ async function handleChatbotMentionRequest({
             )
           : undefined;
         const routeDispatch =
-          fastRoute === undefined ? workflow.dispatch(routeJob) : undefined;
+          fastRoute === undefined ? workflow!.dispatch(routeJob) : undefined;
         let route = parseExecutionRoute("", codingRepositories);
         if (fastRoute !== undefined)
           route = parseExecutionRoute(fastRoute, codingRepositories);
@@ -1622,7 +1705,7 @@ async function handleChatbotMentionRequest({
         const workerRoute =
           executionRoute === "oracle"
             ? { status: "accepted" as const }
-            : workflow.route(
+            : workflow!.route(
                 executionRoute === "mac" ? ["mac"] : ["chat"],
                 selectedRepository,
               );
@@ -1710,7 +1793,7 @@ async function handleChatbotMentionRequest({
         return { ok: true as const, content: "" };
       }
       const answerDone = clock.start("host.answer_dispatch");
-      const dispatch = workflow.dispatch(job);
+      const dispatch = workflow!.dispatch(job);
 
       if (dispatch.status === "offline") {
         return {
@@ -1750,6 +1833,7 @@ async function handleChatbotMentionRequest({
   } finally {
     mcpSnapshot = resources.release() ?? mcpSnapshot;
   }
+  if (prepareSession) return true;
   if (developerTaskStarted) {
     clock.mark("handler.completed");
     return true;
@@ -1827,4 +1911,51 @@ async function handleChatbotMentionRequest({
   if (mcpSnapshot.calendarDraftId && files.length === 0)
     await invocation?.dismiss?.();
   return true;
+}
+
+/** Rebuild tools from current Discord identity and policy, without dispatching a worker. */
+export async function withDeveloperMcpSession(
+  message: ChatbotMention,
+  botUserId: string,
+  discordRequest: DiscordRequest,
+  accessConfig: ChatbotAccessConfig,
+  operation: (
+    session: ReturnType<typeof registerChatbotMcpSession>,
+  ) => Promise<void>,
+  prepareThread?: { threadId: string; repository: string },
+) {
+  let invoked = false;
+  let failure: unknown;
+  await handleChatbotMentionRequest({
+    message,
+    botUserId,
+    discordRequest,
+    accessConfig,
+    prepareThread,
+    invocation: {
+      request: "Developer tool access",
+      addressingMode: "continuation",
+      chatOnly: true,
+      silent: true,
+    },
+    prepareSession: async (session) => {
+      invoked = true;
+      try {
+        await operation(session);
+      } catch (error) {
+        failure = error;
+      }
+    },
+  });
+  if (failure) throw failure;
+  if (!invoked)
+    throw new Error(
+      "Developer tools are unavailable for this Discord context.",
+    );
+}
+
+export function savedDeveloperToolThread(t3ThreadId: string) {
+  return developerTasks.store
+    .list()
+    .find((task) => task.t3?.threadId === t3ThreadId);
 }

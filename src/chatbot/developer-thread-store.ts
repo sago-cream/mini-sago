@@ -10,7 +10,12 @@ export type SavedDeveloperThread = PreservedDeveloperTask & {
   guildId: string;
   requiresAddressing: boolean;
   expiresAt: number;
-  source?: { guildId?: string; channelId: string; messageId: string };
+  source?: {
+    guildId?: string;
+    channelId: string;
+    messageId: string;
+    requestKey?: string;
+  };
   t3?: {
     url: string;
     threadId: string;

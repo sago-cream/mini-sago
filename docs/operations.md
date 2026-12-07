@@ -431,3 +431,12 @@ Live recognition defaults to **multilingual base with fixed Japanese**, beam siz
 The library retains at most 100 recordings of up to 30 seconds and 20 runs per recording. The authenticated recording DELETE API removes fixtures; the minimal UI has no deletion control. Recognition has a 120-second deadline. Module durations can overlap and should not be summed to estimate time to first audio.
 
 On September 7, the same 1.44-second Japanese greeting produced `こんにちは` with all three models: small 23.6 seconds, small Q5_1 37.1 seconds, base 11.4 seconds. All used fixed Japanese and identical decoding/VAD settings. These single-sample results motivated the base default; they do not establish general accuracy or realtime performance.
+
+### Owner T3 chatbot socket
+
+The optional chatbot tool proxy uses a separate mode-0600 Unix socket and trusted
+owner provider adapter. Follow [Discord chatbot tools](t3-coding.md#discord-chatbot-tools)
+to mount the dedicated directory and configure the stdio server. Code deployment
+alone does not install provider MCP configuration. Verify read-only discovery and
+`read_server_memory` in a linked Discord task after restart before reporting that
+tools are live. The deployment socket stays deployment-only.

@@ -17,7 +17,8 @@
     "src/**/*.ts",
     "scripts/deploy-socket.ts",
     "scripts/deploy-ci.ts",
-    "scripts/deployment-mcp.ts"
+    "scripts/deployment-mcp.ts",
+    "scripts/chatbot-mcp.ts"
   ],
   "exclude": ["node_modules"]
 }
