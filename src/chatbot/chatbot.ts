@@ -824,6 +824,7 @@ async function handleChatbotMentionRequest({
       extractChatbotRequest(message, botUserId, accessConfig) ??
         message.content ??
         "",
+      Boolean(currentTask),
     );
   if (!invocation && currentTask && !newDeveloperThread) {
     return developerTaskRegistry.handle(

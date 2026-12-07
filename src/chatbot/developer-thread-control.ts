@@ -1,6 +1,16 @@
 /** Only direct requests for a separate coding conversation bypass its current session. */
-export function requestsNewDeveloperThread(request: string) {
+export function requestsNewDeveloperThread(
+  request: string,
+  codingContext = false,
+) {
   return (
+    (codingContext &&
+      (/^(?:please\s+)?(?:open|start|create)\s+(?:(?:a|an)\s+)?(?:new|another|separate)\s+thread\b/iu.test(
+        request.trim(),
+      ) ||
+        /^(?:請)?(?:另開|另外開|開一個新|建立一個新)(?:的)?\s*討論串/iu.test(
+          request.trim(),
+        ))) ||
     /^(?:please\s+)?(?:open|start|create)\s+(?:(?:a|an)\s+)?(?:new|another|separate)\s+(?:t3(?:[ -]linked)?\s+(?:(?:dev(?:elopment)?|coding)\s+)?|(?:dev(?:elopment)?|coding)\s+)(?:thread|session)\b/iu.test(
       request.trim(),
     ) ||

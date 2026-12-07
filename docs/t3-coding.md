@@ -51,6 +51,11 @@ forwarding context, or attaching screenshots. Sago creates a Discord thread
 fresh worktree, and posts its model, permission mode, branch, and **Open in T3**
 link. Model and permission defaults come from the T3 project.
 
+In a coding conversation, “open another thread” defaults to a MiniSago Discord
+development thread linked to T3, never a standalone T3-only thread. Coding agents
+must use an authenticated MiniSago interface to create or bind a requested thread;
+if unavailable, report the blocker instead of substituting a T3-only session.
+
 To start separate work from an existing thread, ask, for example, "open another
 t3 linked dev thread to work on next.js version update" or "另開開發討論串更新
 Next.js". Sago creates a sibling thread in the same parent channel, links its own
@@ -59,6 +64,20 @@ thread link in the original conversation. The current project is supplied to the
 router when the new task leaves it implicit; name another registered project to
 switch repositories. Private threads create private siblings and add the owner.
 Forum and media channels receive a new post with a link to the source request.
+
+The host saves the originating guild, channel, and message separately from the
+Discord development thread and T3 session, and includes them in text, file, and
+single-question reply delivery after restarts. In the starting request, “here”
+or “this channel” means the channel where that request was posted, including
+when a sibling thread is created. Quoted replies and forwarded messages do not
+replace that origin. Later messages include their own location without changing
+the saved origin; explicit user destinations take precedence. Downstream tasks
+must retain the origin IDs and message URL. Authorized announcements to the
+origin must actually be sent there; a T3 reply or development-thread relay is
+insufficient. If Discord sending tools or credentials are unavailable, the agent
+must report the precise blocker without claiming delivery. Legacy associations
+recover origin from saved source metadata when present, otherwise require an
+explicit destination instead of guessing from the development thread.
 
 Replies go straight to that same session. Text follow-ups use T3's automatic
 start/steer/queue behavior. Files use T3's native attachment delivery, which queues

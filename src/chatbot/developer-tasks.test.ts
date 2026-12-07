@@ -371,6 +371,105 @@ test("keeps an existing session link when a later T3 read returns null", async (
   }
 });
 
+test.each([false, true])(
+  "preserves the actual origin across separate-thread creation and registry restart (sibling: %s)",
+  async (sibling) => {
+    const f = fixture();
+    try {
+      const origin = {
+        ...message("Fix context and announce here", "1579507682304335883"),
+        guild_id: "1282936453134815275",
+        channel_id: "1290252977621176361",
+      };
+      const discord = (async (path, init) => {
+        if (path === `/channels/${origin.channel_id}`)
+          return sibling ? { type: 11, parent_id: "parent" } : { type: 0 };
+        if (path === "/channels/parent") return { type: 0 };
+        if (path.endsWith("/threads")) return { id: "development-thread" };
+        return f.discord(path, init);
+      }) as DiscordRequest;
+      await f.registry.start({
+        message: origin,
+        job: { ...job, request: origin.content! },
+        newThread: sibling,
+        discordRequest: discord,
+      });
+      const saved = f.store.get("development-thread")!;
+      expect(saved.source).toEqual({
+        guildId: origin.guild_id,
+        channelId: origin.channel_id,
+        messageId: origin.id,
+      });
+      const restarted = new DeveloperTaskRegistry(f.client, f.store);
+      await restarted.handle(
+        {
+          ...origin,
+          id: "followup",
+          channel_id: "development-thread",
+          content: "Deploy and announce in the original channel",
+        },
+        "bot",
+        access,
+        discord,
+      );
+      const sends = f.calls.filter((call) => call.name === "t3_thread_send");
+      expect(sends).toHaveLength(2);
+      for (const send of sends) {
+        expect(send.args.message).toContain(
+          `Origin: ${JSON.stringify({ ...saved.source, url: `https://discord.com/channels/${origin.guild_id}/${origin.channel_id}/${origin.id}` })}`,
+        );
+        expect(send.args.message).toContain(
+          "Development conversation: https://discord.com/channels/1282936453134815275/development-thread",
+        );
+        expect(send.args.message).toContain('"here", "this channel"');
+        expect(send.args.message).toContain(
+          "a T3 reply or development-thread relay alone does not complete it",
+        );
+      }
+      expect(sends[1]!.args.message).toContain(
+        "Current Discord message: https://discord.com/channels/1282936453134815275/development-thread/followup",
+      );
+    } finally {
+      f.store.close();
+    }
+  },
+);
+
+test.each([true, false])(
+  "legacy task origin is recovered only from saved source (source: %s)",
+  async (hasSource) => {
+    const f = fixture();
+    try {
+      await f.start();
+      const saved = f.store.get("discord-thread")!;
+      if (hasSource)
+        saved.source = {
+          channelId: "original-channel",
+          messageId: "original-message",
+        };
+      else delete saved.source;
+      f.store.save(saved);
+      const restarted = new DeveloperTaskRegistry(f.client, f.store);
+      await restarted.handle(
+        message("Announce in the original channel", "followup"),
+        "bot",
+        access,
+        f.discord,
+      );
+      const payload = f.calls
+        .filter((call) => call.name === "t3_thread_send")
+        .at(-1)!.args.message;
+      expect(payload).toContain(
+        hasSource
+          ? 'Origin: {"guildId":"guild","channelId":"original-channel","messageId":"original-message"'
+          : "Origin: unavailable for this legacy task",
+      );
+    } finally {
+      f.store.close();
+    }
+  },
+);
+
 test("continuations and status work without a coding worker or rerouting, and duplicate Discord deliveries do not rerun", async () => {
   const f = fixture();
   await f.start();
@@ -390,7 +489,7 @@ test("continuations and status work without a coding worker or rerouting, and du
   );
   const sent = f.calls.filter((call) => call.name === "t3_thread_send");
   expect(sent).toHaveLength(2);
-  expect(sent[1]!.args.message).toBe("Use a simpler implementation");
+  expect(sent[1]!.args.message).toStartWith("Use a simpler implementation\n");
   await reopened.handle(
     message("status", "status-message"),
     "bot",
@@ -591,6 +690,9 @@ test.each([false, true])(
       (call) => call.name === "t3_thread_send_attachments",
     )!;
     expect(sent.args.threadId).toBe("t3-thread");
+    expect(sent.args.message).toContain(
+      "Discord routing context (host-provided)",
+    );
     if (forwarded) {
       expect(sent.args.message).toContain("[Forwarded message]");
       expect(sent.args.attachments).toMatchObject(
@@ -604,7 +706,7 @@ test.each([false, true])(
       );
     } else {
       expect(sent.args).toMatchObject({
-        message: "Use this screenshot",
+        message: expect.stringContaining("Use this screenshot\n"),
         attachments: [
           {
             id: "upload-1",
@@ -658,7 +760,7 @@ test.each([false, true])(
       );
       const input = message(
         separate
-          ? "open another t3 linked dev thread to work on next.js version update"
+          ? "open another thread to work on next.js version update"
           : "<@123456789012345678> Fix the bug",
         "initial-routing",
       );
@@ -838,7 +940,7 @@ test("answers a single native task question through Discord without granting a t
   )!;
   expect(answer.args).toMatchObject({
     requestId: "question-request",
-    answers: { approach: "Simple" },
+    answers: { approach: expect.stringContaining("Simple\n") },
   });
   expect(f.calls.filter((call) => call.name === "t3_thread_send")).toHaveLength(
     1,
@@ -899,6 +1001,10 @@ test.each(discordContextFixtures)(
             ? (sent.args.answers as Record<string, string>).context
             : sent.args.message;
         for (const marker of markers) expect(payload).toContain(marker);
+        expect(payload).toContain("Discord routing context (host-provided)");
+        expect(payload).toContain(
+          "Preserve the origin guild/channel/message IDs",
+        );
       } finally {
         f.store.close();
       }
