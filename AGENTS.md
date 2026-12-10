@@ -1,4 +1,13 @@
-When adding a feature, update all affected surfaces, including agent capabilities, configuration, README.md, user docs, and the website's feature catalogue in `site/src/features.ts`.
+When adding a feature, update all affected surfaces, including agent capabilities,
+configuration, user docs, and the website's feature catalogue in
+`site/src/features.ts`.
+
+Keep the root `README.md` a concise introduction to MiniSago with representative
+features, a link to the website, a single self-hosting entry point
+(`docs/README.md`), and voice credits. If it still describes MiniSago accurately,
+leave it unchanged. Collect feature descriptions and examples in the website's
+feature catalogue, and put configuration, setup, and operational details in
+`docs/` rather than adding them to the root README.
 
 # Deployment network settings
 
