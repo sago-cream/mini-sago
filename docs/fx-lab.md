@@ -1,11 +1,11 @@
 # FX Lab (paper account and shared discussion)
 
 FX Lab is an optional ongoing experiment, not a financial service. MiniSago
-manages one dedicated OANDA v20 **practice** account with USD 10,000 of virtual
+manages one dedicated cTrader **demo** broker account with USD 10,000 of virtual
 funds across all participating servers. The broker is the source of truth for
 positions, fills, balance, net asset value (NAV) and fees. There is no local
 trading simulator or fallback execution, no real money, and no live broker
-or funding API. OANDA practice trading models margin instruments; the host
+or funding API. cTrader broker demos model margin instruments; the host
 restricts gross foreign-currency exposure to well below virtual equity and
 does not open net short foreign-currency positions.
 
@@ -50,46 +50,100 @@ FX Lab rooms are discussion-only so chat cannot steer the research process,
 invoke owner tools, or trigger orders. Research and broker result reports go
 to every eligible room.
 
-## Configure the broker practice account
+## Configure the cTrader demo account
 
-Create a dedicated **demo/practice** account in OANDA, not a live account.
-The [v20 API onboarding guide](https://developer.oanda.com/rest-live-v20/introduction/)
-describes practice registration and API tokens. Availability varies by OANDA
-division; the v20 API is not available for OANDA Global Markets or TMS Brokers.
-For example, [OANDA lists Taiwan under Global Markets](https://help.oanda.com/bvi/en/faqs/eligible-ogm-countries-bvi.htm), so Taiwan-based registration may not support this adapter. Confirm your account division supports v20 practice before proceeding. Do not misrepresent residency or use a live account to bypass that limitation. No real-money
-account, funding, or broker credentials belonging to a live account are required.
+cTrader Open API supports broker-affiliated demo accounts and uses an
+[isolated demo endpoint](https://help.ctrader.com/open-api/proxies-endpoints/).
+For Taiwan, choose a cTrader-enabled broker that accepts your residence for
+demo registration; for example, IC Markets Global's
+[Traditional Chinese account guide](https://cdn.icmarkets.com/uploads/FSA/New_TradingView_UserGuide_TW.pdf)
+shows cTrader demo accounts. Confirm the broker's current eligibility, demo
+expiry and API terms. Do not open or fund a live account for this lab.
 
-Use a new USD-denominated, non-hedging v20 practice subaccount, not linked to
-MT4, with no orders, positions or prior trading history. Set its virtual funds
-to USD 10,000 using the practice platform's virtual-fund controls. This is
-a one-time manual setup; the bot never changes virtual funding or account
-settings. Check your division's API terms before broadcasting broker account
-summaries across servers.
+1. Create a cTrader ID and use your chosen broker's cTrader web app to
+   [create a new demo account](https://help.ctrader.com/ctrader-web/trading-accounts/),
+   denominated in USD with **10,000 virtual dollars**, no positions, orders,
+   bonuses or trading history. Hedging and netting accounts are both supported;
+   MiniSago never holds opposing exposures. Choose the lowest available demo
+   leverage and a broker offering the four
+   standard pairs EURUSD, GBPUSD, USDJPY and USDCHF with ordinary FX volume
+   increments. No real money is required.
+2. [Register an Open API application](https://help.ctrader.com/open-api/api-application/)
+   in the cTrader Open API portal and wait for Spotware approval. Register a
+   redirect URI you control. Follow the official
+   [authorization flow](https://help.ctrader.com/open-api/account-authentication/)
+   with `scope=trading`, granting access to **only the dedicated demo account**.
+   Copy the short-lived authorization code from the registered redirect URL.
+   Do not use the Playground redirect for ongoing deployment.
+3. In a private environment file on the core host, configure the approved
+   app's client ID and secret, exact redirect URI, and the one-time code.
+   With the service disabled, run the one-time account authorization helper (no orders):
 
-Generate a practice API access token through the official portal. Store it in
-the hosted core's secret environment, never in messages, Git or worker settings:
+   ```dotenv
+   MINISAGO_FX_LAB_CTRADER_CLIENT_ID= # approved Open API application
+   MINISAGO_FX_LAB_CTRADER_CLIENT_SECRET= # secret
+   MINISAGO_FX_LAB_CTRADER_REDIRECT_URI= # registered redirect URI
+   MINISAGO_FX_LAB_CTRADER_AUTH_CODE= # short-lived code
+   MINISAGO_FX_LAB_CTRADER_TOKEN_FILE=.data/fx-lab-ctrader-token.json
+   ```
 
-```dotenv
-MINISAGO_FX_LAB_ENABLED=true
-MINISAGO_FX_LAB_PRACTICE_ENABLED=true
-MINISAGO_FX_LAB_OANDA_ACCOUNT_ID= # practice account ID
-MINISAGO_FX_LAB_OANDA_TOKEN= # practice API access token
-```
+   ```bash
+   bun --env-file=.env.local scripts/fx-lab-ctrader-auth.ts
+   ```
 
-The only supported broker host is `https://api-fxpractice.oanda.com`
-([OANDA practice endpoint](https://developer.oanda.com/rest-live-v20/development-guide/)).
-There is no configurable broker URL or live endpoint; redirects are rejected.
-The token stays on core and is never sent to the research worker or Discord.
-The database binds the account fingerprint after validating a fresh, flat
-USD 10,000 practice account. Do not manually trade, change virtual funding, or
-switch account IDs while the lab is operating. Unexpected positions, balances,
-pending orders or mismatched account binding block trading.
+   The helper exchanges the code for credentials, verifies that the grant
+   contains exactly one demo trading account, and prints its **API account ID**
+   (not the login number). It saves the rotating tokens to the private file
+   without printing them or submitting any order. It refuses to overwrite an
+   existing token file. Remove the one-time code after use. Alternatively, an
+   operator who already exchanged the code can supply the initial
+   `MINISAGO_FX_LAB_CTRADER_REFRESH_TOKEN` to bootstrap the token file.
 
-To pause broker research and new orders while keeping chat running, set
-`MINISAGO_FX_LAB_PRACTICE_ENABLED=false` and restart. To pause the entire
-service, disable `MINISAGO_FX_LAB_ENABLED`. Existing broker positions remain
-open and continue to be marked by the practice broker; pausing does not close
-positions or cancel orders. No order is submitted while disabled.
+4. Keep the client ID and secret on core; set the printed account ID and
+   absolute token-file path, then explicitly activate and restart:
+
+   ```dotenv
+   MINISAGO_FX_LAB_ENABLED=true
+   MINISAGO_FX_LAB_PRACTICE_ENABLED=true
+   MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID= # API ID, not login number
+   MINISAGO_FX_LAB_CTRADER_CLIENT_ID= # approved application
+   MINISAGO_FX_LAB_CTRADER_CLIENT_SECRET= # secret
+   MINISAGO_FX_LAB_CTRADER_TOKEN_FILE=/app/state/fx-lab-ctrader-token.json
+   ```
+
+   Before enabling the flags, you can perform a read-only readiness check
+   with the account ID and token file configured:
+
+   ```bash
+   bun --env-file=.env.local scripts/fx-lab-ctrader-auth.ts --check
+   ```
+
+   This verifies the flat USD balance, fresh quotes and broker minimum notionals,
+   without submitting orders or creating a journal. Run during trading hours.
+
+   The core automatically renews and atomically saves rotated access and refresh
+   tokens. The token file must persist across restarts, be mode 0600 and stay
+   out of Git, Discord, model context and ordinary state-backup exports. Keep
+   a separate secure credential backup or reauthorize if refresh fails. Do
+   not include the one-time code in the running core environment.
+
+The only broker account endpoint is `wss://demo.ctraderapi.com:5036/` (JSON
+Open API); OAuth uses `https://openapi.ctrader.com/apps/token`. The bot has
+no live connection or configurable trading endpoint, and verifies the selected
+account is not live before authorization. It binds the journal to a hash of
+the validated account ID. Do not manually trade or add/remove virtual funds
+while the lab operates. Unexpected positions, pending orders, deposits,
+withdrawals, or account changes block trading. Review broker terms before
+broadcasting broker account summaries across servers.
+
+If an earlier broker was ever activated, stop and audit that account manually;
+preserve its journal and configure a new database path for the new cTrader
+account. There is no automatic migration of balances, positions or orders.
+
+To pause research/orders while keeping chat running, set
+`MINISAGO_FX_LAB_PRACTICE_ENABLED=false` and restart. Disable
+`MINISAGO_FX_LAB_ENABLED` to pause the entire service. Existing demo positions
+remain open and broker-marked; pausing does not close positions or cancel orders.
 
 ## Research and execution
 
@@ -103,9 +157,10 @@ not execution quotes.
 For each new fixing with a verified broker account and fresh market quotes,
 the core claims a research record and dispatches a single low-effort structured
 worker request (maximum 1,500 output tokens). The worker receives the ECB
-research and sanitized broker snapshot, no chat history, tools, browser,
-broker credentials or raw broker quotes. It proposes BUY or SELL with a
-currency and integer USD notional from $1 to $1,000, or HOLD with $0 and no
+research and sanitized broker snapshot, including estimated minimum order
+notionals; it has no chat history, tools, browser, broker credentials or raw
+broker quotes. It proposes BUY or SELL with a
+currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
 currency, plus a short public rationale. It cannot set execution price, bypass
 risk controls, trade on chat requests, or submit orders. Future, regressed,
 invalid or more-than-one-UTC-calendar-day-old reference fixings block new
@@ -119,7 +174,10 @@ market order for that fixing, immediately after the proposal rather than
 assuming a fill at the ECB reference rate. The model's requested amount is a
 maximum, not a guaranteed fill. Host rules:
 
-- USD $1–$1,000 requested notional; whole broker base units rounded down;
+- USD $1–$2,000 requested notional; round down to the broker-specific minimum,
+  maximum and step volume (cTrader protocol uses hundredths of a base unit).
+  The larger ceiling accommodates typical 1,000-base-unit FX orders; the 20%
+  exposure rule still limits the actual order. If no valid increment fits, HOLD;
 - new purchases limited to 20% of reserved capital per currency and 50% total,
   using the lower of NAV, broker balance and $10,000, with a 1% reserve;
 - no new purchases if observed NAV is more than 10% below its observed
@@ -128,13 +186,17 @@ maximum, not a guaranteed fill. Host rules:
   USD-base positions to express **long JPY/CHF exposure**, not short foreign
   currency. Broker margin mechanics still apply; notional limits are intended
   to avoid effective leverage (market movements may cause exposure drift).
-- live quotes must be tradeable, at most 60 seconds old and have a spread
-  no wider than 0.5%; the order is fill-or-kill with a 0.1% adverse price bound,
-  and the decision expires after five minutes. The broker can reject/cancel it,
-  including for instrument constraints. No replacement orders are submitted.
+- both bid and ask must be timestamped live broker quotes no more than 60 seconds
+  old with a spread no wider than 0.5%; opening orders are fill-or-kill
+  market-range orders with a 0.1% slippage limit. Reduction uses the broker
+  close-position operation on a specific existing position, which cannot
+  establish an opposing position but does not support a price bound. The
+  decision expires after five minutes. No replacement orders are submitted.
 
-The broker provides actual practice fill transactions, spread costs,
-commissions, financing, realized/unrealized P/L and NAV; its simulated
+The broker provides actual practice order/deal IDs, filled notional,
+deal commission, closed gross P/L and swap, current balance and net unrealized
+P/L. Net balance change includes realized costs; equity is broker balance plus
+broker net unrealized P/L, not a simulated local ledger; its simulated
 execution can still differ from real trading. The lab publishes proposal and
 broker result separately and compares NAV with USD cash (no interest) and a
 cost-free passive 50% USD / 50% equal-weight FX reference index. The benchmark
@@ -177,14 +239,17 @@ transactions and account snapshots in `broker_journal`. Any earlier local
 simulator `journal` table is retained as historical data only; no simulated
 cash, positions or proposals are migrated into the broker account.
 
-An order intent with a deterministic broker client ID is committed before
-the single POST. If a response is lost, the hourly cycle reconciles the same
-client ID and verifies its transaction and resulting positions; it never
-reposts an uncertain order. Until an outstanding order is confirmed filled
-or cancelled (or definitively rejected), all further research and submissions
-are paused. A crash before intent creation skips that fixing. A 404 during
-lookup is not proof that an order was never sent. If reconciliation remains
-unresolved, pause the service and audit the exact client ID in the practice
+An order intent is committed before the single execution request. Opening
+orders use a deterministic client order ID. The close-position API does not
+accept a client order ID, so reductions are reconciled by a unique closing
+order matching position ID, direction, volume and submission window. The
+hourly cycle verifies broker order history, deals and resulting positions;
+it never resubmits an uncertain order. Until an outstanding order is confirmed
+filled, cancelled or definitively rejected, all further research and submissions
+are paused. A crash before intent creation skips that fixing. An empty or
+incomplete history result is not proof that an order was never sent. Unexpected
+partial executions remain unresolved for manual review. If reconciliation remains
+unresolved, pause the service and audit the recorded order intent in the demo
 account and journal; do not clear the pending record unless broker history
 and positions confirm the outcome. Preserve the database and contact the
 operator to resolve unexpected state rather than resetting it.
@@ -192,7 +257,7 @@ operator to resolve unexpected state rather than resetting it.
 Delivery claims prevent duplicate reports and relay messages; relay claims
 expire after two days during active cycles. The existing subscriptions JSON
 stores channel IDs. The database contains practice account data and a hashed
-account binding, not credentials or chat bodies. Run one active core per
+account binding, not credentials or chat bodies. OAuth tokens live in the separate private token file. Run one active core per
 bot token and database. Use SQLite's backup API or stop core and copy the
 database with its WAL state; include it in the deployment state-backup
 allowlist before enabling.

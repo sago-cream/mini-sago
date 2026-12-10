@@ -806,7 +806,7 @@ export const FEATURES = [
         section: 'discord',
         title: '外匯模擬研究室',
         description:
-            '共同管理一個 OANDA 虛擬美元券商練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
+            '共同管理一個 cTrader 虛擬美元券商練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
         channel: 'fx-lab',
         messages: [
             {
@@ -815,11 +815,11 @@ export const FEATURES = [
             },
             {
                 author: 'sago',
-                text: 'FX Lab · OANDA practice · ECB research 2026-12-09\nPre-decision broker NAV $10,000.00 (+0.00%)\nBenchmarks: USD cash $10,000 (0%); passive reference basket $10,000.00 (+0.00%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nProposal: HOLD\nProposal rationale: Research worker offline; no order.',
+                text: 'FX Lab · cTrader demo · ECB research 2026-12-09\nPre-decision broker NAV $10,000.00 (+0.00%)\nBenchmarks: USD cash $10,000 (0%); passive reference basket $10,000.00 (+0.00%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nProposal: HOLD\nProposal rationale: Research worker offline; no order.',
             },
             {
                 author: 'sago',
-                text: 'FX Lab · OANDA practice · 2026-12-09\nHOLD — No trade proposed.\nDemo NAV $10,000.00 · balance $10,000.00 · return 0.00%\nGross exposure $0.00 · drawdown 0.00%.',
+                text: 'FX Lab · cTrader demo · 2026-12-09\nHOLD — No trade proposed.\nDemo equity $10,000.00 · balance $10,000.00 · return 0.00%\nGross exposure $0.00 · drawdown 0.00%.',
             },
             {
                 author: 'user',

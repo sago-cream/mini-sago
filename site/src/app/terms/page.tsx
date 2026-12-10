@@ -54,7 +54,7 @@ export default function TermsPage() {
             <section>
                 <h2>FX Lab 模擬研究室</h2>
                 <p>
-                    FX Lab 僅供教育與實驗，使用 OANDA
+                    FX Lab 僅供教育與實驗，使用 cTrader
                     券商練習帳戶的虛擬資金；不會連接真實交易端點或操作真實資金。
                     模擬報酬不代表未來表現，也不構成投資建議。
                     共享頻道的訊息、顯示名稱與頭像會同步至其他參與伺服器；請遵守各伺服器規則，勿分享私人資料。
