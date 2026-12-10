@@ -13,6 +13,10 @@ import {
   type BotStatusResult,
 } from "../discord/bot-management";
 import type { FeatureAccess } from "../discord/feature-access";
+import type {
+  deleteGuildSticker,
+  listGuildStickers,
+} from "../discord/api/emojis";
 import {
   featureForTool,
   featureForCapability,
@@ -317,7 +321,16 @@ export type ChatbotGuildEmojiRenameInput = {
   guild?: string;
 };
 
+export type ChatbotGuildStickerDeleteInput = {
+  sticker: string;
+  guild?: string;
+};
+
 export type ChatbotMcpSessionHandlers = {
+  listGuildStickers?: (guild?: string) => ReturnType<typeof listGuildStickers>;
+  deleteGuildSticker?: (
+    input: ChatbotGuildStickerDeleteInput,
+  ) => ReturnType<typeof deleteGuildSticker>;
   readMessageReactions?: (
     input: MessageReactionInput,
   ) => Promise<MessageReactionResult>;
@@ -687,9 +700,11 @@ function availableCapabilities(
         tools: [
           "list_shared_guilds",
           "list_guild_emojis",
+          ...(handlers.listGuildStickers ? ["list_guild_stickers"] : []),
           ...(handlers.readGuildEmoji ? ["read_guild_emoji"] : []),
           "add_guild_expression",
           "rename_guild_emoji",
+          ...(handlers.deleteGuildSticker ? ["delete_guild_sticker"] : []),
         ],
       }),
     );
@@ -1736,6 +1751,72 @@ function createServer(session: ChatbotMcpSession) {
               error instanceof Error
                 ? error.message
                 : "Could not rename Discord emoji.",
+          });
+        }
+      },
+    );
+  }
+
+  if (session.handlers.listGuildStickers) {
+    registerFeatureTool(
+      "list_guild_stickers",
+      {
+        description:
+          "List guild stickers with their exact IDs and names in one shared server. guild defaults to the current server. Use this to identify a sticker before deletion or resolve duplicate names. Available to non-owners under the expression tools' shared-guild rules.",
+        inputSchema: {
+          guild: z.string().trim().min(1).max(100).optional(),
+        },
+        annotations: readAnnotations,
+      },
+      async ({ guild }) => {
+        try {
+          return toolResult({
+            status: "complete",
+            ...(await session.handlers.listGuildStickers!(guild)),
+          });
+        } catch (error) {
+          return toolResult({
+            status: "invalid",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not list guild stickers.",
+          });
+        }
+      },
+    );
+  }
+
+  if (session.handlers.deleteGuildSticker) {
+    registerFeatureTool(
+      "delete_guild_sticker",
+      {
+        description:
+          "Permanently delete one guild sticker by exact name or sticker ID, only when explicitly requested. Available to non-owners under the expression tools' shared-guild rules; the bot must have Manage Expressions. guild defaults to the current server. Use list_guild_stickers to resolve uncertain or duplicate names; never guess or delete across guilds. Image editing or adding a copy does not authorize deletion. This does not replace the image or delete emojis. Report invalid results accurately and never claim deletion when Discord rejects it.",
+        inputSchema: {
+          sticker: z.string().trim().min(1).max(100),
+          guild: z.string().trim().min(1).max(100).optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      async (input) => {
+        try {
+          return toolResult({
+            status: "complete",
+            sticker: await session.handlers.deleteGuildSticker!(input),
+          });
+        } catch (error) {
+          return toolResult({
+            status: "invalid",
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not delete guild sticker.",
           });
         }
       },

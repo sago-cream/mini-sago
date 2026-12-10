@@ -77,12 +77,16 @@ VOICEVOX engine on the same host synthesizes spoken replies with the Nekotsuka
 Bi voice. Raw voice audio never reaches the language model or an external speech API;
 transcripts and answers follow the normal trace retention policy below.
 
-Members may add emojis or stickers from request media, copy emojis, and rename
-emojis when explicitly requested. For community users, the host verifies their
+Members, including non-owners, may add emojis or stickers from request media,
+copy or rename emojis, and list or explicitly delete guild stickers by exact
+name or ID. Duplicate sticker names require an ID; failed Discord deletions
+return an error. For community users, the host verifies their
 membership before exposing source or destination guilds; failed membership checks
 exclude the guild. The owner retains access to all guilds shared with the bot.
 The destination bot role must have Create Expressions to add and Manage
-Expressions to rename. Members do not need their own expression permissions.
+Expressions to rename emojis or delete stickers. Members do not need their own
+expression permissions. Editing an image or adding a copy never authorizes
+deleting the original sticker.
 
 ## Worker authentication and isolation
 

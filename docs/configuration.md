@@ -371,6 +371,25 @@ without repeating confirmed deliveries. A new day selects a new word. An
 ambiguous timeout or a crash between sending and checkpointing can still repeat
 an affected delivery.
 
+## Discord sticker management
+
+`custom_expressions` includes `list_guild_stickers` and `delete_guild_sticker`
+for all authorized chatbot members, including non-owners. No new environment
+variables or feature registration are required. Grant the bot Manage Expressions
+in every server where it should delete stickers; Create Expressions alone is
+insufficient for this tool. Requesters do not need their own expression role.
+Community users can target only servers they share with the bot; the owner keeps
+the existing expression tools' access to all of the bot's servers.
+
+Ask “列出這個伺服器的貼圖” or “刪除這個伺服器 ID 為 123456789012345678 的貼圖”.
+The `guild` argument accepts an exact shared-server name or ID and defaults to
+the current server. `sticker` accepts an exact name (case-insensitive) or ID.
+Missing stickers and duplicate names cause an error without deletion; list
+stickers and use an ID to disambiguate. Deletion is permanent and requires an
+explicit request. Image editing or adding an expression does not delete the
+original. This tool deletes guild stickers only; it does not replace their
+images or delete custom emojis.
+
 ## Current deployment-specific defaults
 
 The repository still contains these Hsi-specific defaults:

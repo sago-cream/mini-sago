@@ -46,6 +46,7 @@ import { ChatbotMediaRegistry } from "./media-assets";
 import {
   registerChatbotMcpSession,
   type ChatbotGuildEmojiRenameInput,
+  type ChatbotGuildStickerDeleteInput,
   type ChatbotGuildExpressionInput,
   type ChatbotMcpSessionSnapshot,
   type ChatbotMcpSessionHandlers,
@@ -81,8 +82,10 @@ import {
   addGuildEmojiFromMedia,
   addGuildStickerFromMedia,
   copyGuildEmoji,
+  deleteGuildSticker,
   expressionRequestForMember,
   listGuildEmojis,
+  listGuildStickers,
   listSharedEmojiGuilds,
   renameGuildEmoji,
   type ExpressionFetch,
@@ -1333,6 +1336,17 @@ async function handleChatbotMentionRequest({
                 ),
               listGuildEmojis: (guild: string) =>
                 listGuildEmojis({ guild, discordRequest: expressionRequest }),
+              listGuildStickers: (guild?: string) =>
+                listGuildStickers({
+                  guild: guild ?? message.guild_id!,
+                  discordRequest: expressionRequest,
+                }),
+              deleteGuildSticker: (input: ChatbotGuildStickerDeleteInput) =>
+                deleteGuildSticker({
+                  guild: input.guild ?? message.guild_id!,
+                  sticker: input.sticker,
+                  discordRequest: expressionRequest,
+                }),
               readGuildEmoji: (input: { emoji: string; guild?: string }) =>
                 readGuildEmojiMedia({
                   emoji: input.emoji,

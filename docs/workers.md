@@ -173,6 +173,11 @@ is preserved. The returned `mediaId` can be reused in `add_guild_expression` or
 another edit. Adding an expression still requires an explicit request and the
 bot's destination-server permissions.
 
+`list_guild_stickers` and `delete_guild_sticker` are host-bound expression tools
+available to non-owners too. Deletion needs an explicit request and the bot's
+Manage Expressions permission. Editing an image does not authorize deleting
+the original sticker. See [sticker management](configuration.md#discord-sticker-management).
+
 The host attaches the latest completed generated image to the Discord answer,
 including when it is also added as an emoji or sticker. Chat threads deliver it once, even if the model omits an attachment reference.
 Subsequent requests can reply to that Discord attachment to edit it again.

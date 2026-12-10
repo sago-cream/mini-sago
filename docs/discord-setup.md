@@ -56,7 +56,8 @@ streams complete Japanese sentences to a private VOICEVOX engine, so playback
 can begin before the full reply is ready. The voice credit is
 `VOICEVOX:猫使ビィ`. Create Expressions is needed in every destination guild
 where members may add emoji or stickers. Manage Expressions is needed where
-members may rename emoji. Every chatbot member can request these actions;
+members may rename emoji or delete guild stickers. Every chatbot member,
+including non-owners, can request these actions;
 cross-server operations require membership in both servers shared with MiniSago.
 
 Once joined, MiniSago answers speech while idle without a wake word. During an

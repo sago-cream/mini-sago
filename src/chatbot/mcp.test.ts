@@ -928,8 +928,43 @@ describe("MiniSago MCP server", () => {
   test("exposes the host-bound guild expression suite", async () => {
     const additions: unknown[] = [];
     const renames: unknown[] = [];
+    const deletions: unknown[] = [];
     const session = registerChatbotMcpSession({
       ...handlers(),
+      listGuildStickers: async (guild) => ({
+        guild: {
+          id: "987654321098765432",
+          name: guild ?? "Target",
+          canCreateExpressions: true,
+          canManageExpressions: true,
+        },
+        stickers: [
+          {
+            id: "234567890123456789",
+            name: "WHAT",
+            description: "",
+            tags: "❓",
+            formatType: 1,
+            available: true,
+          },
+        ],
+      }),
+      deleteGuildSticker: async (input) => {
+        deletions.push(input);
+        if (input.sticker === "missing")
+          throw new Error("No guild sticker matched missing.");
+        return {
+          kind: "sticker",
+          id: "234567890123456789",
+          name: "WHAT",
+          guild: {
+            id: "987654321098765432",
+            name: input.guild ?? "Target",
+            canCreateExpressions: true,
+            canManageExpressions: true,
+          },
+        };
+      },
       listSharedGuilds: async () => [
         {
           id: "987654321098765432",
@@ -994,6 +1029,66 @@ describe("MiniSago MCP server", () => {
     });
     const client = await connect(session.token);
     const tools = await client.listTools();
+
+    expect(session.capabilities).toContainEqual(
+      expect.objectContaining({
+        id: "custom_expressions",
+        tools: expect.arrayContaining([
+          "list_guild_stickers",
+          "delete_guild_sticker",
+        ]),
+      }),
+    );
+    expect(
+      tools.tools.find((tool) => tool.name === "delete_guild_sticker")
+        ?.annotations,
+    ).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+    });
+    const stickers = await client.callTool({
+      name: "list_guild_stickers",
+      arguments: {},
+    });
+    expect(stickers.structuredContent).toMatchObject({
+      status: "complete",
+      stickers: [{ name: "WHAT" }],
+    });
+    const deleted = await client.callTool({
+      name: "delete_guild_sticker",
+      arguments: { guild: "Other shared guild", sticker: "234567890123456789" },
+    });
+    expect(deleted.structuredContent).toMatchObject({
+      status: "complete",
+      sticker: { name: "WHAT", guild: { name: "Other shared guild" } },
+    });
+    expect(deletions).toEqual([
+      { guild: "Other shared guild", sticker: "234567890123456789" },
+    ]);
+    for (const args of [
+      {},
+      { sticker: " " },
+      { sticker: "WHAT", guild: " " },
+    ]) {
+      expect(
+        (
+          await client.callTool({
+            name: "delete_guild_sticker",
+            arguments: args,
+          })
+        ).isError,
+      ).toBe(true);
+    }
+    expect(deletions).toHaveLength(1);
+    const failed = await client.callTool({
+      name: "delete_guild_sticker",
+      arguments: { sticker: "missing" },
+    });
+    expect(failed.structuredContent).toEqual({
+      status: "invalid",
+      error: "No guild sticker matched missing.",
+    });
 
     expect(tools.tools.map((tool) => tool.name)).toContain(
       "list_shared_guilds",
@@ -1087,6 +1182,58 @@ describe("MiniSago MCP server", () => {
 
     await client.close();
     session.revoke();
+  });
+
+  test("sticker tools recheck access and preserve listing failures", async () => {
+    let allowed = true;
+    let deletions = 0;
+    const session = registerChatbotMcpSession(
+      {
+        ...handlers(),
+        listGuildStickers: async () => {
+          throw new Error("Discord unavailable");
+        },
+        deleteGuildSticker: async () => {
+          deletions++;
+          throw new Error("Discord 403 Missing Permissions");
+        },
+      },
+      {
+        featureAccess: () => ({
+          available: () => true,
+          allowed: async () => allowed,
+        }),
+      },
+    );
+    const client = await connect(session.token);
+    try {
+      const failed = await client.callTool({
+        name: "list_guild_stickers",
+        arguments: {},
+      });
+      expect(failed.structuredContent).toEqual({
+        status: "invalid",
+        error: "Discord unavailable",
+      });
+      const rejected = await client.callTool({
+        name: "delete_guild_sticker",
+        arguments: { sticker: "WHAT" },
+      });
+      expect(rejected.structuredContent).toEqual({
+        status: "invalid",
+        error: "Discord 403 Missing Permissions",
+      });
+      allowed = false;
+      const forbidden = await client.callTool({
+        name: "delete_guild_sticker",
+        arguments: { sticker: "WHAT" },
+      });
+      expect(forbidden.structuredContent).toEqual({ status: "forbidden" });
+      expect(deletions).toBe(1);
+    } finally {
+      await client.close();
+      session.revoke();
+    }
   });
 
   test("exposes host-bound voice channel actions", async () => {
