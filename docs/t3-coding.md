@@ -59,10 +59,11 @@ if unavailable, report the blocker instead of substituting a T3-only session.
 To start separate work from an existing thread, ask, for example, "open another
 t3 linked dev thread to work on next.js version update" or "另開開發討論串更新
 Next.js". Sago creates a sibling thread in the same parent channel, links its own
-T3 session and worktree, starts the requested work, and posts the new Discord
-thread link in the original conversation. The current project is supplied to the
-router when the new task leaves it implicit; name another registered project to
-switch repositories. Private threads create private siblings and add the owner.
+T3 session and worktree, and starts the requested work in the new thread without
+a separate announcement in the original conversation. The current project is
+supplied to the router when the new task leaves it implicit; name another
+registered project to switch repositories. Private threads create private
+siblings and add the owner.
 Forum and media channels receive a new post with a link to the source request.
 
 The host saves the originating guild, channel, and message separately from the

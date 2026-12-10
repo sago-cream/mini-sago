@@ -742,6 +742,7 @@ test.each([false, true])(
     } as any;
     try {
       if (separate) await f.start();
+      const initialPostCount = f.posts.length;
       const original = f.store.get("discord-thread");
       macAgentBridge.open(socket);
       macAgentBridge.message(
@@ -859,12 +860,14 @@ test.each([false, true])(
           ),
         ).toBe(true);
         expect(
-          f.posts.some(
-            (post) =>
-              post.path === "/channels/discord-thread/messages" &&
-              post.body?.content?.includes("<#sibling>"),
-          ),
-        ).toBe(true);
+          f.posts
+            .slice(initialPostCount)
+            .some(
+              (post) =>
+                post.path === "/channels/discord-thread/messages" &&
+                post.method === "POST",
+            ),
+        ).toBe(false);
         expect(
           f.posts.some((post) =>
             post.path.includes(
@@ -1726,6 +1729,7 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   const { handleChatbotMcpRequest } = await import("./mcp");
   const f = fixture();
   await f.start();
+  const initialPostCount = f.posts.length;
   const discord = (async (path, init) => {
     if (path === "/channels/discord-thread" && !init?.method)
       return { type: 11, parent_id: "parent" };
@@ -1777,6 +1781,27 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
     });
   await request();
   expect(response.result.structuredContent.status).toBe("complete");
+  const siblingId = response.result.structuredContent.threadId;
+  expect(siblingId).toBeTruthy();
+  expect(siblingId).not.toBe("discord-thread");
+  expect(
+    f.posts
+      .slice(initialPostCount)
+      .some(
+        (post) =>
+          post.path === `/channels/${siblingId}/messages` &&
+          post.body?.content?.includes("Open in T3"),
+      ),
+  ).toBe(true);
+  expect(
+    f.posts
+      .slice(initialPostCount)
+      .some(
+        (post) =>
+          post.path === "/channels/discord-thread/messages" &&
+          post.method === "POST",
+      ),
+  ).toBe(false);
   expect(
     (
       await handleChatbotMcpRequest(
