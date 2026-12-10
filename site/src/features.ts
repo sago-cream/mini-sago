@@ -806,7 +806,7 @@ export const FEATURES = [
         section: 'discord',
         title: '外匯模擬研究室',
         description:
-            '共同管理一個虛擬美元帳戶，定期根據 ECB 參考匯率研究、提出模擬交易並公布持倉、費用、報酬與基準比較。',
+            '共同管理一個 OANDA 虛擬美元券商練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
         channel: 'fx-lab',
         messages: [
             {
@@ -815,7 +815,11 @@ export const FEATURES = [
             },
             {
                 author: 'sago',
-                text: 'FX Lab · paper only · ECB 2026-12-09\nEquity $10,000.00 (+0.00%) · USD cash $10,000.00 · fees $0.00\nBenchmarks: USD cash $10,000 (0%); passive basket $9,995.00 (-0.05%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nExecuted: HOLD — No eligible previous order.\nNext proposal: HOLD\nProposal rationale: Research worker offline; no new order.',
+                text: 'FX Lab · OANDA practice · ECB research 2026-12-09\nPre-decision broker NAV $10,000.00 (+0.00%)\nBenchmarks: USD cash $10,000 (0%); passive reference basket $10,000.00 (+0.00%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nProposal: HOLD\nProposal rationale: Research worker offline; no order.',
+            },
+            {
+                author: 'sago',
+                text: 'FX Lab · OANDA practice · 2026-12-09\nHOLD — No trade proposed.\nDemo NAV $10,000.00 · balance $10,000.00 · return 0.00%\nGross exposure $0.00 · drawdown 0.00%.',
             },
             {
                 author: 'user',
@@ -823,7 +827,7 @@ export const FEATURES = [
                 text: '[FX Lab relay • Example Server • server 123456789012345678]\n今天沒有交易，我們可以一起看看研究結果。',
             },
         ],
-        note: '畫面為模擬帳戶與跨服對話範例。需由管理者設定公開頻道與跨服同步公告、Bot 擁有者訂閱並由營運者啟用。無真實資金、槓桿或券商連線。',
+        note: '畫面為模擬帳戶與跨服對話範例。需由管理者設定公開頻道與跨服同步公告、Bot 擁有者訂閱並由營運者啟用。僅透過券商練習 API 操作虛擬資金，限制有效曝險，不連接真實交易帳戶。',
     },
     {
         id: 'coding',

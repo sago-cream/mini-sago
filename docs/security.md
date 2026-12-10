@@ -97,8 +97,12 @@ belong to the bot. Display names and avatars are shared with origin labels;
 the copied messages remain in Discord if the original is edited or deleted.
 The lab database keeps only delivery IDs/status, not chat text or webhook
 tokens. The isolated research job receives public numeric rate observations
-and paper-account snapshots, never messages or privileged tools. The host
-enforces trade size, cash, exposure, price freshness and execution timing.
+and sanitized practice account snapshots, never messages, credentials or privileged tools.
+The core alone holds the practice token and uses a fixed HTTPS practice endpoint
+without redirects. It validates the bound dedicated USD account, quote freshness,
+order sizing, exposure, drawdown and position direction; orders use fill-or-kill
+and price bounds. Durable client-ID claims block replay and unresolved orders
+block further submissions. No real-money endpoint or funding operation exists.
 See [FX Lab](fx-lab.md).
 
 ## Worker authentication and isolation

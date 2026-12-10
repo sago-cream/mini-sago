@@ -38,6 +38,9 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `MINISAGO_FEATURE_AVAILABILITY_FILE`   | No        | Persistent guild and channel feature policy                          |
 | `MINISAGO_FX_LAB_ENABLED`              | No        | Enable paper FX Lab and relay (default false; [setup](fx-lab.md))    |
 | `MINISAGO_FX_LAB_PATH`                 | No        | Persistent FX Lab SQLite journal and delivery state                  |
+| `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable practice-only broker research and execution                   |
+| `MINISAGO_FX_LAB_OANDA_ACCOUNT_ID`     | FX Lab    | Dedicated USD OANDA v20 practice account ID                          |
+| `MINISAGO_FX_LAB_OANDA_TOKEN`          | FX Lab    | Secret practice API token; core only                                 |
 | `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent background-service destinations                           |
 | `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                 |
 | `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                 |

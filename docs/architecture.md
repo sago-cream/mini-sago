@@ -212,8 +212,11 @@ a delayed evaluation may add one validated reaction and never an unsolicited
 reply. Monitors and webhooks use persistent state to avoid duplicate delivery.
 FX Lab uses a single hourly core job and an isolated, owner-bound research
 worker purpose (one small structured proposal per ECB fixing). The core
-persists the paper journal before dispatch and enforces next-fixing execution
-and risk limits; no broker or model tools exist. Opted-in lab channels use
+persists the research journal before dispatch, then sizes and submits a bounded market
+order to the fixed OANDA practice API. Broker-confirmed account state is authoritative;
+no local portfolio or live-trading endpoint exists. Order intent is durable before
+submission and uncertain outcomes reconcile by client order ID without replay. The
+worker has no broker credentials or trading tools. Opted-in lab channels use
 dedicated webhooks to relay human text across servers and skip normal chatbot
 routing. See [FX Lab](fx-lab.md).
 
