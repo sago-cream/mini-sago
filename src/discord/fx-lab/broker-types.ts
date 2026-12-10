@@ -6,24 +6,29 @@ export type BrokerSnapshot = {
   nav: number;
   balance: number;
   unrealizedPl: number;
-  realizedPl: number;
-  financing: number;
-  commission: number;
+  netBalanceChange: number;
+  openSwap: number;
+  openCommission: number;
   grossUsd: number;
   peakNav: number;
-  // Absolute base-instrument units, normalized to long foreign-currency exposure.
+  // Absolute broker base units, normalized to long foreign-currency exposure.
   units: FxPrices;
+  minNotionalUsd: FxPrices;
 };
 export type BrokerIntent = {
   clientId: string;
   currency: FxCurrency;
   instrument: string;
-  units: number;
-  priceBound: string;
-  positionFill: "OPEN_ONLY" | "REDUCE_ONLY";
+  symbolId: number;
+  side: 1 | 2;
+  volume: number; // cTrader hundredths of a base unit
+  positionId?: number; // only for the broker's close-position operation
+  baseSlippagePrice: number;
+  slippageInPoints: number;
   requestedUsd: number;
   estimatedNotionalUsd: number;
   expectedUnits: FxPrices;
+  submittedAt: string;
 };
 export type BrokerRecord = {
   date: string;
@@ -32,15 +37,15 @@ export type BrokerRecord = {
   observedAt: string;
   snapshot?: BrokerSnapshot;
   intent?: BrokerIntent;
-  transactionId?: string;
+  transactionId?: string; // broker order ID
   fill?: {
     time: string;
-    units: number;
+    volume: number;
     vwap: number;
     usdNotional: number;
-    realizedPl: number;
+    dealIds: string[];
+    grossProfit: number;
     commission: number;
-    financing: number;
-    halfSpreadCost: number;
+    swap: number;
   };
 };

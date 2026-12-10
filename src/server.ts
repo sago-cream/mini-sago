@@ -1,6 +1,6 @@
 import { startFxLab } from "./discord/fx-lab/job";
 import { fxLabEnabled } from "./discord/fx-lab/store";
-import { oandaPracticeEnabled } from "./discord/fx-lab/oanda-practice";
+import { ctraderPracticeEnabled } from "./discord/fx-lab/ctrader-transport";
 import { startDeveloperToolSocket } from "./chatbot/developer-tools";
 import { startDeveloperThreadRelay } from "./chatbot/chatbot";
 import { startCcxpAuthNotificationMonitor } from "./discord/jobs/ccxp-auth-notifications";
@@ -54,7 +54,7 @@ function buildHealthResponse() {
         githubWebhook: isGithubWebhookConfigured(),
         macBridge: macAgentBridge.isConfigured(),
         fxLab: fxLabEnabled(),
-        fxLabPractice: oandaPracticeEnabled(),
+        fxLabPractice: ctraderPracticeEnabled(),
         t3Coding: Boolean(process.env.MINISAGO_T3_URL?.trim()),
       },
       workers: macAgentBridge.getWorkerSummary(),

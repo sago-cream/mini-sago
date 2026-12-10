@@ -18,7 +18,8 @@
     "scripts/deploy-socket.ts",
     "scripts/deploy-ci.ts",
     "scripts/deployment-mcp.ts",
-    "scripts/chatbot-mcp.ts"
+    "scripts/chatbot-mcp.ts",
+    "scripts/fx-lab-ctrader-auth.ts"
   ],
   "exclude": ["node_modules"]
 }

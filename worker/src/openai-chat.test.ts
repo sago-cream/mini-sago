@@ -650,6 +650,7 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       expect(body.max_output_tokens).toBe(1500);
       expect(body.reasoning.effort).toBe("low");
       expect(body.instructions).toContain("broker practice FX account");
+      expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(2000);
       expect(JSON.stringify(body.input)).toContain("2026-06-25");
       return streamResponse(answer(JSON.stringify(decision)));
     },

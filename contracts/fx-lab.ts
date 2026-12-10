@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const FX_CURRENCIES = ["EUR", "JPY", "GBP", "CHF"] as const;
 export type FxCurrency = (typeof FX_CURRENCIES)[number];
-export const MAX_FX_TRADE_USD = 1000;
+export const MAX_FX_TRADE_USD = 2000;
 export const fxDecisionSchema = z
   .object({
     action: z.enum(["hold", "buy", "sell"]),

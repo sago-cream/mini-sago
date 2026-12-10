@@ -1,9 +1,9 @@
+import { ctraderDemoConfig } from "./ctrader-transport";
 import {
-  OandaPracticeClient,
+  CTraderDemoClient,
   PracticeAccount,
   formatPracticeReport,
-  oandaPracticeConfig,
-} from "./oanda-practice";
+} from "./ctrader-demo";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import { randomUUID } from "node:crypto";
 import {
@@ -72,7 +72,7 @@ export function formatFxReport(record: FxJournal) {
     record.research;
   const result = (value: number) => percent((value / INITIAL_USD - 1) * 100);
   return [
-    `**FX Lab · OANDA practice · ECB research ${fixing.date}**`,
+    `**FX Lab · cTrader demo · ECB research ${fixing.date}**`,
     `Observed ${record.observedAt} | Reference rates are research data, not execution quotes.`,
     `Pre-decision broker NAV $${usd(record.account.nav)} (${result(record.account.nav)})`,
     `Benchmarks: USD cash $10,000 (0%); passive reference basket $${usd(record.benchmark)} (${result(record.benchmark)})`,
@@ -142,7 +142,7 @@ export async function runFxCycle(deps: Dependencies) {
   if (!broker) {
     await fanOut(
       `practice-config:${now().toISOString().slice(0, 10)}`,
-      "**FX Lab · HOLD** — OANDA practice account is not enabled or configured. No broker orders or model calls.",
+      "**FX Lab · HOLD** — cTrader demo account is not enabled or configured. No broker orders or model calls.",
     );
     return;
   }
@@ -286,6 +286,7 @@ export function startFxLab() {
   const tick = async () => {
     if (running || !fxLabEnabled()) return;
     running = true;
+    let broker: PracticeAccount | undefined;
     try {
       const configured = () =>
         fxLabEnabled()
@@ -306,15 +307,17 @@ export function startFxLab() {
         configured().filter((d) => valid.has(d.channelId));
       if (!destinations().length) return;
       const store = getFxLabStore();
-      let broker: PracticeAccount | undefined;
       try {
-        const config = oandaPracticeConfig();
-        if (config)
-          broker = new PracticeAccount(
-            new OandaPracticeClient(config),
-            store,
-            () => new Date(),
-          );
+        const config = ctraderDemoConfig();
+        if (config) {
+          const client = new CTraderDemoClient(config);
+          if (
+            store.brokerBinding() &&
+            store.brokerBinding() !== client.fingerprint
+          )
+            throw new Error("Practice account differs from bound journal.");
+          broker = new PracticeAccount(client, store, () => new Date());
+        }
       } catch {
         console.warn("FX Lab practice configuration incomplete.");
       }
@@ -332,6 +335,7 @@ export function startFxLab() {
     } catch {
       console.error("FX Lab cycle failed; no further transactions this cycle.");
     } finally {
+      broker?.close();
       running = false;
     }
   };

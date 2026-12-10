@@ -11,7 +11,7 @@ export const MANAGED_SERVICE_DEFINITIONS = {
   x_posts_thsottiaux: "@thsottiaux X subscription",
   x_posts_hololive_dreams: "@hololive_dreams X subscription",
   toefl_vocab: "Daily TOEFL vocabulary",
-  fx_lab: "FX Lab (OANDA practice account and cross-server chat)",
+  fx_lab: "FX Lab (cTrader demo account and cross-server chat)",
 } as const;
 
 export type ManagedServiceId = keyof typeof MANAGED_SERVICE_DEFINITIONS;

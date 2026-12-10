@@ -49,9 +49,10 @@ function demoSnapshot(): BrokerSnapshot {
     nav: INITIAL_USD,
     balance: INITIAL_USD,
     unrealizedPl: 0,
-    realizedPl: 0,
-    financing: 0,
-    commission: 0,
+    netBalanceChange: 0,
+    openSwap: 0,
+    openCommission: 0,
+    minNotionalUsd: currencyMap(() => 1000),
     grossUsd: 0,
     peakNav: INITIAL_USD,
     units: currencyMap(() => 0),
@@ -134,7 +135,7 @@ describe("FX Lab reference data and account", () => {
       expect(second.account.nav).toBe(10001);
       expect(second.benchmark).toBeGreaterThan(first.benchmark);
       expect(formatFxReport(second)).toContain("Benchmarks");
-      for (const notionalUsd of [-1, 0, 1001, 1.5])
+      for (const notionalUsd of [-1, 0, 2001, 1.5])
         expect(
           fxDecisionSchema.safeParse({ ...buy, notionalUsd }).success,
         ).toBe(false);
