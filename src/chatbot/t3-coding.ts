@@ -269,6 +269,7 @@ export class DeveloperTaskRegistry {
     job,
     title,
     newThread = false,
+    announceInOrigin = true,
     siblingRequestKey,
     discordRequest: discord,
   }: {
@@ -276,6 +277,7 @@ export class DeveloperTaskRegistry {
     job: OracleAnswerJob;
     title?: string;
     newThread?: boolean;
+    announceInOrigin?: boolean;
     siblingRequestKey?: string;
     discordRequest: DiscordRequest;
   }) {
@@ -370,7 +372,7 @@ export class DeveloperTaskRegistry {
           const initial = `${sessionContext}${prepared.request}\n\nDiscord conversation: ${source}\n\nMiniSago Discord tools: when configured, use minisago_discord_tools with threadId ${session.threadId}, action list first, then call with an authorized tool name and arguments. The proxy binds tools to the original Discord request. If unavailable, report the missing provider/socket setup; do not claim tool access.`;
           await this.send(task, message.id, prepared, discord, initial);
           await this.sync(task, discord);
-          if (threadId !== message.channel_id && newThread)
+          if (threadId !== message.channel_id && newThread && announceInOrigin)
             await discord(`/channels/${message.channel_id}/messages`, {
               method: "POST",
               body: messageBody(
