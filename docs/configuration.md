@@ -707,4 +707,7 @@ pauses this automation along with daily digests.
 bot and selects the socket for `bun scripts/chatbot-mcp.ts` on the T3 host. Use an
 absolute path, a dedicated shared directory and the same UID (socket mode 0600).
 Do not share bot state, credentials, the Docker socket or the deployment socket.
-See [provider setup](t3-coding.md#discord-chatbot-tools).
+See [provider setup](t3-coding.md#discord-chatbot-tools). The adapter also enables
+`continue_in_chat` for already-authorized ordinary chat work after development.
+No additional socket, worker, environment variable, or Discord credentials are
+required beyond this setup and a connected normal chat worker.

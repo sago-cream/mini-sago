@@ -384,13 +384,18 @@ export const FEATURE_DEFINITIONS = {
   },
   developer_thread_control: {
     description:
-      "Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files.",
+      "Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files. In linked T3 sessions, use continue_in_chat to execute already authorized remaining ordinary chat work with the original requester and origin channel, including media workflows; get_chat_continuation checks response delivery.",
     access: "owner",
     requires: ["A development thread in the current server."],
     capability: {
       id: "developer_thread_control",
       category: "discord",
-      tools: ["open_developer_thread", "end_developer_thread"],
+      tools: [
+        "open_developer_thread",
+        "end_developer_thread",
+        "continue_in_chat",
+        "get_chat_continuation",
+      ],
     },
   },
   channel_quiet_mode: {
@@ -502,7 +507,7 @@ export const FEATURE_DEFINITIONS = {
   },
   repository_work: {
     description:
-      "Start an owner-only coding session in a registered T3 project, using replied-to messages, forwarded content, and screenshots to identify the work. Forwarded text, link previews, stickers, and attachments remain available in follow-ups, including forwards without accompanying text. Discord answers to single native task questions include forwarded and replied-to text context. Continue the same session from Discord or T3, using the project’s normal model, instructions, skills, tools, and permission mode. Opening another thread in a coding conversation defaults to a MiniSago Discord dev thread linked to T3, never a standalone T3-only thread. Explicitly ask to open another coding thread to start a separately linked sibling under the same Discord channel. The starting request preserves its origin guild/channel/message: here means that Discord channel, not the new coding thread. Carry origin context into downstream tasks and explicitly send authorized origin-channel announcements there; report unavailable Discord sending tools or credentials without claiming delivery. Discord streams assistant messages and shows plans, errors, and approvals as cards. Native questions, including async requests, use owner-only Discord forms with choice menus and free-text answers; partial multi-question answers survive bot restarts. Single questions also accept replies when no other request is pending. Discord provides stop, status, and end controls. T3 handles code changes, checks, commits, pull requests, and authorized merges and deployment. Answer native approval requests in T3.",
+      "Start an owner-only coding session in a registered T3 project, using replied-to messages, forwarded content, and screenshots to identify the work. Forwarded text, link previews, stickers, and attachments remain available in follow-ups, including forwards without accompanying text. Discord answers to single native task questions include forwarded and replied-to text context. Continue the same session from Discord or T3, using the project’s normal model, instructions, skills, tools, and permission mode. Opening another thread in a coding conversation defaults to a MiniSago Discord dev thread linked to T3, never a standalone T3-only thread. Explicitly ask to open another coding thread to start a separately linked sibling under the same Discord channel. The starting request preserves its origin guild/channel/message: here means that Discord channel, not the new coding thread. Carry origin context into downstream tasks and explicitly send authorized origin-channel announcements there; report unavailable Discord sending tools or credentials without claiming delivery. Discord streams assistant messages and shows plans, errors, and approvals as cards. Native questions, including async requests, use owner-only Discord forms with choice menus and free-text answers; partial multi-question answers survive bot restarts. Single questions also accept replies when no other request is pending. Discord provides stop, status, and end controls. T3 handles code changes, checks, commits, pull requests, and authorized merges and deployment. With the private Discord tool adapter configured, hand already authorized remaining ordinary chat and media tasks to the normal chat worker using continue_in_chat; it replies in the origin channel without another user message. Answer native approval requests in T3.",
     access: "owner",
     capability: { id: "repository_work", category: "development" },
   },

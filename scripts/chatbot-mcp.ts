@@ -9,7 +9,7 @@ export function createChatbotProxy(socket: string) {
     "minisago_discord_tools",
     {
       description:
-        "Call MiniSago Discord chatbot tools for a linked owner development thread. Use its exact T3 thread ID from the host instructions. First use action=list to discover the current authorized tool schemas, then action=call with name and arguments. Authorization and original Discord scope are rebuilt on every call. Never guess a different thread ID. open_developer_thread creates a real Discord sibling linked to T3 and preserves this session.",
+        "Call MiniSago Discord chatbot tools for a linked owner development thread. Use its exact T3 thread ID from the host instructions. First use action=list to discover the current authorized tool schemas, then action=call with name and arguments. Authorization and original Discord scope are rebuilt on every call. Never guess a different thread ID. open_developer_thread creates a real Discord sibling linked to T3 and preserves this session. continue_in_chat delegates already authorized remaining chat or media work to the normal chat worker; get_chat_continuation checks its origin-channel response delivery.",
       inputSchema: {
         threadId: z.string().min(1).max(500),
         action: z.enum(["list", "call"]),
