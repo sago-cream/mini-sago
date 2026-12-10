@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fxDecisionSchema, type FxDecision } from "../../../contracts/fx-lab";
-import { hold, INITIAL_USD, markAccount } from "./account";
+import { hold, INITIAL_USD } from "./account";
 import {
   currencyMap,
   DAY_MS,
@@ -14,6 +14,8 @@ import {
 } from "./rates";
 import { FxLabStore } from "./store";
 import { formatFxReport, runFxCycle } from "./job";
+import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
+import type { FxJournal } from "./account";
 import {
   FX_LAB_TOPIC,
   FxRelayQueue,
@@ -37,8 +39,42 @@ const observed = (date: string) => new Date(date + "T17:00:00Z");
 const buy: FxDecision = {
   action: "buy",
   currency: "EUR",
+  notionalUsd: 1000,
   rationale: "EUR was stronger across 5 and 20 observations.",
 };
+
+function demoSnapshot(): BrokerSnapshot {
+  return {
+    observedAt: observed("2026-06-25").toISOString(),
+    nav: INITIAL_USD,
+    balance: INITIAL_USD,
+    unrealizedPl: 0,
+    realizedPl: 0,
+    financing: 0,
+    commission: 0,
+    grossUsd: 0,
+    peakNav: INITIAL_USD,
+    units: currencyMap(() => 0),
+  };
+}
+function mockBroker(store: FxLabStore, onExecute = () => {}) {
+  return {
+    prepare: async () => demoSnapshot(),
+    reconcile: async () => undefined,
+    execute: async (record: FxJournal): Promise<BrokerRecord> => {
+      onExecute();
+      const result: BrokerRecord = {
+        date: record.research.fixing.date,
+        status: "hold",
+        reason: "Mock broker",
+        observedAt: record.observedAt,
+        snapshot: record.account,
+      };
+      store.claimBroker(result);
+      return result;
+    },
+  };
+}
 
 describe("FX Lab reference data and account", () => {
   test("converts ECB EUR-based data to USD price per currency and computes dated returns", () => {
@@ -67,102 +103,67 @@ describe("FX Lab reference data and account", () => {
     ).toThrow();
   });
 
-  test("fills only at the subsequent fixing, observes fees, marks holdings and benchmarks", () => {
+  test("journals broker snapshots, proposal sizes and reference benchmarks without local fills", () => {
     const store = new FxLabStore(":memory:");
     try {
-      const first = store.begin(history("2026-06-25"), observed("2026-06-25"))!;
-      expect(first.equity).toBe(INITIAL_USD);
-      expect(first.execution.action).toBe("hold");
-      store.finish("2026-06-25", buy, observed("2026-06-25"));
+      const first = store.begin(
+        history("2026-06-25"),
+        observed("2026-06-25"),
+        demoSnapshot(),
+      )!;
+      expect(first.account.nav).toBe(INITIAL_USD);
+      expect(first.benchmark).toBe(INITIAL_USD);
+      store.finish(
+        "2026-06-25",
+        { ...buy, notionalUsd: 125 },
+        observed("2026-06-25"),
+      );
+      expect(store.latest()?.decision.notionalUsd).toBe(125);
       expect(
-        store.begin(history("2026-06-25"), observed("2026-06-25")),
+        store.begin(
+          history("2026-06-25"),
+          observed("2026-06-25"),
+          demoSnapshot(),
+        ),
       ).toBeUndefined();
       const second = store.begin(
         history("2026-06-26", 1.2),
         observed("2026-06-26"),
+        { ...demoSnapshot(), nav: 10001 },
       )!;
-      expect(second.execution).toMatchObject({
-        action: "buy",
-        currency: "EUR",
-        usd: 1000,
-        fee: 1,
-      });
-      expect(second.account.cash).toBe(8999);
-      expect(second.account.units.EUR).toBeCloseTo(1000 / 1.2);
-      expect(second.equity).toBeCloseTo(9999);
+      expect(second.account.nav).toBe(10001);
       expect(second.benchmark).toBeGreaterThan(first.benchmark);
-      store.finish(
-        "2026-06-26",
-        { ...buy, action: "sell" },
-        observed("2026-06-26"),
-      );
-      const third = store.begin(
-        history("2026-06-27", 1.1),
-        observed("2026-06-27"),
-      )!;
-      expect(third.execution.action).toBe("sell");
-      expect(third.account.units.EUR).toBeLessThan(0.01);
-      expect(third.account.cash).toBeLessThan(INITIAL_USD);
-      expect(third.account.fees).toBeGreaterThan(1);
-      expect(formatFxReport(third)).toContain("Benchmarks");
+      expect(formatFxReport(second)).toContain("Benchmarks");
+      for (const notionalUsd of [-1, 0, 1001, 1.5])
+        expect(
+          fxDecisionSchema.safeParse({ ...buy, notionalUsd }).success,
+        ).toBe(false);
+      expect(
+        fxDecisionSchema.safeParse({ ...buy, action: "hold" }).success,
+      ).toBe(false);
+      expect(fxDecisionSchema.safeParse(hold("No trade")).success).toBe(true);
     } finally {
       store.close();
     }
   });
 
-  test("enforces concentration, total exposure, cash, drawdown, no short, and expiry", () => {
-    const before = markAccount(
-      undefined,
-      history("2026-06-25"),
-      observed("2026-06-25"),
-    );
-    before.pending = false;
-    before.decision = buy;
-    before.decidedAt = observed("2026-06-25").toISOString();
-    const next = () =>
-      markAccount(before, history("2026-06-26"), observed("2026-06-26"));
-    before.account.units.EUR = 2000 / 1.1;
-    before.account.cash = 8000;
-    expect(next().execution.action).toBe("hold");
-    before.account.units = currencyMap(() => 0);
-    before.account.units.GBP = 4000;
-    before.account.cash = 5000;
-    expect(next().execution.action).toBe("hold");
-    before.account.units = currencyMap(() => 0);
-    before.account.cash = 100;
-    before.account.peak = 10_000;
-    expect(next().execution.reason).toContain("Drawdown");
-    before.account.peak = 100;
-    expect(next().account.cash).toBeGreaterThanOrEqual(0);
-    before.decision = { ...buy, action: "sell" };
-    expect(next().execution.action).toBe("hold");
-    before.decision = buy;
-    expect(
-      markAccount(before, history("2026-06-27"), observed("2026-06-27"))
-        .execution.reason,
-    ).toContain("expired");
-    before.decidedAt = observed("2026-06-26").toISOString();
-    expect(next().execution.action).toBe("hold");
-    expect(fxDecisionSchema.safeParse({ ...buy, amount: 100000 }).success).toBe(
-      false,
-    );
-    expect(fxDecisionSchema.safeParse({ ...buy, action: "hold" }).success).toBe(
-      false,
-    );
-  });
-
-  test("persistent claim recovers interrupted model as HOLD without duplicating fills", async () => {
+  test("persistent claim recovers interrupted research without submitting a broker order", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fx-lab-test-"));
     const path = join(dir, "lab.sqlite");
     let store = new FxLabStore(path);
     try {
-      store.begin(history("2026-06-25"), observed("2026-06-25"));
+      store.begin(
+        history("2026-06-25"),
+        observed("2026-06-25"),
+        demoSnapshot(),
+      );
       store.close();
       store = new FxLabStore(path);
       let proposals = 0;
       const reports: string[] = [];
       const deps = {
         store,
+        broker: mockBroker(store),
         destinations: () => [{ guildId: "g", channelId: "c" }],
         now: () => observed("2026-06-25"),
         fetchHistory: async () => history("2026-06-25"),
@@ -177,22 +178,24 @@ describe("FX Lab reference data and account", () => {
       await runFxCycle(deps);
       await runFxCycle(deps);
       expect(proposals).toBe(0);
-      expect(reports.length).toBe(1);
+      expect(reports.length).toBe(2);
       expect(store.latest()?.pending).toBe(false);
       expect(store.latest()?.decision.action).toBe("hold");
+      expect(store.brokerRecord("2026-06-25")?.status).toBe("skipped");
     } finally {
       store.close();
       rmSync(dir, { recursive: true });
     }
   });
 
-  test("invalid proposals become HOLD; pre-send validation is retried without a second model call", async () => {
+  test("invalid proposals become HOLD; pre-send report validation is retried without a second model call", async () => {
     const store = new FxLabStore(":memory:");
-    let available = false;
-    let proposals = 0;
-    let sends = 0;
+    let available = false,
+      proposals = 0,
+      sends = 0;
     const deps = {
       store,
+      broker: mockBroker(store),
       destinations: () => [{ guildId: "g", channelId: "c" }],
       now: () => observed("2026-06-25"),
       fetchHistory: async () => history("2026-06-25"),
@@ -213,24 +216,29 @@ describe("FX Lab reference data and account", () => {
       expect(sends).toBe(0);
       available = true;
       await runFxCycle(deps);
-      expect(sends).toBe(1);
+      expect(sends).toBe(2);
       expect(proposals).toBe(1);
     } finally {
       store.close();
     }
   });
 
-  test("one global model call, independent destination failures, stale feed and no destinations", async () => {
+  test("one global decision and execution, independent destinations, stale feed and disabled broker", async () => {
     const store = new FxLabStore(":memory:");
     const destinations = [
       { guildId: "g1", channelId: "c1" },
       { guildId: "g2", channelId: "c2" },
     ];
-    let proposed = 0;
-    let fetched = 0;
+    let proposed = 0,
+      fetched = 0,
+      executed = 0;
     const delivered: string[] = [];
+    const broker = mockBroker(store, () => {
+      executed++;
+    });
     const deps = {
       store,
+      broker,
       destinations: () => destinations,
       now: () => observed("2026-06-25"),
       fetchHistory: async () => {
@@ -247,13 +255,17 @@ describe("FX Lab reference data and account", () => {
       },
     };
     try {
+      await runFxCycle({ ...deps, broker: undefined });
+      expect(proposed).toBe(0);
+      expect(fetched).toBe(0);
       await runFxCycle(deps);
       await runFxCycle(deps);
       expect(proposed).toBe(1);
-      expect(delivered).toHaveLength(2);
-      await runFxCycle({ ...deps, now: () => observed("2026-07-02") });
+      expect(executed).toBe(1);
+      expect(delivered).toHaveLength(6);
+      await runFxCycle({ ...deps, now: () => observed("2026-06-28") });
       expect(proposed).toBe(1);
-      expect(delivered).toHaveLength(4);
+      expect(delivered).toHaveLength(8);
       expect(store.latest()?.research.fixing.date).toBe("2026-06-25");
       destinations.splice(0);
       await runFxCycle(deps);

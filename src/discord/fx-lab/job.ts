@@ -1,3 +1,10 @@
+import {
+  OandaPracticeClient,
+  PracticeAccount,
+  formatPracticeReport,
+  oandaPracticeConfig,
+} from "./oanda-practice";
+import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import { randomUUID } from "node:crypto";
 import {
   FX_CURRENCIES,
@@ -14,6 +21,7 @@ import { hold, INITIAL_USD, type FxJournal } from "./account";
 import { isFxLabChannel, verifyPublicChannel } from "./channel";
 import {
   ECB_REFERENCE,
+  DAY_MS,
   fetchEcbHistory,
   validateFreshFixing,
   type FxFixing,
@@ -37,9 +45,7 @@ async function propose(
       request: JSON.stringify({
         research: record.research,
         account: record.account,
-        equity: record.equity,
         benchmark: record.benchmark,
-        execution: record.execution,
       }),
       messages: [],
     },
@@ -64,27 +70,33 @@ const safeRationale = (value: string) =>
 export function formatFxReport(record: FxJournal) {
   const { fixing, fiveDate, twentyDate, fiveChangePct, twentyChangePct } =
     record.research;
-  const trades = record.execution;
   const result = (value: number) => percent((value / INITIAL_USD - 1) * 100);
   return [
-    `**FX Lab · paper only · ECB ${fixing.date}**`,
-    `Observed ${record.observedAt} | Reference rates, not live quotes.`,
-    `Equity **$${usd(record.equity)}** (${result(record.equity)}) · USD cash $${usd(record.account.cash)} · fees $${usd(record.account.fees)}`,
-    `Benchmarks: USD cash $10,000 (0%); passive basket $${usd(record.benchmark)} (${result(record.benchmark)})`,
-    `Drawdown: ${percent((record.equity / record.account.peak - 1) * 100)}`,
+    `**FX Lab · OANDA practice · ECB research ${fixing.date}**`,
+    `Observed ${record.observedAt} | Reference rates are research data, not execution quotes.`,
+    `Pre-decision broker NAV $${usd(record.account.nav)} (${result(record.account.nav)})`,
+    `Benchmarks: USD cash $10,000 (0%); passive reference basket $${usd(record.benchmark)} (${result(record.benchmark)})`,
     `**Research** (USD per unit; change vs ${fiveDate} / ${twentyDate})`,
     ...FX_CURRENCIES.map(
       (currency) =>
-        `${currency}: ${fixing.prices[currency].toPrecision(6)} · ${percent(fiveChangePct[currency])} / ${percent(twentyChangePct[currency])} · holding ${record.account.units[currency].toFixed(4)} ($${usd(record.account.units[currency] * fixing.prices[currency])})`,
+        `${currency}: ${fixing.prices[currency].toPrecision(6)} · ${percent(fiveChangePct[currency])} / ${percent(twentyChangePct[currency])}`,
     ),
-    `**Executed:** ${trades.action.toUpperCase()}${trades.currency ? ` ${trades.currency} $${usd(trades.usd!)} (fee $${usd(trades.fee!)})` : ""} — ${trades.reason}`,
-    `**Next proposal:** ${record.decision.action.toUpperCase()}${record.decision.currency ? " " + record.decision.currency : ""} (next eligible fixing; host risk checks apply)`,
+    `**Proposal:** ${record.decision.action.toUpperCase()}${record.decision.currency ? " " + record.decision.currency + " $" + usd(record.decision.notionalUsd) : ""} (host risk checks apply)`,
     `**Proposal rationale:** ${safeRationale(record.decision.rationale)}`,
-    `Sources: <${ECB_REFERENCE}> • <${record.research.source}>\nSimulation, not investment advice.`,
+    `Sources: <${ECB_REFERENCE}> • <${record.research.source}>\nPractice only, not investment advice.`,
   ].join("\n");
 }
 
+type PracticeWorkflow = {
+  prepare: () => Promise<BrokerSnapshot>;
+  execute: (
+    record: FxJournal,
+    canSubmit: () => boolean,
+  ) => Promise<BrokerRecord>;
+  reconcile: () => Promise<BrokerRecord | undefined>;
+};
 type Dependencies = {
+  broker?: PracticeWorkflow;
   store: FxLabStore;
   destinations: () => ServiceDestination[];
   fetchHistory: () => Promise<FxFixing[]>;
@@ -126,51 +138,123 @@ export async function runFxCycle(deps: Dependencies) {
     }
   };
   store.pruneRelayClaims(now().getTime());
-  // A crash after claiming a fixing may have made a model call. Recover as HOLD, never repeat it.
-  const interrupted = store.latest();
-  if (interrupted?.pending)
-    store.finish(interrupted.research.fixing.date, interrupted.decision, now());
+  const broker = deps.broker;
+  if (!broker) {
+    await fanOut(
+      `practice-config:${now().toISOString().slice(0, 10)}`,
+      "**FX Lab · HOLD** — OANDA practice account is not enabled or configured. No broker orders or model calls.",
+    );
+    return;
+  }
+  // Reconcile ambiguous broker orders before ever starting new research.
+  const reconciled = await broker.reconcile();
+  if (reconciled) {
+    await fanOut(
+      `practice:${reconciled.date}:${reconciled.status}`,
+      formatPracticeReport(reconciled),
+    );
+    if (reconciled.status === "pending") {
+      const current = store.latest();
+      if (current && !current.pending)
+        await fanOut(
+          `practice-research:${current.research.fixing.date}`,
+          formatFxReport(current),
+        );
+      return;
+    }
+  }
+  // Claiming a fixing precedes a model call. An interrupted cycle never replays a proposal or order.
+  let latest = store.latest();
+  if (latest?.pending)
+    latest =
+      store.finish(latest.research.fixing.date, latest.decision, now()) ??
+      latest;
+  if (latest && !store.brokerRecord(latest.research.fixing.date)) {
+    store.claimBroker({
+      date: latest.research.fixing.date,
+      status: "skipped",
+      reason: "Research cycle interrupted before broker submission; no replay.",
+      observedAt: now().toISOString(),
+      snapshot: latest.account,
+    });
+  }
   let history: FxFixing[];
   try {
     history = await deps.fetchHistory();
     validateFreshFixing(history[0]!, now());
-    const latest = store.latest();
     if (latest && history[0]!.date < latest.research.fixing.date)
       throw new Error("Rate feed regressed.");
+    // A new proposal must use a current or previous UTC-date fixing; no weekend catch-up trades.
+    if (
+      Date.parse(now().toISOString().slice(0, 10)) -
+        Date.parse(history[0]!.date) >
+      DAY_MS
+    )
+      throw new Error("Rate feed too old for a new proposal.");
   } catch {
     console.warn(
-      "FX Lab rate feed unavailable, invalid or stale; no orders executed.",
+      "FX Lab reference rates unavailable, invalid or stale; no orders submitted.",
     );
     await fanOut(
       `rate-error:${now().toISOString().slice(0, 10)}`,
-      "**FX Lab · HOLD** — ECB reference rates unavailable, invalid or stale. No orders executed; last valuation is not current. Will check again on the next hourly cycle.",
+      "**FX Lab · HOLD** — ECB reference rates unavailable, invalid or stale. No new orders submitted; will check again hourly.",
     );
     return;
   }
-  const record = store.begin(history, now());
-  if (record) {
-    let decision = hold("No active destination; no new order.");
-    const destination = destinations()[0];
-    if (destination) {
-      try {
-        decision = fxDecisionSchema.parse(
-          await deps.propose(record, destination),
+  if (!latest || latest.research.fixing.date < history[0]!.date) {
+    let account: BrokerSnapshot;
+    try {
+      account = await broker.prepare();
+    } catch {
+      await fanOut(
+        `practice-unavailable:${now().toISOString().slice(0, 10)}`,
+        "**FX Lab · HOLD** — Practice account or live quotes unavailable, or dedicated-account checks failed. No research call or order; will check again hourly.",
+      );
+      console.warn("FX Lab practice account preflight failed.");
+      return;
+    }
+    if (!destinations().length) return;
+    const record = store.begin(history, now(), account);
+    if (record) {
+      let decision = hold("No active destination; no order.");
+      const destination = destinations()[0];
+      if (destination) {
+        try {
+          decision = fxDecisionSchema.parse(
+            await deps.propose(record, destination),
+          );
+        } catch {
+          decision = hold(
+            "Research response invalid or unavailable; no order.",
+          );
+          console.warn("FX Lab research failed; recorded HOLD.");
+        }
+      }
+      if (!destinations().length)
+        decision = hold("Lab has no active destination; no order.");
+      latest = store.finish(record.research.fixing.date, decision, now());
+      if (latest) {
+        // Broker result is journaled before delivery. Only this newly finalized cycle may submit.
+        await broker.execute(latest, () => destinations().length > 0);
+        console.info(
+          `FX Lab practice journal updated for ${record.research.fixing.date}.`,
         );
-      } catch {
-        decision = hold(
-          "Research response invalid or unavailable; no new order.",
-        );
-        console.warn("FX Lab research failed; recorded HOLD.");
       }
     }
-    if (!destinations().length)
-      decision = hold("Lab no longer has an active destination; no new order.");
-    store.finish(record.research.fixing.date, decision, now());
-    console.info(`FX Lab journal updated for ${record.research.fixing.date}.`);
   }
-  const latest = store.latest();
-  if (latest && !latest.pending)
-    await fanOut(latest.research.fixing.date, formatFxReport(latest));
+  latest = store.latest();
+  if (latest && !latest.pending) {
+    await fanOut(
+      `practice-research:${latest.research.fixing.date}`,
+      formatFxReport(latest),
+    );
+    const result = store.brokerRecord(latest.research.fixing.date);
+    if (result)
+      await fanOut(
+        `practice:${result.date}:${result.status}`,
+        formatPracticeReport(result),
+      );
+  }
 }
 
 async function deliverReport(
@@ -221,8 +305,22 @@ export function startFxLab() {
       const destinations = () =>
         configured().filter((d) => valid.has(d.channelId));
       if (!destinations().length) return;
+      const store = getFxLabStore();
+      let broker: PracticeAccount | undefined;
+      try {
+        const config = oandaPracticeConfig();
+        if (config)
+          broker = new PracticeAccount(
+            new OandaPracticeClient(config),
+            store,
+            () => new Date(),
+          );
+      } catch {
+        console.warn("FX Lab practice configuration incomplete.");
+      }
       await runFxCycle({
-        store: getFxLabStore(),
+        store,
+        broker,
         destinations,
         fetchHistory: fetchEcbHistory,
         propose,

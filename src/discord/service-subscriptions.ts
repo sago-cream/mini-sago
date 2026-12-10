@@ -11,7 +11,7 @@ export const MANAGED_SERVICE_DEFINITIONS = {
   x_posts_thsottiaux: "@thsottiaux X subscription",
   x_posts_hololive_dreams: "@hololive_dreams X subscription",
   toefl_vocab: "Daily TOEFL vocabulary",
-  fx_lab: "FX Lab (shared paper account and cross-server chat)",
+  fx_lab: "FX Lab (OANDA practice account and cross-server chat)",
 } as const;
 
 export type ManagedServiceId = keyof typeof MANAGED_SERVICE_DEFINITIONS;
@@ -40,6 +40,7 @@ export type ManagedServiceListing = {
     id: ManagedServiceId;
     name: string;
     enabled?: boolean;
+    practiceEnabled?: boolean;
     destinations: Array<
       ServiceDestination & {
         channelMention: string;
@@ -171,7 +172,11 @@ export function formatManagedServices(
           ? `@${environment.X_POST_HANDLE?.trim() || "thsottiaux"} X subscription (primary)`
           : name,
       ...(id === "fx_lab"
-        ? { enabled: environment.MINISAGO_FX_LAB_ENABLED === "true" }
+        ? {
+            enabled: environment.MINISAGO_FX_LAB_ENABLED === "true",
+            practiceEnabled:
+              environment.MINISAGO_FX_LAB_PRACTICE_ENABLED === "true",
+          }
         : {}),
       destinations: snapshot.services[id].map((destination) => ({
         ...destination,
