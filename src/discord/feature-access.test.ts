@@ -165,6 +165,8 @@ test("expression tools are available to members through the request access mode"
   expect(access.available()).toBe(true);
   expect(await access.allowed()).toBe(true);
   expect(featureForTool("rename_guild_emoji")).toBe("custom_expressions");
+  expect(featureForTool("list_guild_stickers")).toBe("custom_expressions");
+  expect(featureForTool("delete_guild_sticker")).toBe("custom_expressions");
 });
 
 test("guard refreshes membership, applies channel precedence, and fails closed on lookup failure", async () => {

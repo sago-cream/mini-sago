@@ -179,6 +179,90 @@ export function resolveEmoji(emojis: SharedGuildEmoji[], value: string) {
   return matches[0]!;
 }
 
+type GuildSticker = {
+  id: string;
+  name: string;
+  description?: string | null;
+  tags: string;
+  format_type: number;
+  available?: boolean;
+};
+
+export async function listGuildStickers({
+  guild,
+  discordRequest,
+}: {
+  guild: string;
+  discordRequest: DiscordRequest;
+}) {
+  const resolvedGuild = resolveGuild(
+    await listSharedEmojiGuilds(discordRequest),
+    guild,
+  );
+  const stickers = await discordRequest<GuildSticker[]>(
+    `/guilds/${resolvedGuild.id}/stickers`,
+  );
+  return {
+    guild: resolvedGuild,
+    stickers: stickers
+      .map(({ id, name, description, tags, format_type, available }) => ({
+        id,
+        name,
+        description: description ?? "",
+        tags,
+        formatType: format_type,
+        available: available ?? true,
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name)),
+  };
+}
+
+export async function deleteGuildSticker({
+  guild,
+  sticker,
+  discordRequest,
+}: {
+  guild: string;
+  sticker: string;
+  discordRequest: DiscordRequest;
+}) {
+  const resolvedGuild = resolveGuild(
+    await listSharedEmojiGuilds(discordRequest),
+    guild,
+  );
+  if (!resolvedGuild.canManageExpressions) {
+    throw new Error(
+      `You need the Manage Expressions permission in ${resolvedGuild.name}.`,
+    );
+  }
+  const stickers = await discordRequest<GuildSticker[]>(
+    `/guilds/${resolvedGuild.id}/stickers`,
+  );
+  const query = sticker.trim();
+  const matches = stickers.filter((candidate) =>
+    DISCORD_SNOWFLAKE.test(query)
+      ? candidate.id === query
+      : candidate.name.toLocaleLowerCase() === query.toLocaleLowerCase(),
+  );
+  if (matches.length !== 1) {
+    throw new Error(
+      matches.length > 1
+        ? `More than one sticker is named ${query}; use the sticker ID from list_guild_stickers.`
+        : `No guild sticker matched ${query}. Use list_guild_stickers first.`,
+    );
+  }
+  const target = matches[0]!;
+  await discordRequest(`/guilds/${resolvedGuild.id}/stickers/${target.id}`, {
+    method: "DELETE",
+  });
+  return {
+    kind: "sticker" as const,
+    id: target.id,
+    name: target.name,
+    guild: resolvedGuild,
+  };
+}
+
 function imageContentType(media: ExpressionMedia) {
   const declared = media.contentType?.toLocaleLowerCase();
   if (declared && IMAGE_CONTENT_TYPES.has(declared)) return declared;

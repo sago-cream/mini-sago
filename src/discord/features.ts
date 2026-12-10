@@ -415,7 +415,7 @@ export const FEATURE_DEFINITIONS = {
   },
   custom_expressions: {
     description:
-      "List servers shared with the requester and custom emojis, then add, copy, or rename an expression when a member explicitly asks. The bot needs expression permissions in the destination server.",
+      "List servers shared with the requester, custom emojis and guild stickers, then add expressions, copy or rename emojis, or delete a guild sticker when a member explicitly asks. Non-owners may use these tools. The bot needs Create Expressions to add and Manage Expressions to rename emojis or delete stickers. Sticker deletion is permanent; resolve an exact name or ID in the target guild and reject ambiguous names. Image editing preserves the original; never delete a sticker merely to edit or add a copy.",
     access: "request",
     capability: {
       id: "custom_expressions",
@@ -423,9 +423,11 @@ export const FEATURE_DEFINITIONS = {
       tools: [
         "list_shared_guilds",
         "list_guild_emojis",
+        "list_guild_stickers",
         "read_guild_emoji",
         "add_guild_expression",
         "rename_guild_emoji",
+        "delete_guild_sticker",
       ],
     },
   },

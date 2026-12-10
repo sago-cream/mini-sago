@@ -106,6 +106,15 @@ subscriptions remain in their separate destination store.
 See [Configuration](configuration.md#feature-registrations-and-role-filters)
 for filters and [Mail setup](mail.md) for mailbox authorization.
 
+## Expression management
+
+`custom_expressions` uses request access, including for non-owners. Its
+`list_guild_stickers` and `delete_guild_sticker` tools follow the existing
+shared-server membership rules rather than requiring an owner registration.
+Deletion additionally requires the bot's Manage Expressions permission and an
+explicit request for one exact sticker. See
+[sticker management](configuration.md#discord-sticker-management).
+
 ## Bot management
 
 `bot_status` (`update_custom_status`) is an owner-only capability, alongside

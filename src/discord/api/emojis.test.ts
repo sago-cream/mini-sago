@@ -5,14 +5,201 @@ import {
   addGuildEmojiFromMedia,
   addGuildStickerFromMedia,
   copyGuildEmoji,
+  deleteGuildSticker,
   expressionRequestForMember,
   listGuildEmojis,
+  listGuildStickers,
   listSharedEmojiGuilds,
   renameGuildEmoji,
 } from "./emojis";
 
 const CREATE_EXPRESSIONS = (1n << 43n).toString();
 const MANAGE_EXPRESSIONS = (1n << 30n).toString();
+
+describe("guild sticker deletion", () => {
+  const stickers = [
+    {
+      id: "123456789012345678",
+      name: "WHAT",
+      tags: "❓",
+      format_type: 1,
+      available: false,
+    },
+    { id: "234567890123456789", name: "你好 世界", tags: "👋", format_type: 2 },
+  ];
+  const guild = {
+    id: "target",
+    name: "Target",
+    permissions: MANAGE_EXPRESSIONS,
+  };
+
+  test("lists exact IDs and metadata, including unavailable stickers", async () => {
+    const result = await listGuildStickers({
+      guild: "target",
+      discordRequest: async (path) =>
+        (path === "/users/@me/guilds" ? [guild] : stickers) as never,
+    });
+    expect(result.stickers).toContainEqual({
+      id: stickers[0]!.id,
+      name: "WHAT",
+      description: "",
+      tags: "❓",
+      formatType: 1,
+      available: false,
+    });
+  });
+
+  test.each([" what ", "123456789012345678", "你好 世界"])(
+    "deletes only the exact resolved sticker: %s",
+    async (sticker) => {
+      const calls: unknown[] = [];
+      const result = await deleteGuildSticker({
+        guild: "Target",
+        sticker,
+        discordRequest: async (path, options) => {
+          calls.push([path, options]);
+          if (path === "/users/@me/guilds") return [guild] as never;
+          if (options?.method === "DELETE") return undefined as never;
+          return stickers as never;
+        },
+      });
+      const target = stickers[sticker === "你好 世界" ? 1 : 0]!;
+      expect(calls).toEqual([
+        ["/users/@me/guilds", undefined],
+        ["/guilds/target/stickers", undefined],
+        [`/guilds/target/stickers/${target.id}`, { method: "DELETE" }],
+      ]);
+      expect(result).toMatchObject({
+        kind: "sticker",
+        id: target.id,
+        name: target.name,
+        guild: { id: "target" },
+      });
+    },
+  );
+
+  test.each(["WHA", "missing", "999999999999999999", "WHAT"])(
+    "rejects missing or ambiguous names without a write: %s",
+    async (sticker) => {
+      const writes: string[] = [];
+      await expect(
+        deleteGuildSticker({
+          guild: "Target",
+          sticker,
+          discordRequest: async (path, options) => {
+            if (options?.method) writes.push(path);
+            return (
+              path === "/users/@me/guilds"
+                ? [guild]
+                : [
+                    ...stickers,
+                    { ...stickers[0], id: "345678901234567890", name: "what" },
+                  ]
+            ) as never;
+          },
+        }),
+      ).rejects.toThrow(
+        sticker === "WHAT" ? "use the sticker ID" : "No guild sticker matched",
+      );
+      expect(writes).toEqual([]);
+    },
+  );
+
+  test.each(["0", CREATE_EXPRESSIONS])(
+    "requires bot Manage Expressions before fetching stickers: %s",
+    async (permissions) => {
+      const paths: string[] = [];
+      await expect(
+        deleteGuildSticker({
+          guild: "Target",
+          sticker: "WHAT",
+          discordRequest: async (path) => {
+            paths.push(path);
+            return [{ ...guild, permissions }] as never;
+          },
+        }),
+      ).rejects.toThrow("Manage Expressions");
+      expect(paths).toEqual(["/users/@me/guilds"]);
+    },
+  );
+
+  test("accepts bot administrator permission but propagates Discord deletion failure", async () => {
+    await expect(
+      deleteGuildSticker({
+        guild: "Target",
+        sticker: stickers[0]!.id,
+        discordRequest: async (path, options) => {
+          if (path === "/users/@me/guilds")
+            return [{ ...guild, permissions: "8" }] as never;
+          if (options?.method === "DELETE")
+            throw new Error("Discord 403 Missing Permissions");
+          return stickers as never;
+        },
+      }),
+    ).rejects.toThrow("Discord 403 Missing Permissions");
+  });
+
+  test.each(["not-a-member", "membership-unavailable"])(
+    "cannot list or delete in an unshared guild: %s",
+    async (requester) => {
+      const paths: string[] = [];
+      const discordRequest = expressionRequestForMember(async (path) => {
+        paths.push(path);
+        if (path === "/users/@me/guilds") return [guild] as never;
+        if (requester === "membership-unavailable")
+          throw new Error("Discord unavailable");
+        return { user: { id: "other-member" } } as never;
+      }, requester);
+      await expect(
+        listGuildStickers({ guild: "Target", discordRequest }),
+      ).rejects.toThrow("not in a guild");
+      await expect(
+        deleteGuildSticker({
+          guild: "Target",
+          sticker: "WHAT",
+          discordRequest,
+        }),
+      ).rejects.toThrow("not in a guild");
+      expect(
+        paths.every(
+          (path) => path === "/users/@me/guilds" || path.includes("/members/"),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test("duplicate guild names require an exact guild ID", async () => {
+    await expect(
+      deleteGuildSticker({
+        guild: "Target",
+        sticker: "WHAT",
+        discordRequest: async () => [guild, { ...guild, id: "other" }] as never,
+      }),
+    ).rejects.toThrow("use its guild ID");
+  });
+
+  test("an exact sticker ID disambiguates names within the selected shared guild", async () => {
+    const writes: string[] = [];
+    await deleteGuildSticker({
+      guild: "target",
+      sticker: stickers[0]!.id,
+      discordRequest: async (path, options) => {
+        if (path === "/users/@me/guilds")
+          return [guild, { ...guild, id: "source", name: "Source" }] as never;
+        if (options?.method === "DELETE") {
+          writes.push(path);
+          return undefined as never;
+        }
+        expect(path).toBe("/guilds/target/stickers");
+        return [
+          ...stickers,
+          { ...stickers[0], id: "345678901234567890" },
+        ] as never;
+      },
+    });
+    expect(writes).toEqual(["/guilds/target/stickers/123456789012345678"]);
+  });
+});
 
 describe("guild expression tools", () => {
   test("members can use the suite without expression roles, only in shared guilds", async () => {

@@ -645,9 +645,9 @@ export const FEATURES = [
     {
         id: 'expressions',
         section: 'discord',
-        title: '表符管理',
+        title: '表符與貼圖管理',
         description:
-            '用附件新增表符或貼圖，或對其進行複製、改名，甚至搬去別的伺服器。',
+            '用附件新增表符或貼圖、跨伺服器複製與改名表符，也能列出及依要求刪除伺服器貼圖。',
         channel: 'mini-sago',
         messages: [
             {
@@ -689,7 +689,7 @@ export const FEATURES = [
                 },
             },
         ],
-        note: '',
+        note: '一般成員也可使用，非擁有者只能操作與迷你西米露共同加入的伺服器。刪除貼圖需機器人具備管理表情權限及明確要求，同名時須提供貼圖 ID；改圖不會自動刪除原貼圖。',
     },
     {
         id: 'member-names',
