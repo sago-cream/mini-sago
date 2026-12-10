@@ -1404,7 +1404,7 @@ function createServer(session: ChatbotMcpSession) {
       "open_developer_thread",
       {
         description:
-          "Start a real linked MiniSago Discord sibling development thread only for an explicit owner request. Supply the exact explicit task. Keeps this session running. Optionally choose a registered repository and title. On success, confirm in your reply with the Discord thread mention (<#threadId>) using the returned threadId.",
+          "Start a real linked MiniSago Discord sibling development thread only for an explicit owner request. Supply the exact explicit task. Keeps this session running. Optionally choose a registered repository and title.",
         inputSchema: {
           task: z.string().trim().min(1).max(16000),
           repository: z.string().trim().min(1).optional(),

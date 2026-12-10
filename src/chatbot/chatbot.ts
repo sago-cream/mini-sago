@@ -1458,7 +1458,6 @@ async function handleChatbotMentionRequest({
                         message: { ...message, content: task },
                         title,
                         newThread: true,
-                        announceInOrigin: false,
                         siblingRequestKey,
                         discordRequest,
                         job: {

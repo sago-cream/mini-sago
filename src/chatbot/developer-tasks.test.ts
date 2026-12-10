@@ -742,6 +742,7 @@ test.each([false, true])(
     } as any;
     try {
       if (separate) await f.start();
+      const initialPostCount = f.posts.length;
       const original = f.store.get("discord-thread");
       macAgentBridge.open(socket);
       macAgentBridge.message(
@@ -859,12 +860,14 @@ test.each([false, true])(
           ),
         ).toBe(true);
         expect(
-          f.posts.some(
-            (post) =>
-              post.path === "/channels/discord-thread/messages" &&
-              post.body?.content?.includes("<#sibling>"),
-          ),
-        ).toBe(true);
+          f.posts
+            .slice(initialPostCount)
+            .some(
+              (post) =>
+                post.path === "/channels/discord-thread/messages" &&
+                post.method === "POST",
+            ),
+        ).toBe(false);
         expect(
           f.posts.some((post) =>
             post.path.includes(
