@@ -751,6 +751,7 @@ async function handleChatbotMentionRequest({
   developerTaskRegistry = developerTasks,
   prepareSession,
   prepareThread,
+  continuationHandlers,
 }: {
   message: ChatbotMention;
   botUserId: string;
@@ -767,6 +768,10 @@ async function handleChatbotMentionRequest({
   executionOptions?: ChatbotExecutionOptions;
   developerTaskRegistry?: DeveloperTaskRegistry;
   prepareThread?: { threadId: string; repository: string };
+  continuationHandlers?: Pick<
+    ChatbotMcpSessionHandlers,
+    "continueInChat" | "getChatContinuation"
+  >;
   prepareSession?: (
     session: ReturnType<typeof registerChatbotMcpSession>,
   ) => Promise<void>;
@@ -1189,6 +1194,9 @@ async function handleChatbotMentionRequest({
         featureAvailability,
       );
       const requestMcpHandlers: ChatbotMcpSessionHandlers = {
+        ...(prepareSession && requesterUserId === accessConfig.ownerUserId
+          ? continuationHandlers
+          : {}),
         ...(message.guild_id
           ? {
               readMessageReactions: createMessageReactionReader({
@@ -1937,6 +1945,10 @@ export async function withDeveloperMcpSession(
     session: ReturnType<typeof registerChatbotMcpSession>,
   ) => Promise<void>,
   prepareThread?: { threadId: string; repository: string },
+  continuationHandlers?: Pick<
+    ChatbotMcpSessionHandlers,
+    "continueInChat" | "getChatContinuation"
+  >,
 ) {
   let invoked = false;
   let failure: unknown;
@@ -1946,6 +1958,7 @@ export async function withDeveloperMcpSession(
     discordRequest,
     accessConfig,
     prepareThread,
+    continuationHandlers,
     invocation: {
       request: "Developer tool access",
       addressingMode: "continuation",
