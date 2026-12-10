@@ -1,3 +1,4 @@
+import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
 import { createFeatureAccess } from "./feature-access";
@@ -497,6 +498,25 @@ class InstagramGatewayClient implements VoiceGateway {
   private async handleInteractionCreate(
     interaction: DiscordApplicationCommandInteraction,
   ) {
+    if (isFxLabChannel(interaction.guild_id, interaction.channel_id)) {
+      await this.discordRequest(
+        `/interactions/${interaction.id}/${interaction.token}/callback`,
+        {
+          method: "POST",
+          authenticated: false,
+          body: {
+            type: 4,
+            data: {
+              content:
+                "FX Lab is a shared discussion room. Use another channel for commands.",
+              flags: 64,
+              allowed_mentions: { parse: [] },
+            },
+          },
+        },
+      ).catch(() => console.warn("FX Lab interaction response failed."));
+      return;
+    }
     try {
       if (
         await handleDeveloperInteraction(
@@ -708,6 +728,14 @@ class InstagramGatewayClient implements VoiceGateway {
     message: DiscordMessageCreate,
     receivedSequence: number,
   ) {
+    if (isFxLabChannel(message.guild_id, message.channel_id)) {
+      queueFxLabMessage(
+        message,
+        this.discordRequest,
+        this.botUserId ?? undefined,
+      );
+      return;
+    }
     const shouldNudgeQuickReply =
       !this.quietChannels.isPaused(message.channel_id) &&
       this.quickReplyNudges.observe(message);

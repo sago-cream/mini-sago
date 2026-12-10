@@ -527,11 +527,26 @@ describe("MiniSago MCP server", () => {
         channelId: "1517766866964316201",
       },
     });
+    await client.callTool({
+      name: "configure_service_subscription",
+      arguments: {
+        service: "fx_lab",
+        action: "subscribe",
+        channelId: "1517766866964316201",
+        acknowledgeCrossServerVisibility: true,
+      },
+    });
     expect(configured).toEqual([
       {
         service: "gamer_forum",
         action: "subscribe",
         channelId: "1517766866964316201",
+      },
+      {
+        service: "fx_lab",
+        action: "subscribe",
+        channelId: "1517766866964316201",
+        acknowledgeCrossServerVisibility: true,
       },
     ]);
 

@@ -1,3 +1,5 @@
+import { startFxLab } from "./discord/fx-lab/job";
+import { fxLabEnabled } from "./discord/fx-lab/store";
 import { startDeveloperToolSocket } from "./chatbot/developer-tools";
 import { startDeveloperThreadRelay } from "./chatbot/chatbot";
 import { startCcxpAuthNotificationMonitor } from "./discord/jobs/ccxp-auth-notifications";
@@ -50,6 +52,7 @@ function buildHealthResponse() {
         guildId: summary.hasGuildId,
         githubWebhook: isGithubWebhookConfigured(),
         macBridge: macAgentBridge.isConfigured(),
+        fxLab: fxLabEnabled(),
         t3Coding: Boolean(process.env.MINISAGO_T3_URL?.trim()),
       },
       workers: macAgentBridge.getWorkerSummary(),
@@ -149,6 +152,7 @@ if (process.env.DISCORD_GATEWAY_DISABLED !== "true") {
   startInstagramGateway();
 }
 
+startFxLab();
 startToeflVocabScheduler();
 startGamerForumMonitor();
 startXPostMonitor();

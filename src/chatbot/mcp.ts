@@ -351,6 +351,7 @@ export type ChatbotMcpSessionHandlers = {
     service: ManagedServiceId;
     action: "subscribe" | "unsubscribe";
     channelId: string;
+    acknowledgeCrossServerVisibility?: boolean;
   }) => Promise<ManagedServiceListing>;
   resolveContext: (input: {
     historyCount: number;
@@ -925,7 +926,7 @@ function createServer(session: ChatbotMcpSession) {
       "configure_service_subscription",
       {
         description:
-          "Subscribe or unsubscribe one exact Discord channel for an existing background posting service. Call only when the owner explicitly asks to change a service destination. List services first when the intended service is unclear.",
+          "Subscribe or unsubscribe one exact Discord channel for an existing background posting service. Call only when the owner explicitly asks to change a service destination. List services first when the intended service is unclear. FX Lab is paper-only; subscribing opts the public channel into shared cross-server chat with mirrored names and avatars. Set acknowledgeCrossServerVisibility=true only after the owner explicitly approves this visibility. Use another channel for bot commands.",
         inputSchema: {
           service: z.enum(
             Object.keys(MANAGED_SERVICE_DEFINITIONS) as [
@@ -935,6 +936,7 @@ function createServer(session: ChatbotMcpSession) {
           ),
           action: z.enum(["subscribe", "unsubscribe"]),
           channelId: z.string().regex(/^\d{17,20}$/u),
+          acknowledgeCrossServerVisibility: z.boolean().optional(),
         },
         annotations: {
           readOnlyHint: false,

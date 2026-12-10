@@ -623,3 +623,54 @@ test("Mac file requests use the API and bounded filename tool, including final f
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("FX research uses one bounded tool-free API call and is owner-only", async () => {
+  const job = {
+    id: "fx",
+    purpose: "fx_lab_research" as const,
+    requesterUserId: "owner",
+    channelId: "lab",
+    requestMessageId: "fx",
+    request: '{"fixing":"2026-06-25","fiveChangePct":{"EUR":0.5}}',
+    messages: [],
+  };
+  let calls = 0;
+  const decision = {
+    action: "hold",
+    currency: null,
+    rationale: "The observed EUR change is not enough evidence.",
+  };
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      expect(body.tools).toEqual([]);
+      expect(body.max_output_tokens).toBe(1500);
+      expect(body.reasoning.effort).toBe("low");
+      expect(body.instructions).toContain("paper FX account");
+      expect(JSON.stringify(body.input)).toContain("2026-06-25");
+      return streamResponse(answer(JSON.stringify(decision)));
+    },
+  });
+  const options = {
+    chatApiKey: "test-key",
+    chatClient: client,
+    chatbotAccess: {
+      ownerUserId: "owner",
+      guildIds: new Set<string>(),
+      channelIds: new Set<string>(),
+      roleIds: new Set<string>(),
+    },
+    macFileRoots: [],
+    mcpUrl: "http://unused",
+    sandboxUrl: "http://unused",
+  };
+  const result = await runCodexJob(job, options);
+  expect(JSON.parse(result.content)).toEqual(decision);
+  expect(result.files).toEqual([]);
+  await expect(
+    runCodexJob({ ...job, requesterUserId: "community-user" }, options),
+  ).rejects.toThrow("background");
+  expect(calls).toBe(1);
+});

@@ -86,6 +86,10 @@ export const SOCIAL_ACTION_PROFILE = {
   model: "gpt-6-luna",
   reasoningEffort: "low",
 } as const;
+export const FX_LAB_RESEARCH_PROFILE = {
+  model: "gpt-6-luna",
+  reasoningEffort: "low",
+} as const;
 export const CHATBOT_MODEL_VERBOSITY = "medium";
 
 type CodexRunOptions = {
@@ -176,6 +180,7 @@ export function codexProfileForJob(
   job: CodexJob,
   accessConfig: ChatbotAccessConfig,
 ) {
+  if (job.purpose === "fx_lab_research") return FX_LAB_RESEARCH_PROFILE;
   if (job.purpose === "execution_route") return OWNER_ROUTER_PROFILE;
   if (job.purpose === "social_action") return SOCIAL_ACTION_PROFILE;
   if (job.purpose === "answer" && job.streamReply) {
@@ -192,10 +197,14 @@ export function assertChatbotJobAllowed(
   accessConfig: ChatbotAccessConfig,
 ) {
   if (
-    job.purpose === "x_post_digest" &&
+    (job.purpose === "x_post_digest" || job.purpose === "fx_lab_research") &&
     chatbotAccessTier(job.requesterUserId, accessConfig) !== "owner"
   ) {
-    throw new Error("Requester cannot run background digests.");
+    throw new Error(
+      job.purpose === "fx_lab_research"
+        ? "Requester cannot run background FX research."
+        : "Requester cannot run background digests.",
+    );
   }
   if (
     job.purpose === "execution_route" &&
@@ -458,7 +467,9 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
       imagePaths: prepared.imagePaths,
       servers,
       localTools,
-      webSearch: job.purpose !== "x_post_digest",
+      webSearch:
+        job.purpose !== "x_post_digest" && job.purpose !== "fx_lab_research",
+      ...(job.purpose === "fx_lab_research" ? { maxOutputTokens: 1500 } : {}),
       onTextDelta:
         job.purpose === "answer" && job.streamReply
           ? (delta) => replyParser.push(delta)

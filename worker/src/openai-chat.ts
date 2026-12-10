@@ -46,6 +46,7 @@ type ChatOptions = {
   servers?: ChatToolServer[];
   localTools?: ChatLocalTool[];
   webSearch?: boolean;
+  maxOutputTokens?: number;
   onTextDelta?: (delta: string) => void;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
   signal?: AbortSignal;
@@ -162,6 +163,9 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
       const stream = openai.responses.stream(
         {
           model: options.model,
+          ...(options.maxOutputTokens
+            ? { max_output_tokens: options.maxOutputTokens }
+            : {}),
           instructions: [options.instructions, ...serverInstructions].join(
             "\n\n",
           ),

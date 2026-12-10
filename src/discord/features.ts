@@ -313,7 +313,7 @@ export const FEATURE_DEFINITIONS = {
   },
   managed_services: {
     description:
-      "List background posting services and subscribe or unsubscribe exact Discord destination channels without a deployment. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori event announcements with explicit end times schedule channel reminders one hour before ending, independently of the digest cutoff. Digest selection, schedule, and delivery mode are operator settings.",
+      "List background posting services and subscribe or unsubscribe exact Discord destination channels without a deployment. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori event announcements with explicit end times schedule channel reminders one hour before ending, independently of the digest cutoff. Digest selection, schedule, and delivery mode are operator settings. FX Lab is a single USD paper FX account with periodic research reports and cross-server human chat; explicit owner approval of cross-server visibility is required, one public text channel per server. No chat-driven trades or real money. The operator enables the service separately.",
     access: "owner",
     capability: {
       id: "managed_services",

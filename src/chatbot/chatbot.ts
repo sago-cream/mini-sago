@@ -1,3 +1,4 @@
+import { prepareFxLabSubscription } from "../discord/fx-lab/channel";
 import { createHash } from "node:crypto";
 import { createMessageReactionReader } from "./message-reactions";
 import {
@@ -1421,6 +1422,7 @@ async function handleChatbotMentionRequest({
                 service: ManagedServiceId;
                 action: "subscribe" | "unsubscribe";
                 channelId: string;
+                acknowledgeCrossServerVisibility?: boolean;
               }) => {
                 if (input.action === "unsubscribe") {
                   await serviceSubscriptionStore.configure({
@@ -1436,6 +1438,14 @@ async function handleChatbotMentionRequest({
                 if (!channel.guild_id) {
                   throw new Error(
                     "Service destinations must be Discord server channels.",
+                  );
+                }
+                if (input.service === "fx_lab") {
+                  await prepareFxLabSubscription(
+                    discordRequest,
+                    { guildId: channel.guild_id, channelId: input.channelId },
+                    serviceSubscriptionStore.destinations("fx_lab"),
+                    input.acknowledgeCrossServerVisibility,
                   );
                 }
                 await serviceSubscriptionStore.configure({

@@ -1,3 +1,4 @@
+import { FX_DECISION_OUTPUT_SCHEMA } from "../../../contracts/fx-lab";
 import type { CodexJob } from "../../../contracts/worker-contract";
 import {
   X_POST_DIGEST_INSTRUCTIONS,
@@ -85,6 +86,14 @@ export function buildPromptPlan(
   developerPolicy?: string,
   macFileRoots: string[] = [],
 ): PromptPlan {
+  if (job.purpose === "fx_lab_research") {
+    return promptPlan(
+      job.purpose,
+      "You are MiniSago managing an educational paper FX account. Evaluate only the supplied ECB reference-rate research and account snapshot. No real money, tools, web browsing, chat history, or external requests. Propose one hold (currency null), buy, or sell of EUR, JPY, GBP or CHF. Each trade is at most USD 1,000 at the next eligible fixing, with 10 bps cost; the host enforces cash and position limits. Holdings are long-only. Prefer hold when evidence is weak or contradictory. Use the provided 5- and 20-fixing price changes and balances, clearly distinguish observations from forecasts. Give a concise public decision rationale (not private reasoning), citing the supplied fixing dates and relevant numeric changes; do not invent news or URLs. Return only the required JSON.",
+      "Choose the next paper-account action and summarize the supporting evidence.",
+      JSON.stringify({ researchAndAccount: job.request }),
+    );
+  }
   if (job.purpose === "x_post_digest") {
     return promptPlan(
       job.purpose,
@@ -118,6 +127,7 @@ export function buildPromptPlan(
 }
 
 export function outputSchemaForJob(job: CodexJob) {
+  if (job.purpose === "fx_lab_research") return FX_DECISION_OUTPUT_SCHEMA;
   if (job.purpose === "x_post_digest") return X_POST_DIGEST_OUTPUT_SCHEMA;
   if (job.purpose === "execution_route") return EXECUTION_ROUTE_OUTPUT_SCHEMA;
   if (job.purpose === "social_action") return SOCIAL_ACTION_OUTPUT_SCHEMA;
