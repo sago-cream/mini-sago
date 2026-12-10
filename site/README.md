@@ -55,7 +55,7 @@ place to retain Search Console verification, or replace it for your own instance
 
 Update `src/features.ts` when capabilities or access requirements change, including
 the example conversations and any setup notes. `SELF_HOST_URL` links to the
-README's self-host section.
+dedicated self-hosting guide at `docs/README.md` in the repository root.
 
 The hero and avatar use the original `public/images/minisago3.png` artwork.
 Keep the asset unchanged.
