@@ -210,4 +210,11 @@ The Gateway also handles improved Instagram, X, Threads, and Facebook embeds, qu
 nudges, voice, and optional ambient reactions. Ambient messages are buffered;
 a delayed evaluation may add one validated reaction and never an unsolicited
 reply. Monitors and webhooks use persistent state to avoid duplicate delivery.
+FX Lab uses a single hourly core job and an isolated, owner-bound research
+worker purpose (one small structured proposal per ECB fixing). The core
+persists the paper journal before dispatch and enforces next-fixing execution
+and risk limits; no broker or model tools exist. Opted-in lab channels use
+dedicated webhooks to relay human text across servers and skip normal chatbot
+routing. See [FX Lab](fx-lab.md).
+
 See [Operations](operations.md) for deployment, backups, and recovery.

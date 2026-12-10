@@ -48,7 +48,9 @@ The synchronized permission bitfield is `9124124388416`:
 Manage Messages pins PR review requests and lets MiniSago replace original
 Instagram, X, Threads, and Facebook messages after their proxy succeeds. Embed Links and
 Manage Webhooks let those replacements retain the sender's display name and avatar
-while showing the improved social embed. Thread permissions support review
+while showing the improved social embed. Manage Webhooks is also required in
+each explicitly opted-in [FX Lab shared room](fx-lab.md) for cross-server chat.
+Thread permissions support review
 discussions. Add Reactions supports answer and ambient reactions. Connect and
 Speak let MiniSago join a member's voice channel and answer aloud. A private,
 persistent Whisper service transcribes speech. The configured Codex worker

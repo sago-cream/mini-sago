@@ -802,6 +802,30 @@ export const FEATURES = [
         note: '',
     },
     {
+        id: 'fx-lab',
+        section: 'discord',
+        title: '外匯模擬研究室',
+        description:
+            '共同管理一個虛擬美元帳戶，定期根據 ECB 參考匯率研究、提出模擬交易並公布持倉、費用、報酬與基準比較。',
+        channel: 'fx-lab',
+        messages: [
+            {
+                author: 'notice',
+                text: 'FX Lab：此頻道的對話、顯示名稱和頭像會同步至其他已加入的伺服器。',
+            },
+            {
+                author: 'sago',
+                text: 'FX Lab · paper only · ECB 2026-12-09\nEquity $10,000.00 (+0.00%) · USD cash $10,000.00 · fees $0.00\nBenchmarks: USD cash $10,000 (0%); passive basket $9,995.00 (-0.05%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nExecuted: HOLD — No eligible previous order.\nNext proposal: HOLD\nProposal rationale: Research worker offline; no new order.',
+            },
+            {
+                author: 'user',
+                userName: 'Alex • FX relay',
+                text: '[FX Lab relay • Example Server • server 123456789012345678]\n今天沒有交易，我們可以一起看看研究結果。',
+            },
+        ],
+        note: '畫面為模擬帳戶與跨服對話範例。需由管理者設定公開頻道與跨服同步公告、Bot 擁有者訂閱並由營運者啟用。無真實資金、槓桿或券商連線。',
+    },
+    {
         id: 'coding',
         section: 'developer',
         title: '程式開發',

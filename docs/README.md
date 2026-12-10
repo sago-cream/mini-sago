@@ -20,6 +20,7 @@ Use these guides to configure and manage your instance:
 - [Feature registration and access](feature-registration.md)
 - [Read-only Gmail setup](mail.md)
 - [Bot management](bot-management.md)
+- [FX Lab paper account and shared rooms](fx-lab.md)
 - [CCXP meeting retrieval and password rotation](ccxp-meetings.md)
 - [Durable-state backup and restore](operations.md#durable-state-backup-and-restore)
 

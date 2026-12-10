@@ -88,6 +88,19 @@ Expressions to rename emojis or delete stickers. Members do not need their own
 expression permissions. Editing an image or adding a copy never authorizes
 deleting the original sticker.
 
+FX Lab is off by default and uses an owner-only subscription tool, explicit
+cross-server acknowledgement and a local topic notice. Every relay verifies
+the source and destination are unrestricted public guild text channels;
+bot/webhook messages, DMs and forwarded snapshots are skipped, mentions are
+suppressed, and attachment files are not copied. The dedicated webhook must
+belong to the bot. Display names and avatars are shared with origin labels;
+the copied messages remain in Discord if the original is edited or deleted.
+The lab database keeps only delivery IDs/status, not chat text or webhook
+tokens. The isolated research job receives public numeric rate observations
+and paper-account snapshots, never messages or privileged tools. The host
+enforces trade size, cash, exposure, price freshness and execution timing.
+See [FX Lab](fx-lab.md).
+
 ## Worker authentication and isolation
 
 Oracle and Mac use independent random bridge secrets of at least 32 bytes. The

@@ -103,3 +103,9 @@ Install defaults only describe new installations. An HTTP interactions endpoint
 routes commands away from MiniSago's Gateway handler; the manual install sync
 clears it when that change is intended. See
 [Discord's application-command documentation](https://docs.discord.com/developers/interactions/application-commands).
+
+## FX Lab shared room
+
+The owner can subscribe or unsubscribe exact public text channels using the
+managed-service tools. FX Lab requires explicit acknowledgement of cross-server
+visibility and an operator activation setting; see [FX Lab setup](fx-lab.md).
