@@ -18,6 +18,7 @@ import {
   CHATBOT_REPLY_MAX_CHARACTERS,
   enforceFirstPersonIdentity,
 } from "../../contracts/answer-contract";
+import { COMMUNITY_CHATBOT_PROFILE } from "../../contracts/worker-contract";
 import type {
   AnswerJob,
   ChatAnswerJob,
@@ -66,18 +67,12 @@ const MAC_FILES_MCP_SERVER_PATH = join(
   "mac-files-mcp.ts",
 );
 export const NTHU_CAMPUS_MCP_URL = "https://api.nthusa.tw/mcp";
-export const COMMUNITY_CHATBOT_PROFILE = {
-  model: "gpt-6.1-sol",
-  reasoningEffort: "medium",
-} as const;
+export { COMMUNITY_CHATBOT_PROFILE };
 export const VOICE_CHATBOT_PROFILE = {
   model: "gpt-6-luna",
   reasoningEffort: "low",
 } as const;
-export const OWNER_CHATBOT_PROFILE = {
-  model: "gpt-6.1-sol",
-  reasoningEffort: "high",
-} as const;
+export const OWNER_CHATBOT_PROFILE = COMMUNITY_CHATBOT_PROFILE;
 export const OWNER_ROUTER_PROFILE = {
   model: "gpt-6-luna",
   reasoningEffort: "low",

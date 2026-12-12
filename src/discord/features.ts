@@ -263,12 +263,12 @@ export const FEATURE_DEFINITIONS = {
   },
   discord_context: {
     description:
-      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Context includes forwarded and replied-to messages, with explicit omission records for limits and unavailable replies. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
+      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Context includes forwarded and replied-to messages, with explicit omission records for limits and unavailable replies. Use inspect_models to identify the configured text chat model and reasoning effort. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
     access: "request",
     capability: {
       id: "discord_context",
       category: "context",
-      tools: ["resolve_context"],
+      tools: ["resolve_context", "inspect_models"],
     },
   },
   reaction_lookup: {
@@ -384,7 +384,7 @@ export const FEATURE_DEFINITIONS = {
   },
   developer_thread_control: {
     description:
-      "Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files. In linked T3 sessions, use continue_in_chat to execute already authorized remaining ordinary chat work with the original requester and origin channel, including media workflows; get_chat_continuation checks response delivery.",
+      "Use inspect_models for questions about normal text chat and T3 coding models. Distinguish configured defaults from a linked thread and never guess missing models. Direct T3 web and mobile messages mirror automatically to the linked Discord thread with the owner’s server identity. Do not repost them manually. Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files. In linked T3 sessions, use continue_in_chat to execute already authorized remaining ordinary chat work with the original requester and origin channel, including media workflows; get_chat_continuation checks response delivery.",
     access: "owner",
     requires: ["A development thread in the current server."],
     capability: {

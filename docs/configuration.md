@@ -285,7 +285,8 @@ models, permission modes, skills, and workspaces are configured in T3. Coding is
 owner-only. Origin guild/channel/message context is saved with the association and
 passed to T3 automatically; no additional configuration is required. Origin-channel
 announcements require Discord sending tools and credentials in the coding environment;
-the relay only delivers to the development conversation. See [T3 setup](t3-coding.md).
+the relay only delivers to the development conversation. Grant Manage Webhooks
+on the parent channel to mirror T3 input with the owner's name and avatar. See [T3 setup](t3-coding.md).
 
 ## Gamer forum notifications
 
@@ -359,6 +360,11 @@ modes; those modes cannot be made public through registration. See
 [role filters](#feature-registrations-and-role-filters) below.
 
 `developer_thread_control` is owner-only and needs no additional configuration.
+Anyone with chat access can use [model lookup](t3-coding.md#model-lookup)
+to see the configured text model and reasoning effort. Only the owner receives
+T3 details. The coding lookup uses the linked thread or the
+core host’s `MINISAGO_CHATBOT_REPOSITORY` by default. Without either, it can
+resolve a single active registered project or accept an explicit repository.
 The owner can end a current or specified development thread in the same server
 with `end dev thread` or `end_developer_thread`; this stops the T3 task, removes its saved association
 from `MINISAGO_DEVELOPER_THREADS_PATH` and returns it to normal chat rules. See

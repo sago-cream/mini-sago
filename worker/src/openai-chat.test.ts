@@ -5,7 +5,10 @@ import {
 } from "../../contracts/test-fixtures/discord-context";
 import { toChatbotMessage } from "../../src/chatbot/chatbot-context";
 import { runCodexJob } from "./codex";
-import type { CodexJob } from "../../contracts/worker-contract";
+import {
+  COMMUNITY_CHATBOT_PROFILE,
+  type CodexJob,
+} from "../../contracts/worker-contract";
 import { expect, test } from "bun:test";
 import OpenAI from "openai";
 import { runOpenAIChat } from "./openai-chat";
@@ -19,8 +22,7 @@ const schema = {
 };
 const options = {
   apiKey: "test-key",
-  model: "gpt-6.1-sol",
-  reasoningEffort: "medium" as const,
+  ...COMMUNITY_CHATBOT_PROFILE,
   instructions: "Answer as MiniSago.",
   prompt: "Find the plan.",
   schema,
@@ -113,7 +115,7 @@ test("uses API-key auth, stateless structured replies, and streamed text", async
   ).toBe('{"reply":"我找到行程了"}');
   expect(deltas.join("")).toBe('{"reply":"我找到行程了"}');
   expect(requests[0]).toMatchObject({
-    model: "gpt-6.1-sol",
+    model: "gpt-6.3-astra",
     store: false,
     reasoning: { effort: "medium" },
     tools: [{ type: "web_search" }],
