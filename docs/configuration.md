@@ -107,6 +107,11 @@ The X monitor keeps the configurable primary pipe and also subscribes
 stores an isolated checkpoint beside `X_POST_STATE_FILE` and validates its
 destination guild independently. The `@hololive_dreams` pipe only collects
 posts authored by that official account and ignores posts it retweets.
+If the short Holodori feed fails or returns no usable entries, the digest
+tries the full feed within the same 30-second budget. It remembers up to
+100 collected IDs above a rolling checkpoint so late entries can still reach
+their original digest window without resending posts already delivered.
+Both feeds use FxTwitter, so a shared outage can still delay collection.
 
 All services check for posts every five minutes and use instant reposts unless
 opted into daily digests. Only Holodori (`x_posts_hololive_dreams`) is opted in

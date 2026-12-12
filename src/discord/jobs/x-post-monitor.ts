@@ -65,6 +65,8 @@ export type XPostState = {
   lastPostUrl?: string;
   lastCheckedAt?: string;
   pendingPosts?: PendingXPost[];
+  // Sorted IDs. The first is the inclusive no-replay boundary.
+  digestSeenIds?: string[];
   pendingReposts?: { post: XPost; deliveredChannelIds: string[] }[];
   digest?: XPostDigest;
   eventReminders?: XEventReminder[];
@@ -209,19 +211,34 @@ export function getXPostMonitorConfigs(
   }));
 }
 
-async function fetchLatestXPosts(feedUrl: string) {
+async function fetchLatestXPosts(feedUrl: string, timeout = 30_000) {
   const response = await fetch(feedUrl, {
     headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeout),
   });
 
   if (!response.ok) {
-    throw new Error(
-      `X feed returned ${response.status}: ${await response.text()}`,
-    );
+    await response.body?.cancel();
+    throw new Error(`X feed returned ${response.status}`);
   }
 
   return parseXPosts(await response.text());
+}
+
+export async function fetchHolodoriPosts(feedUrl: string) {
+  // The short and full feeds can fail independently. Keep both attempts
+  // within the original polling timeout so saved reminders still run.
+  try {
+    const posts = await fetchLatestXPosts(feedUrl, 15_000);
+    if (posts.length) return posts;
+  } catch (error) {
+    console.warn("Holodori short feed unavailable, trying full feed:", error);
+  }
+  const full = new URL(feedUrl);
+  full.searchParams.delete("count");
+  const posts = await fetchLatestXPosts(full.href, 15_000);
+  if (!posts.length) throw new Error("Holodori feed contained no posts.");
+  return posts;
 }
 
 async function sendXPayload(
@@ -283,7 +300,10 @@ export async function runXPostDigestTick(
 ) {
   if (!config.digestSchedule || !destinations.length) return;
   const deps: DigestDependencies = {
-    fetchPosts: fetchLatestXPosts,
+    fetchPosts:
+      config.service === "x_posts_hololive_dreams"
+        ? fetchHolodoriPosts
+        : fetchLatestXPosts,
     readState: () => readJsonFile<XPostState>(config.stateFile, () => ({})),
     saveState: (state) => writeJsonFile(config.stateFile, state),
     summarize: summarizeXPosts,
@@ -313,11 +333,20 @@ export async function runXPostDigestTick(
     const pending = state.pendingPosts ?? [];
     const previousCount = pending.length;
     const previousId = state.lastPostId;
+    // A newer post can appear before an older one on a partial feed.
+    // Seed from the existing checkpoint to avoid replaying delivered history.
+    const recent =
+      config.service === "x_posts_hololive_dreams"
+        ? (state.digestSeenIds ?? [state.lastPostId ?? latest.id])
+        : undefined;
     if (state.lastPostId) {
-      const knownIds = new Set(pending.map(({ post }) => post.id));
+      const knownIds = new Set([
+        ...(recent ?? []),
+        ...pending.map(({ post }) => post.id),
+      ]);
       for (const post of sorted) {
         if (
-          comparePostIds(post.id, state.lastPostId) > 0 &&
+          comparePostIds(post.id, recent?.[0] ?? state.lastPostId) > 0 &&
           !knownIds.has(post.id) &&
           (!config.onlyAuthoredPosts || isXPostAuthoredBy(post, config.handle))
         ) {
@@ -325,6 +354,14 @@ export async function runXPostDigestTick(
           knownIds.add(post.id);
         }
       }
+    }
+    if (recent && pending.length > previousCount) {
+      state.digestSeenIds = [
+        ...recent,
+        ...pending.slice(previousCount).map(({ post }) => post.id),
+      ]
+        .sort(comparePostIds)
+        .slice(-101);
     }
     // Seed new installations without replaying historical feed items.
     if (!state.lastPostId || comparePostIds(latest.id, state.lastPostId) > 0) {

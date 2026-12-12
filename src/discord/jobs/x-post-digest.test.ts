@@ -12,6 +12,7 @@ import {
 } from "./x-post-digest";
 import {
   getXPostMonitorConfigs,
+  fetchHolodoriPosts,
   runXPostDigestTick,
   type XPost,
   type XPostState,
@@ -529,3 +530,53 @@ test("Holodori never drains a digest post before its event analysis batch", asyn
   expect(analyzed[1]).toEqual(["12"]);
   expect(f.state.pendingPosts).toEqual([]);
 });
+
+test("Holodori recovers out-of-order posts across restarts without replaying delivered or pre-upgrade history", async () => {
+  const f = fixture({ lastPostId: "10" });
+  const config = { ...f.config, service: "x_posts_hololive_dreams" as const };
+  const deps = {
+    ...f.deps,
+    analyzeEvents: async (posts: XPost[]) => summaries(posts),
+  };
+  f.setFeed([post("13"), post("9")]);
+  await runXPostDigestTick(config, destinations, after, deps);
+  expect(f.state.lastPostId).toBe("13");
+  const restarted = fixture(f.state);
+  restarted.setFeed([post("13"), post("11"), post("11"), post("9")]);
+  const retry = { ...restarted.deps, analyzeEvents: deps.analyzeEvents };
+  await runXPostDigestTick(config, destinations, after, retry);
+  await runXPostDigestTick(config, destinations, after, retry);
+  expect(restarted.sent).toHaveLength(2);
+  expect(restarted.sent[0]?.content).toContain("/status/11");
+  expect(restarted.sent[0]?.content).not.toContain("/status/13");
+  expect(restarted.sent[0]?.content).not.toContain("/status/9");
+  expect(restarted.state.lastPostId).toBe("13");
+});
+
+test.each([404, 500, 200])(
+  "Holodori tries the full feed after an unusable short feed (%i)",
+  async (status) => {
+    const requests: string[] = [];
+    const mock = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (url: RequestInfo | URL) => {
+          requests.push(String(url));
+          return requests.length === 1
+            ? new Response("", { status })
+            : new Response(
+                "<item><link>https://x.com/hololive_dreams/status/42</link></item>",
+              );
+        },
+        { preconnect() {} },
+      ),
+    );
+    try {
+      const full = "https://fxtwitter.com/hololive_dreams/feed.xml";
+      const posts = await fetchHolodoriPosts(full + "?count=20");
+      expect(requests).toEqual([full + "?count=20", full]);
+      expect(posts.map((p) => p.id)).toEqual(["42"]);
+    } finally {
+      mock.mockRestore();
+    }
+  },
+);
