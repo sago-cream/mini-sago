@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+active=/home/bun/.t3/codex-active
+if [ "$(id -un)" = bun ] && [ -x "$active" ]; then
+  exec "$active" "$@"
+fi
+exec /usr/local/install/global/node_modules/@openai/codex/bin/codex.js "$@"
