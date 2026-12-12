@@ -269,3 +269,30 @@ ended tasks or unavailable Discord fail closed. Restart the bot to reload its
 normal state; no MCP request replay occurs. Removing the socket mount or disabling
 its setting revokes the entire transport. The separate bounded deployment
 protocol remains unchanged.
+
+### Oracle maintenance
+
+With the optional helper installed, the owner can ask “Investigate why the
+Holodori daily summary didn't arrive on Oracle” or “Update Oracle T3 Codex to
+the latest stable CLI and check which models I can use.” Name the MiniSago
+project explicitly if routing is ambiguous. Use a private development thread
+for operational work. A normal request to summarize a channel stays in chat.
+
+On the Sago Cloud host, run `sudo sh scripts/oracle/install` from a trusted
+checkout. This assumes the standard container names, state paths, bundled
+Codex symlink and persistent T3 and Codex volumes. No bot environment changes
+or Docker socket mount are needed. The installer adds a Codex skill, a T3
+user script and a systemd timer. Every five minutes the host refreshes
+`~/.t3/oracle-status.json` and installs the CLI launcher on a recreated T3
+container. Check `systemctl status minisago-oracle.service` for failures.
+Inside T3, run `sh ~/.t3/maintenance status`. Null means unavailable.
+Counts cover the last 24 hours capped at 10,000 log lines per container.
+Feed failures can coexist with successful delivery from saved posts.
+
+The T3 account is trusted. Anyone with shell access there can run the helper.
+`sh ~/.t3/maintenance update-codex` stages the stable npm release and switches
+new CLI processes after version verification. Existing processes may need a
+new session. This does not change the chat worker, T3 project defaults or
+account entitlements. To restore the bundled CLI run
+`sh ~/.t3/maintenance reset-codex`. Old staged directories remain under
+`~/.t3/codex-release.*` until unused and removed by the operator.

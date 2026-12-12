@@ -513,7 +513,7 @@ export const FEATURE_DEFINITIONS = {
   },
   self_development: {
     description:
-      "Inspect or change your own behavior and implementation through the configured chatbot repository, and deploy the merged main commit when explicitly requested. T3 stays running during bot deployment; read the host deployment status and report completion or failure through the normal reply.",
+      "Inspect or change your own behavior and implementation through the configured chatbot repository, and deploy the merged main commit when explicitly requested. With Oracle maintenance installed, investigate scheduled workflow failures using service health, queues and error counts, or explicitly request a stable T3 Codex CLI upgrade. Model access is separate. T3 stays running during bot deployment; read the host deployment status and report completion or failure through the normal reply.",
     access: "owner",
     capability: { id: "self_development", category: "development" },
   },
