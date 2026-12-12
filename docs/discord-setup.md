@@ -13,8 +13,8 @@ Configure workers separately using [Workers](workers.md).
 4. Copy `.env.example` to `.env.local` and provide the application ID, bot
    token, owner ID, and intended guild/channel access.
 5. Run `bun run sync:install` to update the application's Default Install
-   Settings and register `/ask` globally or in the configured guild. The
-   command accepts a prompt in a public channel and returns an ephemeral answer
+   Settings and register `/ask` and `/mirror` globally or in the configured guild.
+   The `/ask` command accepts a prompt in a public channel and returns an ephemeral answer
    visible only to its requester. The sync also clears any HTTP Interactions
    Endpoint URL so commands continue through MiniSago's existing Gateway
    connection. Install with the `bot` scope. Application defaults affect new
@@ -25,6 +25,35 @@ inspect global/guild registration and command permissions, then explicitly
 resync `/ask` in the intended guild. Enabling the MiniSago `chatbot` feature does
 not register the command with Discord. See
 [diagnostics and repair](bot-management.md#slash-command-diagnostics-and-repair).
+
+## Channel mirroring
+
+The configured bot owner can run `/mirror` in a server text channel. The owner
+and MiniSago need View Channel, Send Messages and Manage Webhooks on both sides.
+The owner also needs Use Application Commands to open the panel. Install
+MiniSago in both servers and enable Message Content. For an existing install,
+ask Sago to sync `/mirror` to the intended server.
+
+1. In the private panel, choose a server, a different text channel and a
+   duration (5, 10, 15, 30 or 60 minutes). Check who can read each channel.
+2. Choose **Start mirror**. Both channels receive a public notice. New human
+   messages travel both ways with the sender's display name and avatar.
+   Attachments are shared as links. History, edits, deletions, bot posts and
+   webhook posts are excluded. Copies remain after the mirror ends.
+3. Use a normal user mention or type `@` immediately followed by the person's
+   Discord user ID if they are missing from local autocomplete. The person
+   needs access to the receiving channel. Role and mass mentions cannot ping.
+4. Run `/mirror` in either channel and choose **Stop mirror** to finish early.
+   Each channel can have one link. Expiry, a fresh Gateway session or a host
+   restart ends forwarding. The host attempts to delete temporary webhooks
+   when a session ends. A crash can leave unused webhooks behind.
+
+The owner can also ask “Mirror this channel to #lobby on Second Server” or
+“Stop mirroring here”. The `mirror_channel` MCP tool uses the current channel
+as its source. Supply `action` of `start` and a destination `channel` (ID,
+mention or exact name), optionally `server` (ID or exact name) and `minutes`
+(1–60, default 5). Ambiguous matches require clarification. Use `action` of
+`stop` from either end.
 
 ## Permissions
 

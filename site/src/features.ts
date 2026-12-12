@@ -183,6 +183,30 @@ export const FEATURES = [
         note: '',
     },
     {
+        id: 'channel-mirroring',
+        section: 'discord',
+        title: '限時頻道鏡像',
+        description:
+            '擁有者可用 /mirror 私下選擇伺服器、頻道與時間，也能直接告訴她頻道名稱或 ID。預設同步 5 分鐘。',
+        channel: '日常聊天',
+        messages: [
+            { author: 'user', text: '/mirror' },
+            {
+                author: 'sago',
+                ephemeral: true,
+                text: '',
+                embed: {
+                    author: 'MiniSago',
+                    title: 'Channel mirror',
+                    description: '#日常聊天 ↔ 隔壁伺服器 / #大廳 · 5 min',
+                    footer: 'Both channels will see a notice, new messages, attachment links and user mentions.',
+                    color: '#5865f2',
+                },
+            },
+        ],
+        note: '雙方收到通知後，新訊息會以原作者的顯示名稱與頭像雙向轉發。輸入 @ 加上對方的使用者 ID 即可跨群標記。可隨時用 /mirror 停止。',
+    },
+    {
         id: 'quiet',
         section: 'chat',
         title: '暫停回覆',
@@ -923,7 +947,7 @@ export const FEATURES = [
         section: 'management',
         title: '斜線指令檢查與同步',
         description:
-            '由擁有者檢查 Discord 指令註冊與指令權限，並指定伺服器重新同步 /ask。',
+            '由擁有者檢查 Discord 指令註冊與指令權限，並指定伺服器重新同步 /ask 或 /mirror。',
         channel: '私人工作',
         messages: [
             {
@@ -937,7 +961,7 @@ export const FEATURES = [
             },
             { ...demoReply('commands-sync'), author: 'sago' },
         ],
-        note: '僅限擁有者。同步只更新指定伺服器的 /ask；保留既有權限與其他指令。無法讀取的檢查會標示未知。',
+        note: '僅限擁有者。同步只更新指定伺服器中選定的指令；保留既有權限與其他指令。無法讀取的檢查會標示未知。',
     },
     {
         id: 'controls',

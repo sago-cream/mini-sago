@@ -1,3 +1,4 @@
+import { ChannelMirrors, registerMirrors } from "./channel-mirrors";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
 import { createFeatureAccess } from "./feature-access";
@@ -98,6 +99,7 @@ type GatewayReady = {
 };
 
 type GatewayGuildCreate = {
+  name?: string;
   id: string;
   voice_states?: DiscordVoiceState[];
 };
@@ -115,7 +117,7 @@ type DiscordUser = {
   discriminator?: string;
 };
 
-type DiscordMessageCreate = {
+export type DiscordMessageCreate = {
   id: string;
   channel_id: string;
   guild_id?: string;
@@ -274,11 +276,16 @@ class InstagramGatewayClient implements VoiceGateway {
   >();
   private socialWebhooks = new Map<string, Promise<DiscordWebhook>>();
   private stopCalendarDraftExpiry?: () => void;
+  private mirrors: ChannelMirrors;
   private discordRequest: DiscordRequest;
   private featureAvailability = getFeatureAvailabilityStore();
 
   constructor(private readonly config: InstagramGatewayConfig) {
     this.discordRequest = createDiscordRequest(config.botToken);
+    this.mirrors = new ChannelMirrors(
+      this.discordRequest,
+      config.chatbotAccess.ownerUserId,
+    );
     this.reactionBroker = new DiscordReactionBroker();
     this.ambientReactions = new AmbientReactionController({
       policy: config.ambientReactionPolicy,
@@ -308,12 +315,14 @@ class InstagramGatewayClient implements VoiceGateway {
     this.stopCalendarDraftExpiry = startCalendarDraftExpiry(
       this.discordRequest,
     );
+    registerMirrors(this.mirrors);
     registerBotManagement(this.botManagement);
     void this.openSocket(false);
   }
 
   stop() {
     this.stopCalendarDraftExpiry?.();
+    this.mirrors.reset();
     this.stopped = true;
     this.botManagement.dispose();
     this.clearHeartbeat();
@@ -321,6 +330,7 @@ class InstagramGatewayClient implements VoiceGateway {
     this.voiceChat.destroy();
     this.socket?.close(1000, "MiniSago shutdown");
     registerVoiceGateway(null);
+    registerMirrors(null);
     registerBotManagement(null);
   }
 
@@ -416,6 +426,7 @@ class InstagramGatewayClient implements VoiceGateway {
 
   private async handleDispatch(payload: GatewayPayload) {
     if (payload.t === "READY") {
+      this.mirrors.reset();
       const ready = payload.d as GatewayReady;
       this.sessionId = ready.session_id;
       this.resumeGatewayUrl = ready.resume_gateway_url ?? null;
@@ -438,6 +449,15 @@ class InstagramGatewayClient implements VoiceGateway {
       return;
     }
 
+    if (payload.t === "CHANNEL_DELETE")
+      this.mirrors.removeChannel((payload.d as { id: string }).id);
+    if (payload.t === "GUILD_DELETE") {
+      this.mirrors.removeGuild((payload.d as { id: string }).id);
+    }
+    if (payload.t === "GUILD_CREATE" || payload.t === "GUILD_UPDATE") {
+      const guild = payload.d as GatewayGuildCreate;
+      if (guild.name) this.mirrors.guilds.set(guild.id, guild.name);
+    }
     if (payload.t === "GUILD_CREATE") {
       const guild = payload.d as GatewayGuildCreate;
       this.voiceStates.replaceGuild(guild.id, guild.voice_states ?? []);
@@ -470,6 +490,7 @@ class InstagramGatewayClient implements VoiceGateway {
       this.latestMessages.set(message.channel_id, message.id);
       if (this.latestMessages.size > 2000)
         this.latestMessages.delete(this.latestMessages.keys().next().value!);
+      this.mirrors.forward(message);
       const receivedSequence = this.conversations.recordMessage();
       await this.channelTasks.run(message.channel_id, () =>
         this.handleMessageCreate(message, receivedSequence),
@@ -506,11 +527,12 @@ class InstagramGatewayClient implements VoiceGateway {
         )
       )
         return;
+      if (await this.mirrors.handle(interaction)) return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;
     } catch {
       console.error(
-        `Component handling failed for interaction ${interaction.id}.`,
+        `Component or command failed for interaction ${interaction.id}.`,
       );
       return;
     }

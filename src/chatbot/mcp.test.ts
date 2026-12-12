@@ -142,6 +142,43 @@ async function connect(token: string) {
 }
 
 describe("MiniSago MCP server", () => {
+  test("mirror_channel validates duration and is only offered to the owner", async () => {
+    const inputs: unknown[] = [];
+    const bound = {
+      ...handlers(),
+      mirrorChannel: async (input: unknown) => {
+        inputs.push(input);
+        return { status: "started" };
+      },
+    };
+    for (const requesterId of ["owner", "member"]) {
+      const session = registerChatbotMcpSession(bound, {
+        featureAccess: (feature) =>
+          createFeatureAccess(feature, { requesterId, ownerId: "owner" }),
+      });
+      const client = await connect(session.token);
+      expect(
+        (await client.listTools()).tools.some(
+          (t) => t.name === "mirror_channel",
+        ),
+      ).toBe(requesterId === "owner");
+      expect(
+        session.capabilities.some((c) => c.id === "channel_mirroring"),
+      ).toBe(requesterId === "owner");
+      const call = (minutes?: number) =>
+        client.callTool({
+          name: "mirror_channel",
+          arguments: { action: "start", channel: "general", minutes },
+        });
+      expect((await call(61)).isError).toBe(true);
+      const result = await call();
+      if (requesterId === "owner")
+        expect(result.structuredContent).toMatchObject({ status: "started" });
+      await client.close();
+      session.revoke();
+    }
+    expect(inputs).toEqual([{ action: "start", channel: "general" }]);
+  });
   test("exposes command diagnostics and repair only to the owner and validates guild IDs", async () => {
     const calls: unknown[] = [];
     const discordCommands = {
