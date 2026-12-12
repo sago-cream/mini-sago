@@ -3,13 +3,10 @@ import {
   THREADS_SEARCH_INSTRUCTIONS,
 } from "../../../contracts/link-reading";
 import type { AnswerJob } from "../../../contracts/worker-contract";
-import {
-  CHATBOT_REACTION_MAX_CHARACTERS,
-  CHATBOT_REPLY_MAX_CHARACTERS,
-} from "../../../contracts/answer-contract";
+import { CHATBOT_REACTION_MAX_CHARACTERS } from "../../../contracts/answer-contract";
 import { taiwaneseLanguageReference } from "./language";
 
-export const PROMPT_VERSION = 73;
+export const PROMPT_VERSION = 74;
 
 export const VOICE_ANSWER_OUTPUT_SCHEMA = {
   type: "object",
@@ -44,9 +41,8 @@ export const ANSWER_OUTPUT_SCHEMA = {
     },
     reply: {
       type: ["string", "null"],
-      maxLength: CHATBOT_REPLY_MAX_CHARACTERS,
       description:
-        "Discord reply text. Wrap only a self-name used for an intentional first-person introduction as <self-introduction>MiniSago</self-introduction>, <self-introduction>Sago</self-introduction>, or <self-introduction>迷你西米露</self-introduction>. The host removes the marker before posting.",
+        "Return the complete Discord reply. The host splits long replies for delivery. Wrap only a self-name used for an intentional first-person introduction as <self-introduction>MiniSago</self-introduction>, <self-introduction>Sago</self-introduction>, or <self-introduction>迷你西米露</self-introduction>. The host removes the marker before posting.",
     },
     reaction: {
       anyOf: [

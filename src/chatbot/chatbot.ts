@@ -441,7 +441,7 @@ export function isChatbotAuthorized(
   );
 }
 
-function normalizeDiscordAnswer(content: string) {
+export function formatDiscordAnswer(content: string) {
   const normalized = content.trim();
 
   if (!normalized) {
@@ -449,16 +449,6 @@ function normalizeDiscordAnswer(content: string) {
   }
 
   return normalized;
-}
-
-function limitDiscordMessage(content: string) {
-  return content.length <= DISCORD_MESSAGE_LIMIT
-    ? content
-    : `${content.slice(0, DISCORD_MESSAGE_LIMIT - 1).trimEnd()}…`;
-}
-
-export function formatDiscordAnswer(content: string) {
-  return limitDiscordMessage(normalizeDiscordAnswer(content));
 }
 
 function splitDiscordAnswer(content: string) {
@@ -509,10 +499,28 @@ function splitDiscordAnswer(content: string) {
   return parts;
 }
 
+function splitLongPart(remaining: string) {
+  const parts: string[] = [];
+  while (remaining.length > DISCORD_MESSAGE_LIMIT) {
+    const window = remaining.slice(0, DISCORD_MESSAGE_LIMIT);
+    // Prefer a natural break without sending a tiny introductory message.
+    const boundary = ["\n\n", "\n", " "]
+      .map((separator) => window.lastIndexOf(separator))
+      .find((index) => index >= DISCORD_MESSAGE_LIMIT / 2);
+    let end = boundary ?? DISCORD_MESSAGE_LIMIT;
+    if (/[\uD800-\uDBFF]/u.test(window[end - 1]!)) end--;
+    const part = remaining.slice(0, end).trimEnd();
+    if (part) parts.push(part);
+    remaining = remaining.slice(end).trimStart();
+  }
+  if (remaining) parts.push(remaining);
+  return parts;
+}
+
 export function formatDiscordAnswers(content: string) {
-  return splitDiscordAnswer(normalizeDiscordAnswer(content))
-    .map((part) => limitDiscordMessage(part.trim()))
-    .filter(Boolean);
+  return splitDiscordAnswer(formatDiscordAnswer(content)).flatMap(
+    splitLongPart,
+  );
 }
 
 function replyBody(message: DiscordMessage, content: string | null) {
@@ -1926,10 +1934,11 @@ async function handleChatbotMentionRequest({
       if (
         mcpSnapshot.calendarDraftId &&
         reply &&
+        reply.length <= DISCORD_MESSAGE_LIMIT &&
         files.length === 0 &&
         (await updateCalendarDraftDiscussion(
           mcpSnapshot.calendarDraftId,
-          content?.join("\n\n") ?? "",
+          reply,
           discordRequest,
         ))
       )

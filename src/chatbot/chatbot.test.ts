@@ -519,9 +519,9 @@ describe("Discord chatbot", () => {
     });
     expect(
       parseChatbotAnswerDecision(
-        JSON.stringify({ reply: "x".repeat(1_901), reaction: null }),
+        JSON.stringify({ reply: "x".repeat(4_001), reaction: null }),
       ),
-    ).toEqual({ reply: null });
+    ).toEqual({ reply: "x".repeat(4_001) });
   });
 
   test("enforces first-person MiniSago identity before posting", () => {
@@ -2083,12 +2083,16 @@ describe("Discord chatbot", () => {
     ).toBe(false);
   });
 
-  test("shortens answers to one Discord message", () => {
+  test("preserves long answers and splits without breaking emoji", () => {
     expect(formatDiscordAnswer(" short answer ")).toBe("short answer");
     expect(formatDiscordAnswer("   ")).toBe("我剛剛腦袋一片空白 再問我一次");
-    const longAnswer = "a".repeat(2_100);
-    expect(formatDiscordAnswer(longAnswer)).toHaveLength(2_000);
-    expect(formatDiscordAnswer(longAnswer).endsWith("…")).toBe(true);
+    const exact = "a".repeat(2_000);
+    expect(formatDiscordAnswers(exact)).toEqual([exact]);
+    const longAnswer = "a".repeat(1_999) + "😀" + exact + "tail";
+    const parts = formatDiscordAnswers(longAnswer);
+    expect(parts.join("")).toBe(longAnswer);
+    expect(parts[1]?.startsWith("😀")).toBe(true);
+    expect(parts.every((part) => part.length <= 2000)).toBe(true);
   });
 });
 

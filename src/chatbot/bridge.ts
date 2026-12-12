@@ -14,7 +14,6 @@ import {
   type MacAgentServerMessage,
   type WorkerSkillbookStatus,
 } from "../../contracts/worker-contract";
-import { CHATBOT_REPLY_MAX_CHARACTERS } from "../../contracts/answer-contract";
 
 export type MacAgentSocketData = {
   authenticated: boolean;
@@ -29,7 +28,6 @@ type PendingJob = {
   timer: ReturnType<typeof setTimeout> | undefined;
   onProgress?: (progress: ChatbotTaskProgress) => void;
   onReplyDelta?: (delta: string) => void;
-  replyCharacters: number;
   stopping?: boolean;
 };
 
@@ -469,12 +467,8 @@ export class MacAgentBridge {
         pendingJob?.workerId === worker.id &&
         !pendingJob.stopping &&
         typeof message.delta === "string" &&
-        message.delta.length > 0 &&
-        message.delta.length <= CHATBOT_REPLY_MAX_CHARACTERS &&
-        pendingJob.replyCharacters + message.delta.length <=
-          CHATBOT_REPLY_MAX_CHARACTERS
+        message.delta.length > 0
       ) {
-        pendingJob.replyCharacters += message.delta.length;
         pendingJob.onReplyDelta?.(message.delta);
       }
       return;
@@ -577,7 +571,6 @@ export class MacAgentBridge {
         timer,
         onProgress,
         onReplyDelta,
-        replyCharacters: 0,
       };
       this.pendingJobs.set(job.id, pendingJob);
       if (workflowId) {
