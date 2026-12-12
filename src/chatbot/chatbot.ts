@@ -1450,6 +1450,18 @@ async function handleChatbotMentionRequest({
           : {}),
         ...(requesterUserId === accessConfig.ownerUserId
           ? {
+              inspectCodingModel: async (repository) => {
+                const task = developerTaskRegistry.saved(
+                  prepareThread?.threadId ?? message.channel_id,
+                );
+                return developerTaskRegistry.inspectCodingModel(
+                  task?.requesterUserId === requesterUserId &&
+                    task.guildId === message.guild_id
+                    ? task
+                    : undefined,
+                  repository,
+                );
+              },
               discordCommands: createDiscordCommandManagement({
                 discordRequest,
                 applicationId: process.env.DISCORD_APPLICATION_ID?.trim(),

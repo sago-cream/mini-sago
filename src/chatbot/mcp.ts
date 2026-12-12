@@ -79,6 +79,7 @@ import type {
   ChatbotMediaRef,
   ChatbotTraceContext,
 } from "../../contracts/worker-contract";
+import { COMMUNITY_CHATBOT_PROFILE } from "../../contracts/worker-contract";
 import type { TripPlanEditInput, TripPlanReadInput } from "./trip-planner";
 import {
   ChatbotMediaRegistry,
@@ -459,6 +460,9 @@ export type ChatbotMcpSessionHandlers = {
     durationMinutes: number;
   };
   readServerMemory?: () => Promise<Record<string, unknown>>;
+  inspectCodingModel?: (
+    repository?: string,
+  ) => Promise<Record<string, unknown>>;
   openDeveloperThread?: (input: {
     task: string;
     repository?: string;
@@ -672,6 +676,7 @@ function availableCapabilities(
     );
   }
   if (
+    handlers.inspectCodingModel ||
     handlers.endDeveloperThread ||
     handlers.openDeveloperThread ||
     handlers.continueInChat
@@ -1426,6 +1431,49 @@ function createServer(session: ChatbotMcpSession) {
           return unavailable(error);
         }
       },
+    );
+  }
+
+  const chat = {
+    source: "configured_text_profile",
+    ...COMMUNITY_CHATBOT_PROFILE,
+  };
+  const codingAccess = session.featureAccess("developer_thread_control");
+  const inspectCodingModel = session.handlers.inspectCodingModel;
+  if (inspectCodingModel && codingAccess.available()) {
+    registerFeatureTool(
+      "inspect_models",
+      {
+        description:
+          "Identify the configured text chat model and reasoning effort, plus the linked T3 coding thread model or registered project default. Optionally select a repository (owner/name). Project defaults do not prove thread effort or past usage.",
+        inputSchema: {
+          repository: z
+            .string()
+            .trim()
+            .max(256)
+            .regex(/^[\w.-]+\/[\w.-]+$/u)
+            .optional(),
+        },
+        annotations: readAnnotations,
+      },
+      async ({ repository }) => {
+        if (!(await codingAccess.allowed())) return toolResult({ chat });
+        const coding = await inspectCodingModel(repository);
+        return toolResult(
+          (await codingAccess.allowed()) ? { chat, coding } : { chat },
+        );
+      },
+    );
+  } else {
+    registerFeatureTool(
+      "inspect_models",
+      {
+        description:
+          "Identify the configured normal text chat model and reasoning effort.",
+        inputSchema: {},
+        annotations: readAnnotations,
+      },
+      async () => toolResult({ chat }),
     );
   }
 

@@ -118,7 +118,7 @@ explicit request for one exact sticker. See
 ## Bot management
 
 `bot_status` (`update_custom_status`) is an owner-only capability, alongside
-`channel_messaging`, `developer_thread_control` (`end_developer_thread`), and
+`channel_messaging`, `developer_thread_control` (including the T3 portion of [model lookup](t3-coding.md#model-lookup) and `end_developer_thread`), and
 `feature_availability`. These are not guild registrations:
 enabling a community feature never grants bot management access. Identity is
 bound by the host and checked again on every MCP call. See

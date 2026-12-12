@@ -604,7 +604,10 @@ describe("MiniSago MCP server", () => {
     const client = await connect(session.token);
     const tools = await client.listTools();
 
-    expect(tools.tools.map((tool) => tool.name)).toEqual(["resolve_context"]);
+    expect(tools.tools.map((tool) => tool.name)).toEqual([
+      "resolve_context",
+      "inspect_models",
+    ]);
 
     const result = await client.callTool({
       name: "resolve_context",
@@ -756,7 +759,10 @@ describe("MiniSago MCP server", () => {
     const client = await connect(session.token);
     const tools = await client.listTools();
 
-    expect(tools.tools.map((tool) => tool.name)).toEqual(["resolve_context"]);
+    expect(tools.tools.map((tool) => tool.name)).toEqual([
+      "resolve_context",
+      "inspect_models",
+    ]);
 
     await client.close();
     session.revoke();
@@ -856,7 +862,7 @@ describe("MiniSago MCP server", () => {
       },
       {
         id: "discord_context",
-        tools: ["resolve_context"],
+        tools: ["resolve_context", "inspect_models"],
       },
       {
         id: "channel_messaging",
@@ -1970,6 +1976,7 @@ test("development thread control is owner-bound and validates exact thread targe
     registerChatbotMcpSession(
       {
         ...handlers(),
+        inspectCodingModel: async (repository) => ({ repository }),
         endDeveloperThread: async (threadId) => {
           calls.push(threadId);
           return { status: "ended", threadId: threadId ?? "current-thread" };
@@ -2000,6 +2007,26 @@ test("development thread control is owner-bound and validates exact thread targe
       (t) => t.name === "end_developer_thread",
     ),
   ).toBe(true);
+  expect(
+    (await client.listTools()).tools.find((t) => t.name === "inspect_models")
+      ?.annotations?.readOnlyHint,
+  ).toBe(true);
+  expect(
+    JSON.stringify(
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "owner/repo" },
+      }),
+    ),
+  ).toContain("owner/repo");
+  expect(
+    (
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "invalid" },
+      })
+    ).isError,
+  ).toBe(true);
   for (const args of [{}, { threadId: "123456789012345678" }]) {
     expect(
       JSON.stringify(
@@ -2019,6 +2046,21 @@ test("development thread control is owner-bound and validates exact thread targe
     ).isError,
   ).toBe(true);
   requesterId = "member";
+  const chatOnly = {
+    chat: {
+      source: "configured_text_profile",
+      model: "gpt-6.3-astra",
+      reasoningEffort: "medium",
+    },
+  };
+  expect(
+    (
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "owner/repo" },
+      })
+    ).structuredContent,
+  ).toEqual(chatOnly);
   expect(
     JSON.stringify(
       await client.callTool({ name: "end_developer_thread", arguments: {} }),
@@ -2037,6 +2079,15 @@ test("development thread control is owner-bound and validates exact thread targe
       (t) => t.name === "end_developer_thread",
     ),
   ).toBe(false);
+  expect(
+    (await memberClient.listTools()).tools.find(
+      (t) => t.name === "inspect_models",
+    )?.inputSchema.properties,
+  ).toEqual({});
+  expect(
+    (await memberClient.callTool({ name: "inspect_models", arguments: {} }))
+      .structuredContent,
+  ).toEqual(chatOnly);
   await memberClient.close();
   memberSession.revoke();
 });

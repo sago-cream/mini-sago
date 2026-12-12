@@ -1846,3 +1846,185 @@ test("a sibling from the original channel does not reuse its message-attached th
     "/channels/discord-thread/threads",
   ]);
 });
+
+test("model lookup separates project defaults from linked threads and fails closed on identity changes", async () => {
+  const f = fixture();
+  const call = f.client.call;
+  f.client.call = async (name, args) => {
+    const result = (await call(name, args)) as any;
+    if (name === "t3_project_list")
+      result.projects[0].defaultModelSelection = {
+        model: "default-model",
+        options: [
+          { id: "reasoningEffort", value: "medium" },
+          { id: "private", value: "hidden" },
+        ],
+      };
+    return result;
+  };
+  expect(await f.registry.inspectCodingModel(undefined, "owner/repo")).toEqual({
+    source: "project_default",
+    repository: "owner/repo",
+    model: "default-model",
+    reasoningEffort: "medium",
+  });
+  expect(f.calls.map((c) => c.name)).toEqual(["t3_project_list"]);
+  await f.start();
+  const task = f.registry.saved("discord-thread");
+  expect(await f.registry.inspectCodingModel(task)).toEqual({
+    source: "linked_thread",
+    repository: "owner/repo",
+    model: "project-model",
+  });
+  f.client.call = async (name, args) => {
+    const result = (await call(name, args)) as T3ThreadRead;
+    result.thread.projectId = "another";
+    return result;
+  };
+  expect(await f.registry.inspectCodingModel(task)).toEqual({
+    status: "unavailable",
+  });
+  f.store.close();
+});
+
+test("model lookup keeps missing defaults and offline T3 unknown", async () => {
+  const f = fixture();
+  expect(await f.registry.inspectCodingModel(undefined, "owner/repo")).toEqual({
+    status: "unknown_default",
+    repository: "owner/repo",
+  });
+  f.client.call = async () => {
+    throw new Error("private connection details");
+  };
+  expect(
+    await new DeveloperTaskRegistry(f.client, f.store).inspectCodingModel(
+      undefined,
+    ),
+  ).toEqual({ status: "unavailable" });
+  f.store.close();
+});
+
+test("mirrors direct T3 web and mobile input with the owner's guild identity without echoing Discord or other threads", async () => {
+  const f = fixture();
+  try {
+    await f.start();
+    const user = (position: number, creationSource: string) => ({
+      ...item(
+        position,
+        `<@123> input ${position}`,
+        "completed",
+        "user_message",
+      ),
+      createdBy: "user",
+      creationSource,
+    });
+    f.setItems([
+      user(1, "mcp"),
+      { ...user(2, "web"), createdBy: "agent" },
+      { ...user(3, "web"), sourceThreadId: "other" },
+      { ...user(4, "mobile"), visibility: "hidden" },
+      user(5, "web"),
+      user(6, "mobile"),
+      item(7, "response"),
+    ]);
+    const sent: any[] = [];
+    const discord = (async (path, options) => {
+      if (path === "/guilds/guild/members/owner")
+        return {
+          nick: "Nickname",
+          avatar: "guildavatar",
+          user: { id: "owner", username: "User", avatar: "avatar" },
+        };
+      if (path === "/channels/discord-thread")
+        return { guild_id: "guild", parent_id: "parent" };
+      if (path === "/users/@me") return { id: "bot" };
+      if (path === "/channels/parent/webhooks")
+        return [
+          {
+            name: "MiniSago T3",
+            user: { id: "other" },
+            id: "bad",
+            token: "bad",
+          },
+          {
+            name: "MiniSago T3",
+            user: { id: "bot" },
+            id: "hook",
+            token: "token",
+          },
+        ];
+      if (path.startsWith("/webhooks/")) {
+        sent.push({ path, ...options });
+        return { id: "sent-" + sent.length };
+      }
+      return f.discord(path, options);
+    }) as DiscordRequest;
+    await f.registry.sync(f.registry.saved("discord-thread")!, discord);
+    const restored = new DeveloperTaskRegistry(f.client, f.store);
+    await restored.sync(restored.saved("discord-thread")!, discord);
+    expect(sent.map((s) => s.body.content)).toEqual([
+      "<@123> input 5",
+      "<@123> input 6",
+    ]);
+    expect(sent[0]).toMatchObject({
+      path: "/webhooks/hook/token?wait=true&thread_id=discord-thread",
+      authenticated: false,
+      body: {
+        username: "Nickname",
+        avatar_url:
+          "https://cdn.discordapp.com/guilds/guild/users/owner/avatars/guildavatar.png?size=128",
+        allowed_mentions: { parse: [] },
+      },
+    });
+    expect(f.posts.at(-1)?.body.content).toBe("response");
+    expect(JSON.stringify(f.store.get("discord-thread"))).not.toContain(
+      "/webhooks/",
+    );
+  } finally {
+    f.store.close();
+  }
+});
+
+test("T3 input uses a named embed when webhooks are forbidden and leaves subsequent replies deliverable", async () => {
+  const f = fixture();
+  try {
+    await f.start();
+    f.setItems([
+      {
+        ...item(1, "from T3", "completed", "user_message"),
+        createdBy: "user",
+        creationSource: "web",
+      },
+      item(2, "answer"),
+    ]);
+    const discord = (async (path, options) => {
+      if (path === "/guilds/guild/members/owner")
+        return {
+          user: { id: "owner", global_name: "Global Name", avatar: "avatar" },
+        };
+      if (path === "/channels/discord-thread")
+        return { guild_id: "guild", parent_id: "parent" };
+      if (path === "/users/@me") return { id: "bot" };
+      if (path === "/channels/parent/webhooks")
+        throw new Error("403 Forbidden");
+      return f.discord(path, options);
+    }) as DiscordRequest;
+    await f.registry.sync(f.registry.saved("discord-thread")!, discord);
+    expect(f.posts.at(-2)?.body).toMatchObject({
+      allowed_mentions: { parse: [] },
+      embeds: [
+        {
+          author: {
+            name: "Global Name",
+            icon_url:
+              "https://cdn.discordapp.com/avatars/owner/avatar.png?size=128",
+          },
+          description: "from T3",
+        },
+      ],
+    });
+    expect(f.posts.at(-1)?.body.content).toBe("answer");
+  } finally {
+    f.store.close();
+  }
+});

@@ -1,3 +1,4 @@
+import { userMirror } from "./t3-user-mirror";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { prepareMessageContext } from "../../contracts/context-budget";
@@ -264,6 +265,64 @@ export class DeveloperTaskRegistry {
         "This task belongs to another coding environment. Its session and files are preserved; restore its T3 connection to continue.",
       );
     return client;
+  }
+
+  async inspectCodingModel(
+    task: SavedDeveloperThread | undefined,
+    repository?: string,
+  ) {
+    try {
+      if (
+        task?.t3 &&
+        (!repository ||
+          repository.toLowerCase() === task.repository.toLowerCase())
+      ) {
+        const { thread } = t3ThreadRead.parse(
+          await this.boundClient(task).call("t3_thread_read", {
+            threadId: task.t3.threadId,
+            limit: 1,
+            runLimit: 1,
+            maxCharsPerItem: 100,
+          }),
+        );
+        if (
+          thread.threadId !== task.t3.threadId ||
+          thread.projectId !== task.t3.projectId ||
+          !thread.model.trim()
+        )
+          return { status: "unavailable" };
+        return {
+          source: "linked_thread",
+          repository: task.repository,
+          model: thread.model.trim(),
+        };
+      }
+      const target =
+        repository ||
+        task?.repository ||
+        process.env.MINISAGO_CHATBOT_REPOSITORY?.trim();
+      const matches = (await this.availableProjects()).filter(
+        (project) =>
+          !target || project.repository.toLowerCase() === target.toLowerCase(),
+      );
+      if (matches.length !== 1)
+        return {
+          status: matches.length ? "ambiguous_project" : "project_not_found",
+        };
+      const project = matches[0]!;
+      return project.defaultModel
+        ? {
+            source: "project_default",
+            repository: project.repository,
+            model: project.defaultModel,
+            ...(project.defaultReasoningEffort
+              ? { reasoningEffort: project.defaultReasoningEffort }
+              : {}),
+          }
+        : { status: "unknown_default", repository: project.repository };
+    } catch {
+      return { status: "unavailable" };
+    }
   }
 
   async start({
@@ -896,15 +955,16 @@ export class DeveloperTaskRegistry {
         await client.call("t3_thread_read", {
           threadId: state.threadId,
           view: "activity",
-          ...(state.cursor === undefined
-            ? {}
-            : { afterPosition: state.cursor }),
+          afterPosition: state.cursor ?? -1,
           limit: 50,
           runLimit: 1,
-          maxCharsPerItem: 50_000,
+          maxCharsPerItem: 20_000,
         }),
       );
-      if (read.thread.projectId !== state.projectId)
+      if (
+        read.thread.threadId !== state.threadId ||
+        read.thread.projectId !== state.projectId
+      )
         throw new Error("T3 session project changed unexpectedly.");
       state.link = this.webLink(read.thread.link) ?? state.link;
       const heading = `${read.thread.status} · ${read.thread.model} · ${read.thread.runtimeMode}`;
@@ -923,12 +983,22 @@ export class DeveloperTaskRegistry {
       }
       let blocked = false;
       for (const item of read.items) {
+        // Discord sends arrive via MCP. Only mirror direct, human T3 input.
+        const directInput =
+          item.type === "user_message" &&
+          item.createdBy === "user" &&
+          (item.creationSource === "web" || item.creationSource === "mobile");
         const visible =
           item.sourceThreadId === state.threadId &&
           item.visibility === "local" &&
-          visibleTypes.has(item.type);
+          (visibleTypes.has(item.type) || directInput);
+        if (visible && directInput && !terminal.has(item.status)) {
+          blocked = true;
+          break;
+        }
         if (
           visible &&
+          (!directInput || item.status === "completed") &&
           (item.text?.trim() ||
             ["user_input_request", "approval_request"].includes(item.type))
         ) {
@@ -940,13 +1010,15 @@ export class DeveloperTaskRegistry {
                 threadId: state.threadId,
                 itemId: item.itemId,
                 textOffset: offset,
-                maxCharsPerItem: 50_000,
+                maxCharsPerItem: 20_000,
                 limit: 1,
               }),
             );
             const continuation = extra.items[0];
             if (
               !continuation ||
+              continuation.itemId !== item.itemId ||
+              continuation.sourceThreadId !== state.threadId ||
               (continuation.nextTextOffset != null &&
                 continuation.nextTextOffset <= offset)
             )
@@ -1056,6 +1128,8 @@ export class DeveloperTaskRegistry {
       return;
     // Preserve all text, including long code blocks, instead of truncating at Discord's limit.
     const parts = relayChunks(text);
+    const mirror =
+      kind === "user_message" ? await userMirror(task, discord) : undefined;
     const previousParts = relay.updating ? [] : relayChunks(relay.text);
     // A failed edit can leave Discord with only part of the new text. Persist
     // that uncertainty before sending so retries never trust stale chunks.
@@ -1063,6 +1137,18 @@ export class DeveloperTaskRegistry {
     this.store.save(task);
     for (const [index, content] of parts.entries()) {
       const id = relay.messageIds[index];
+      if (mirror) {
+        // Completed prompts are immutable. Resume after the last acknowledged chunk.
+        if (!id) {
+          const receipt = await mirror(
+            content,
+            this.nonce(task, `${itemId}:${index}`),
+          );
+          relay.messageIds[index] = receipt.id;
+          this.store.save(task);
+        }
+        continue;
+      }
       if (
         id &&
         previousParts[index] === content &&

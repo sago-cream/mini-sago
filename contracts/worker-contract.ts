@@ -1,5 +1,10 @@
 import type { ContextOmission } from "./context-budget";
 
+export const COMMUNITY_CHATBOT_PROFILE = {
+  model: "gpt-6.3-astra",
+  reasoningEffort: "medium",
+} as const;
+
 export const CHATBOT_PROTOCOL_VERSION = 38;
 export const CHATBOT_JOB_TIMEOUT_MS = 5 * 60_000;
 export const CHATBOT_OUTGOING_FILE_LIMITS = {
