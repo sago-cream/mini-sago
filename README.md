@@ -4,7 +4,7 @@
 
 An AI-powered Discord bot for... everything? From text and voice chats, channel
 summaries, moving emotes between servers, and file processing to development.
-She can totally change how you use Discord.
+Long chat replies continue across Discord messages without cutting off the answer.
 
 Check out the full feature list on our [site](https://mini.sagocream.com/).
 

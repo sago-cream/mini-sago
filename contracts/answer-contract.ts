@@ -1,4 +1,3 @@
-export const CHATBOT_REPLY_MAX_CHARACTERS = 1_900;
 export const CHATBOT_REACTION_MAX_CHARACTERS = 100;
 
 export type ChatbotAnswerDecision = {
@@ -57,7 +56,6 @@ export function parseChatbotAnswerDecision(
         : undefined;
     if (
       reply === undefined ||
-      (reply !== null && reply.length > CHATBOT_REPLY_MAX_CHARACTERS) ||
       (value.reaction !== null &&
         (!reaction || reaction.length > CHATBOT_REACTION_MAX_CHARACTERS)) ||
       (!safeReply && !reaction)

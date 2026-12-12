@@ -1,5 +1,9 @@
 # Configuration
 
+MiniSago sends text chat replies one paragraph at a time. Paragraphs longer
+than 2,000 characters continue in the next Discord message automatically.
+Voice replies retain their separate length limit.
+
 For optional multi-mailbox Gmail read-only access, hosted owner consent, and
 `MINISAGO_MAIL_*` host settings, see [discord-mail setup](mail.md). Mail tools are
 available in the bot owner’s private DM and explicitly registered guilds or
