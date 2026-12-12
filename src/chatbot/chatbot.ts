@@ -225,7 +225,7 @@ export function supplementalCapabilities({
         condition:
           executionRoute === "oracle"
             ? "This owner request runs in its linked T3 coding session."
-            : "The owner must explicitly request a change to your behavior or implementation, or deployment of the configured chatbot repository.",
+            : "The owner must request a workflow investigation, an Oracle T3 Codex upgrade, a change to your behavior or implementation, or deployment of the configured chatbot repository.",
       }),
     );
   }

@@ -421,6 +421,10 @@ test.each([false, true])(
         expect(send.args.message).toContain(
           "Development conversation: https://discord.com/channels/1282936453134815275/development-thread",
         );
+        expect(send.args.message).toContain("sh ~/.t3/maintenance status");
+        expect(send.args.message).toContain(
+          "Only when the owner explicitly requests an Oracle T3 Codex CLI upgrade",
+        );
         expect(send.args.message).toContain('"here", "this channel"');
         expect(send.args.message).toContain(
           "a T3 reply or development-thread relay alone does not complete it",
