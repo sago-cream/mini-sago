@@ -1,4 +1,7 @@
-import { ASK_COMMAND } from "../src/discord/application-commands.ts";
+import {
+  ASK_COMMAND,
+  MIRROR_COMMAND,
+} from "../src/discord/application-commands.ts";
 import {
   DISCORD_GUILD_INSTALL,
   buildDiscordApplicationUpdate,
@@ -79,13 +82,17 @@ const commandTargets = guildId
       { path: `/applications/${applicationId}/commands`, commands: [] },
       {
         path: `/applications/${applicationId}/guilds/${guildId}/commands`,
-        commands: [ASK_COMMAND],
+        commands: [ASK_COMMAND, MIRROR_COMMAND],
       },
     ]
   : [
       {
         path: `/applications/${applicationId}/commands`,
-        commands: [{ ...ASK_COMMAND, contexts: [0], integration_types: [0] }],
+        commands: [ASK_COMMAND, MIRROR_COMMAND].map((command) => ({
+          ...command,
+          contexts: [0],
+          integration_types: [0],
+        })),
       },
     ];
 
@@ -109,7 +116,7 @@ inviteUrl.searchParams.set("integration_type", DISCORD_GUILD_INSTALL);
 
 console.log("Updated Discord Guild Install default settings.");
 console.log(
-  `Registered /ask ${guildId ? `for guild ${guildId}` : "globally"}.`,
+  `Registered /ask and /mirror ${guildId ? `for guild ${guildId}` : "globally"}.`,
 );
 console.log(`Scopes: ${guildInstallScopes.join(", ")}`);
 console.log(`Permissions: ${guildInstallPermissions} (${permissionNames})`);

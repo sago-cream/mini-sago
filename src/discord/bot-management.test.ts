@@ -1,5 +1,6 @@
 import {
   ASK_COMMAND,
+  MIRROR_COMMAND,
   createDiscordCommandManagement,
 } from "./application-commands";
 import type { DiscordRequest } from "./api/request";
@@ -234,6 +235,7 @@ const commandId = "323456789012345678";
 const path = `/applications/${applicationId}/guilds/${guildId}/commands`;
 
 function commandFixture({
+  definition = ASK_COMMAND as typeof ASK_COMMAND | typeof MIRROR_COMMAND,
   existing = true,
   failPermissions = false,
   failGlobal = false,
@@ -245,7 +247,7 @@ function commandFixture({
     [];
   let written = false;
   const command = {
-    ...ASK_COMMAND,
+    ...definition,
     id: commandId,
     default_member_permissions: "0",
   };
@@ -357,6 +359,20 @@ test("unavailable checks remain unknown while successful registration reads are 
   });
   expect(result.permissions).not.toHaveProperty("value");
   expect(JSON.stringify(result)).not.toContain("secret response");
+});
+
+test("explicit mirror sync registers and verifies only the mirror command", async () => {
+  const { management, calls } = commandFixture({
+    existing: false,
+    definition: MIRROR_COMMAND,
+  });
+  expect(await management.sync({ command: "mirror" })).toMatchObject({
+    status: "synced",
+    command: { name: "mirror" },
+  });
+  expect(calls.filter((call) => call.options?.method)).toEqual([
+    { path, options: { method: "POST", body: MIRROR_COMMAND } },
+  ]);
 });
 
 test.each([true, false])(

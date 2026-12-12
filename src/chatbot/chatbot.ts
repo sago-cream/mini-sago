@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { mirrorChannel, type MirrorInput } from "../discord/channel-mirrors";
 import { createMessageReactionReader } from "./message-reactions";
 import {
   endDeveloperThreadTarget,
@@ -1531,6 +1532,14 @@ async function handleChatbotMentionRequest({
                         link: created?.t3?.link,
                       };
                     },
+                    mirrorChannel: (input: MirrorInput) =>
+                      mirrorChannel(
+                        developerTaskRegistry.currentRequester(
+                          contextChannelId,
+                        ) ?? requesterUserId,
+                        contextChannelId,
+                        input,
+                      ),
                     endDeveloperThread: (threadId?: string) => {
                       if (
                         (developerTaskRegistry.currentRequester(

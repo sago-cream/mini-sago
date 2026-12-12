@@ -301,9 +301,19 @@ export const FEATURE_DEFINITIONS = {
       tools: ["list_feature_availability", "configure_feature_availability"],
     },
   },
+  channel_mirroring: {
+    description:
+      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Users can tag remote members with @ followed by their user ID.",
+    access: "owner",
+    capability: {
+      id: "channel_mirroring",
+      category: "discord",
+      tools: ["mirror_channel"],
+    },
+  },
   discord_commands: {
     description:
-      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask to one guild only when explicitly requested. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
+      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select a server, channel and duration for a two-way webhook relay. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
     access: "owner",
     capability: {
       id: "discord_commands",

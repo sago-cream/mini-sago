@@ -1,3 +1,4 @@
+import type { MirrorInput } from "../discord/channel-mirrors";
 import type {
   MessageReactionInput,
   MessageReactionResult,
@@ -335,6 +336,7 @@ export type ChatbotMcpSessionHandlers = {
   readMessageReactions?: (
     input: MessageReactionInput,
   ) => Promise<MessageReactionResult>;
+  mirrorChannel?: (input: MirrorInput) => Promise<{ status: string }>;
   discordCommands?: ReturnType<typeof createDiscordCommandManagement>;
   mentionMembers?: (input: MemberMentionInput) => Promise<MemberMentionResult>;
   mediaRegistry?: ChatbotMediaRegistry;
@@ -611,6 +613,10 @@ function availableCapabilities(
       featureCapability("feature_availability", { availability: "available" }),
     );
   }
+  if (handlers.mirrorChannel)
+    capabilities.push(
+      featureCapability("channel_mirroring", { availability: "available" }),
+    );
   if (handlers.discordCommands) {
     capabilities.push(
       featureCapability("discord_commands", { availability: "available" }),
@@ -782,6 +788,28 @@ function createServer(session: ChatbotMcpSession) {
     openWorldHint: false,
   } as const;
 
+  if (session.handlers.mirrorChannel) {
+    registerFeatureTool(
+      "mirror_channel",
+      {
+        description:
+          "Owner only. Start a two-way webhook mirror from this channel only on explicit request. Supply the destination channel ID, mention or exact name and optionally a server ID or exact name. Default 5 minutes. Ask for clarification on ambiguity. Stop from either endpoint with action stop.",
+        inputSchema: {
+          action: z.enum(["start", "stop"]),
+          channel: z.string().trim().min(1).optional(),
+          server: z.string().trim().min(1).optional(),
+          minutes: z.number().int().min(1).max(60).optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      async (input) => toolResult(await session.handlers.mirrorChannel!(input)),
+    );
+  }
   if (session.handlers.discordCommands) {
     const inputSchema = {
       guildId: z
@@ -796,7 +824,7 @@ function createServer(session: ChatbotMcpSession) {
       "inspect_discord_commands",
       {
         description:
-          "Inspect MiniSago's actual Discord global and target-guild slash-command registration, default permissions, guild command overrides, install defaults and interaction delivery. Use when /ask is missing or the owner asks for diagnostics. Feature availability alone does not prove registration. Partial/unavailable checks are unknown, not empty; registration does not prove member visibility. Does not modify Discord.",
+          "Inspect MiniSago's actual Discord global and target-guild slash-command registration, default permissions, guild command overrides, install defaults and interaction delivery. Use when /ask or /mirror is missing or the owner asks for diagnostics. Feature availability alone does not prove registration. Partial/unavailable checks are unknown, not empty; registration does not prove member visibility. Does not modify Discord.",
         inputSchema,
         annotations: readAnnotations,
       },
@@ -814,8 +842,11 @@ function createServer(session: ChatbotMcpSession) {
       "sync_discord_commands",
       {
         description:
-          "Register or refresh the canonical /ask definition in one target guild, then read back its registration. Owner only; call only when explicitly asked to register, sync or repair /ask. Preserves existing command permission defaults and overrides, unrelated commands and global registration. Does not enable MiniSago feature policy or change Discord member/channel permissions, install grants or interaction delivery. synced confirms registration only; updated_unverified means Discord accepted the write but read-back failed.",
-        inputSchema,
+          "Register or refresh the canonical /ask (default) or /mirror definition in one target guild, then read back its registration. Owner only; call only when explicitly asked to register, sync or repair that command. Preserves existing command permission defaults and overrides, unrelated commands and global registration. Does not enable MiniSago feature policy or change Discord member/channel permissions, install grants or interaction delivery. synced confirms registration only; updated_unverified means Discord accepted the write but read-back failed.",
+        inputSchema: {
+          ...inputSchema,
+          command: z.enum(["ask", "mirror"]).optional(),
+        },
         annotations: {
           readOnlyHint: false,
           destructiveHint: false,

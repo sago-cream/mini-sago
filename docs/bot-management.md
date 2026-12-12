@@ -63,7 +63,7 @@ inheritance, and [configuration](configuration.md) for initial setup.
 
 ## Slash-command diagnostics and repair
 
-Ask Sago to check why `/ask` is missing, or to resync it to a specific server.
+Ask Sago to check why `/ask` or `/mirror` is missing, or to resync it to a specific server.
 Only the configured owner receives `inspect_discord_commands` and
 `sync_discord_commands`. Both accept an optional exact `guildId`, defaulting to
 the conversation's guild; a DM requires an explicit guild ID. The host binds the
@@ -79,8 +79,9 @@ there are no commands or restrictions. API error bodies and application secrets
 are not returned.
 
 Use `sync_discord_commands` only after an explicit request to register, sync, or
-repair `/ask`. It creates `/ask` in the target guild or patches its existing
-name, description, and prompt option from the shared install definition. It
+repair a command. Set `command` to `mirror` for `/mirror` or omit it for `/ask`.
+It creates the command in the target guild or patches its existing
+name, description, and options from the shared install definition. It
 preserves the existing command ID, permission defaults and overrides, unrelated
 commands, global registrations, and other guilds. It does not run `sync:install`,
 change install grants or interaction delivery, or enable the chatbot feature.
@@ -92,7 +93,7 @@ a successful registration.
 When diagnosing visibility, distinguish these separate checks:
 
 - MiniSago's `chatbot` feature policy and its role filters;
-- actual global and target-guild `/ask` registration;
+- actual global and target-guild command registration;
 - command default permissions and **Server Settings → Integrations** overrides;
 - the affected member's **View Channel** and **Use Application Commands** permissions;
 - the existing guild's application authorization, client refresh, and interaction delivery.

@@ -65,10 +65,13 @@ Owner-only `inspect_discord_commands` and `sync_discord_commands` reuse
 `DISCORD_APPLICATION_ID`, `DISCORD_BOT_TOKEN`, and
 `MINISAGO_CHATBOT_OWNER_USER_ID`; no new environment variables are required.
 An omitted tool `guildId` uses the current conversation's guild, not
-`DISCORD_GUILD_ID`. Manual `sync:install` registers `/ask` only in
+`DISCORD_GUILD_ID`. Manual `sync:install` registers `/ask` and `/mirror` only in
 `DISCORD_GUILD_ID` when set and clears global commands; without it, it registers
 globally. Feature registration alone does not publish a command to Discord.
-The MCP repair tool updates only `/ask` in one explicitly targeted guild.
+The MCP repair tool updates one command per call. Its optional `command` is
+`ask` by default or `mirror`. [Channel mirroring](discord-setup.md#channel-mirroring)
+uses the same owner ID and Gateway. Sessions live in memory for 1–60 minutes
+(default 5) and require no extra environment variables.
 See [slash-command diagnostics](bot-management.md#slash-command-diagnostics-and-repair).
 
 See `.env.production.example` for production state paths and the complete
