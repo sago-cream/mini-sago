@@ -37,16 +37,33 @@ ask Sago to sync `/mirror` to the intended server.
 1. In the private panel, choose a server, a different text channel and a
    duration (5, 10, 15, 30 or 60 minutes). Check who can read each channel.
 2. Choose **Start mirror**. Both channels receive a public notice. New human
-   messages travel both ways with the sender's display name and avatar.
-   Attachments are shared as links. History, edits, deletions, bot posts and
-   webhook posts are excluded. Copies remain after the mirror ends.
-3. Use a normal user mention or type `@` immediately followed by the person's
-   Discord user ID if they are missing from local autocomplete. The person
-   needs access to the receiving channel. Role and mass mentions cannot ping.
+   messages travel both ways. MiniSago answers in the original channel once
+   and shares that answer, including files, with the other channel. Check that
+   both audiences may see the answers. Other bot and webhook posts stay local.
+3. Use a normal mention, `@name` or `@123456789012345678`. Single-word names
+   match participants seen in the receiving channel during this session first,
+   then exact member search results when available. Ambiguous names stay
+   plain text. Use IDs for names with spaces. Discord requires channel access
+   to receive a notification. Role and mass mentions cannot ping.
 4. Run `/mirror` in either channel and choose **Stop mirror** to finish early.
    Each channel can have one link. Expiry, a fresh Gateway session or a host
    restart ends forwarding. The host attempts to delete temporary webhooks
    when a session ends. A crash can leave unused webhooks behind.
+
+Ordinary posts retain the sender's display name and avatar. When the parent
+exists on both sides, MiniSago posts a native Discord reply with the sender's
+name in the text. An out-of-session reply shows a label without quoting
+earlier messages. Give MiniSago Read Message History for replies, Embed Links
+for custom emoji and sticker images, and Attach Files for uploads in both
+channels. Files beyond the 10 MiB combined upload budget or failed uploads
+fall back to links, which can expire. Lottie stickers link to their data.
+Forwards, polls and unsupported content use labeled previews. Polls are
+read-only and reactions stay local.
+
+While active, edits and deletions of originals update their copies. Deleting
+a copy leaves the original alone. Copies remain when the session ends. Failed
+deliveries can leave gaps. The relay retries server errors and continues with
+the next message after a failure.
 
 The owner can also ask “Mirror this channel to #lobby on Second Server” or
 “Stop mirroring here”. The `mirror_channel` MCP tool uses the current channel
@@ -57,13 +74,14 @@ mention or exact name), optionally `server` (ID or exact name) and `minutes`
 
 ## Permissions
 
-The synchronized permission bitfield is `9124124388416`:
+The synchronized permission bitfield is `9124124421184`:
 
 - Add Reactions
 - View Channels
 - Send Messages
 - Manage Messages
 - Embed Links
+- Attach Files
 - Read Message History
 - Connect
 - Speak

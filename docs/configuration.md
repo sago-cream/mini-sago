@@ -71,7 +71,10 @@ globally. Feature registration alone does not publish a command to Discord.
 The MCP repair tool updates one command per call. Its optional `command` is
 `ask` by default or `mirror`. [Channel mirroring](discord-setup.md#channel-mirroring)
 uses the same owner ID and Gateway. Sessions live in memory for 1–60 minutes
-(default 5) and require no extra environment variables.
+(default 5) and require no extra environment variables. Message mappings and
+participant names live only for the session. Existing installs should grant
+Attach Files, Embed Links and Read Message History in both channels for file
+uploads, emoji previews and native replies.
 See [slash-command diagnostics](bot-management.md#slash-command-diagnostics-and-repair).
 
 See `.env.production.example` for production state paths and the complete

@@ -132,10 +132,16 @@ export type DiscordMessageCreate = {
     url: string;
   }>;
   embeds?: DiscordMessage["embeds"];
-  sticker_items?: Array<{ name?: string }>;
+  sticker_items?: Array<{ name?: string; id?: string; format_type?: number }>;
+  message_reference?: { message_id?: string; type?: number };
   components?: unknown[];
   message_snapshots?: DiscordMessage["message_snapshots"];
-  poll?: unknown;
+  poll?: {
+    question?: { text?: string };
+    answers?: Array<{
+      poll_media?: { text?: string; emoji?: { name?: string } };
+    }>;
+  };
   referenced_message?: DiscordMessageCreate | null;
   mentions?: DiscordUser[];
   webhook_id?: string;
@@ -484,13 +490,43 @@ class InstagramGatewayClient implements VoiceGateway {
       return;
     }
 
+    if (payload.t === "MESSAGE_UPDATE") {
+      const update = payload.d as Partial<DiscordMessageCreate> & {
+        id: string;
+        channel_id: string;
+      };
+      void this.mirrors.relay(update.channel_id)?.update(update);
+      return;
+    }
+    if (payload.t === "MESSAGE_DELETE" || payload.t === "MESSAGE_DELETE_BULK") {
+      const event = payload.d as {
+        channel_id: string;
+        id: string;
+        ids?: string[];
+      };
+      for (const id of event.ids ?? [event.id])
+        void this.mirrors.relay(event.channel_id)?.remove(event.channel_id, id);
+      return;
+    }
     if (payload.t === "MESSAGE_CREATE") {
       const message = payload.d as DiscordMessageCreate;
       this.latestMessages.delete(message.channel_id);
       this.latestMessages.set(message.channel_id, message.id);
       if (this.latestMessages.size > 2000)
         this.latestMessages.delete(this.latestMessages.keys().next().value!);
-      this.mirrors.forward(message);
+      if (this.mirrors.isMirrorWebhook(message.webhook_id)) return;
+      void this.mirrors.forward(message);
+      // A native reply relayed on behalf of a human is authored by the bot.
+      // Ignore Discord's implicit reply ping, preserving explicit mentions.
+      const parent = message.message_reference?.message_id;
+      if (
+        parent &&
+        this.mirrors.relay(message.channel_id)?.isHumanReply(parent)
+      ) {
+        message.mentions = message.mentions?.filter(
+          (user) => user.id !== this.botUserId,
+        );
+      }
       const receivedSequence = this.conversations.recordMessage();
       await this.channelTasks.run(message.channel_id, () =>
         this.handleMessageCreate(message, receivedSequence),
@@ -765,6 +801,11 @@ class InstagramGatewayClient implements VoiceGateway {
             nonBlockingTyping: true,
             lazyPreviousTrace: true,
             latestMessageId: () => this.latestMessages.get(message.channel_id),
+            onResponse: (sent) => {
+              void this.mirrors
+                .relay(message.channel_id)
+                ?.forward({ ...sent, guild_id: message.guild_id }, message.id);
+            },
             routeRequest: routeWithJev,
           },
         });
@@ -822,6 +863,7 @@ class InstagramGatewayClient implements VoiceGateway {
     const replacementContent = getSocialLinkReplacement(content);
 
     if (
+      !this.mirrors.relay(message.channel_id) &&
       replacementContent &&
       replacementContent.length <= MESSAGE_CONTENT_LIMIT &&
       canReplaceSocialMessage(message)

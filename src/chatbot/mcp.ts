@@ -793,7 +793,7 @@ function createServer(session: ChatbotMcpSession) {
       "mirror_channel",
       {
         description:
-          "Owner only. Start a two-way webhook mirror from this channel only on explicit request. Supply the destination channel ID, mention or exact name and optionally a server ID or exact name. Default 5 minutes. Ask for clarification on ambiguity. Stop from either endpoint with action stop.",
+          "Owner only. Start a two-way webhook mirror from this channel only on explicit request. Supply the destination channel ID, mention or exact name and optionally a server ID or exact name. Default 5 minutes. Both channels see new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Ask for clarification on ambiguity. Stop from either endpoint with action stop.",
         inputSchema: {
           action: z.enum(["start", "stop"]),
           channel: z.string().trim().min(1).optional(),
