@@ -5,7 +5,7 @@ import {
   type DiscordPermissionRole,
 } from "./api/permissions";
 import type { DiscordMessageCreate } from "./gateway";
-import { getSocialProxyIdentity } from "./social/social-proxy";
+import { MirrorRelay } from "./mirror-relay";
 import {
   deferEphemeralInteraction,
   type DiscordApplicationCommandInteraction,
@@ -24,7 +24,7 @@ type Link = {
   hooks: Map<string, Hook>;
   until: number;
   timer?: ReturnType<typeof setTimeout>;
-  queue: Promise<void>;
+  relay?: MirrorRelay;
 };
 export type MirrorInput = {
   action: "start" | "stop";
@@ -68,6 +68,7 @@ const failure = "Check channel access and Manage Webhooks in both channels.";
 export class ChannelMirrors {
   readonly guilds = new Map<string, string>();
   private links = new Map<string, Link>();
+  private recentHooks = new Set<string>();
   private panels = new Map<string, Panel>();
   constructor(
     private request: DiscordRequest,
@@ -194,7 +195,6 @@ export class ChannelMirrors {
         channels: [from, to],
         hooks: new Map(),
         until: 0,
-        queue: Promise.resolve(),
       };
       for (const c of link.channels) this.links.set(c.id, link);
       try {
@@ -204,6 +204,9 @@ export class ChannelMirrors {
             body: { name: "MiniSago Mirror" },
           });
           link.hooks.set(c.id, hook);
+          this.recentHooks.add(hook.id);
+          if (this.recentHooks.size > 256)
+            this.recentHooks.delete(this.recentHooks.values().next().value!);
           if (!hook.token || this.links.get(source) !== link) throw new Error();
         }
         const until = this.now() + minutes * 60000;
@@ -211,12 +214,18 @@ export class ChannelMirrors {
           const other = c === from ? to : from;
           await this.notice(
             c.id,
-            `Two-way mirror with ${this.guilds.get(other.guild_id)} / #${other.name} until <t:${Math.floor(until / 1000)}:t>. New messages and attachment links will be shared. Tag a member with @ followed by their user ID.`,
+            `Two-way mirror with ${this.guilds.get(other.guild_id)} / #${other.name} until <t:${Math.floor(until / 1000)}:t>. New messages, files, MiniSago answers, edits and deletions are shared while active. Tag a participant with @name or @userID.`,
           );
           if (this.links.get(source) !== link || this.now() >= until)
             throw new Error();
         }
         link.until = until;
+        link.relay = new MirrorRelay(
+          this.request,
+          link.channels,
+          link.hooks,
+          () => this.links.get(source) === link && this.now() < until,
+        );
         link.timer = setTimeout(() => this.end(link), until - this.now());
         link.timer.unref();
         return {
@@ -253,68 +262,14 @@ export class ChannelMirrors {
       );
     link.hooks.clear();
   }
+  isMirrorWebhook(id?: string) {
+    return !!id && this.recentHooks.has(id);
+  }
+  relay(channel: string) {
+    return this.links.get(channel)?.relay;
+  }
   forward(m: DiscordMessageCreate) {
-    const link = this.links.get(m.channel_id);
-    if (
-      !link?.until ||
-      this.now() >= link.until ||
-      !m.author?.id ||
-      !link.channels.some(
-        (c) => c.id === m.channel_id && c.guild_id === m.guild_id,
-      ) ||
-      m.author.bot ||
-      m.webhook_id ||
-      ![0, 19].includes(m.type ?? 0)
-    )
-      return;
-    const target = link.channels.find((c) => c.id !== m.channel_id)!;
-    const hook = link.hooks.get(target.id)!;
-    const identity = getSocialProxyIdentity(m);
-    const text = (m.content ?? "").replace(
-      /(^|\s)@(\d{17,20})(?!\d)/gu,
-      "$1<@$2>",
-    );
-    // Split at Unicode boundaries and keep mention tokens intact across Discord's limit.
-    const parts: string[] = [];
-    let chunk = "";
-    for (const [token] of text.matchAll(/<@!?\d{17,20}>|./gsu)) {
-      if (chunk.length + token.length > 2000) {
-        parts.push(chunk);
-        chunk = "";
-      }
-      chunk += token;
-    }
-    if (chunk.trim()) parts.push(chunk);
-    for (const file of m.attachments ?? []) parts.push(file.url);
-    link.queue = link.queue
-      .then(async () => {
-        for (const content of parts) {
-          if (this.links.get(m.channel_id) !== link || this.now() >= link.until)
-            return;
-
-          const users = [
-            ...new Set(
-              Array.from(
-                content.matchAll(/<@!?(\d{17,20})>/gu),
-                (match) => match[1],
-              ),
-            ),
-          ].slice(0, 100);
-          await this.request(`/webhooks/${hook.id}/${hook.token}?wait=true`, {
-            method: "POST",
-            authenticated: false,
-            body: {
-              content,
-              username: identity.username,
-              avatar_url: identity.avatarUrl,
-              allowed_mentions: { parse: [], users },
-            },
-          });
-        }
-      })
-      .catch(() => {
-        this.end(link);
-      });
+    return this.relay(m.channel_id)?.forward(m);
   }
   async handle(i: DiscordApplicationCommandInteraction) {
     const slash = i.type === 2 && i.data?.name === "mirror";
@@ -455,7 +410,7 @@ export class ChannelMirrors {
         row(...pages, button(prefix + "start", "Start mirror", 1, !target)),
       );
       await edit(
-        `<#${source}> ↔ ${this.guilds.get(panel.server ?? "") ?? "…"} / #${target?.name ?? "…"} · ${panel.minutes} min\n${unavailable ? failure : "Both channels will see a notice, new messages, attachment links and user mentions."}`,
+        `<#${source}> ↔ ${this.guilds.get(panel.server ?? "") ?? "…"} / #${target?.name ?? "…"} · ${panel.minutes} min\n${unavailable ? failure : "Both channels share new messages, files, MiniSago answers, mentions, edits and deletions while active."}`,
         controls,
       );
     } catch {

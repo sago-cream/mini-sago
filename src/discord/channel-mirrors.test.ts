@@ -95,6 +95,7 @@ test("relays human messages both ways, preserves identity, limits pings and expi
   mirrors.forward(message);
   mirrors.forward({
     ...message,
+    id: "2",
     channel_id: dest,
     guild_id: "B",
     content: "reply",
@@ -103,6 +104,8 @@ test("relays human messages both ways, preserves identity, limits pings and expi
   mirrors.forward({ ...message, webhook_id: "hook" });
   mirrors.forward({ ...message, author: { ...message.author, bot: true } });
   await Bun.sleep(0);
+  expect(mirrors.isMirrorWebhook("hook" + dest)).toBe(true);
+  expect(mirrors.isMirrorWebhook("unrelated")).toBe(false);
   expect(posts()).toHaveLength(2);
   expect(posts()[0]).toMatchObject({
     path: `/webhooks/hook${dest}/token?wait=true`,
@@ -114,9 +117,9 @@ test("relays human messages both ways, preserves identity, limits pings and expi
     },
   });
   expect(posts()[1].path).toContain("hook" + source);
-  mirrors.forward(message);
+  mirrors.forward({ ...message, id: "3" });
   advance(300000);
-  mirrors.forward(message);
+  mirrors.forward({ ...message, id: "4" });
   await Bun.sleep(0);
   expect(posts()).toHaveLength(2);
   mirrors.reset();

@@ -567,6 +567,7 @@ export async function postChatbotResponse(
   discordRequest: DiscordRequest,
   files: ChatbotOutgoingFile[] = [],
   latestMessageId?: () => string | undefined,
+  onResponse?: (sent: DiscordMessage) => void,
 ) {
   const contents = Array.isArray(content) ? content : [content];
   let canPostDirectly = false;
@@ -590,10 +591,14 @@ export async function postChatbotResponse(
         : replyBody(message, content);
     const uploadFiles = index === 0 ? files : [];
     const formData = messageUpload(body, uploadFiles);
-    await discordRequest(`/channels/${message.channel_id}/messages`, {
-      method: "POST",
-      ...(formData ? { formData } : { body }),
-    });
+    const sent = await discordRequest<DiscordMessage>(
+      `/channels/${message.channel_id}/messages`,
+      {
+        method: "POST",
+        ...(formData ? { formData } : { body }),
+      },
+    );
+    if (sent?.id) onResponse?.(sent);
   }
 }
 
@@ -734,6 +739,7 @@ export type ChatbotExecutionOptions = {
   lazyPreviousTrace?: boolean;
   /** A gateway cache callback. Unknown state conservatively uses an explicit reply. */
   latestMessageId?: () => string | undefined;
+  onResponse?: (sent: DiscordMessage) => void;
   routeRequest?: (job: ExecutionRouteJob) => Promise<string | undefined>;
 };
 
@@ -800,6 +806,7 @@ async function handleChatbotMentionRequest({
           discordRequest,
           files,
           executionOptions.latestMessageId,
+          executionOptions.onResponse,
         );
 
   if (!requesterUserId || requesterUserId === botUserId) {
