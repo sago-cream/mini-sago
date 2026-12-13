@@ -303,7 +303,7 @@ export const FEATURE_DEFINITIONS = {
   },
   channel_mirroring: {
     description:
-      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Users can tag remote members with @ followed by their user ID.",
+      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
     access: "owner",
     capability: {
       id: "channel_mirroring",
