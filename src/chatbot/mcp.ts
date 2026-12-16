@@ -1,3 +1,4 @@
+import { actionOutcome, type ActionResult } from "./action-results";
 import type { MirrorInput } from "../discord/channel-mirrors";
 import type {
   MessageReactionInput,
@@ -527,6 +528,8 @@ export type ChatbotMcpSessionHandlers = {
 };
 
 type ChatbotMcpSession = {
+  actions: ActionResult[];
+  beforeAction?: () => boolean;
   calendarDraftId?: string;
   featureAccess: (feature: FeatureId) => FeatureAccess;
   expiresAt: number;
@@ -536,6 +539,7 @@ type ChatbotMcpSession = {
 };
 
 export type ChatbotMcpSessionSnapshot = {
+  actions?: ActionResult[];
   calendarDraftId?: string;
   searchUnavailable: boolean;
 };
@@ -773,6 +777,16 @@ function createServer(session: ChatbotMcpSession) {
     const guarded = async (...args: Parameters<typeof callback>) => {
       const access = session.featureAccess(feature);
       if (!(await access.allowed())) return toolResult({ status: "forbidden" });
+      if (config.annotations?.readOnlyHint === false) {
+        if (session.beforeAction?.() === false)
+          return toolResult({ status: "cancelled" });
+        // A timed-out call may have committed before the worker disconnected.
+        const action: ActionResult = { name, outcome: "uncertain" };
+        session.actions.push(action);
+        const result = await invoke(...args);
+        action.outcome = actionOutcome(result.structuredContent?.status);
+        return result;
+      }
       const result = await invoke(...args);
       if (config.annotations?.readOnlyHint && !(await access.allowed()))
         return toolResult({ status: "forbidden" });
@@ -2100,6 +2114,7 @@ function bearerToken(request: Request) {
 export function registerChatbotMcpSession(
   handlers: ChatbotMcpSessionHandlers,
   options: {
+    beforeAction?: () => boolean;
     ttlMs?: number;
     featureAccess: (feature: FeatureId) => FeatureAccess;
     mediaRegistry?: ChatbotMediaRegistry;
@@ -2108,6 +2123,9 @@ export function registerChatbotMcpSession(
   pruneSessions();
   const token = randomBytes(32).toString("base64url");
   const session: ChatbotMcpSession = {
+    actions: [],
+    beforeAction: () =>
+      sessions.has(token) && (options.beforeAction?.() ?? true),
     expiresAt:
       Date.now() +
       Math.max(
@@ -2137,6 +2155,9 @@ export function registerChatbotMcpSession(
     extend,
     snapshot: (): ChatbotMcpSessionSnapshot => ({
       searchUnavailable: session.searchUnavailable,
+      ...(session.actions.length
+        ? { actions: session.actions.map((action) => ({ ...action })) }
+        : {}),
       ...(session.calendarDraftId
         ? { calendarDraftId: session.calendarDraftId }
         : {}),

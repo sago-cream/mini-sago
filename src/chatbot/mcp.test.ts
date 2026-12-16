@@ -357,6 +357,9 @@ describe("MiniSago MCP server", () => {
       ).structuredContent,
     ).toMatchObject({ status: "complete", memberIds: ["123456789012345678"] });
     expect(calls).toEqual([{ queries }]);
+    expect(session.snapshot().actions).toEqual([
+      { name: "mention_members", outcome: "confirmed" },
+    ]);
     expect(
       (
         await client.callTool({
@@ -2321,4 +2324,16 @@ test("reaction lookup is a read-only host-bound capability with validated paging
   expect(inputs).toHaveLength(1);
   await client.close();
   session.revoke();
+});
+
+test("action fallback distinguishes confirmed, partial and ambiguous operations", async () => {
+  const { actionSummary, actionOutcome } = await import("./action-results");
+  const summary = actionSummary([
+    { name: "create_reminder", outcome: actionOutcome("complete") },
+    { name: "mention_members", outcome: actionOutcome("partial") },
+    { name: "send_channel_message", outcome: actionOutcome("unavailable") },
+  ]);
+  expect(summary).toContain("已完成：建立提醒");
+  expect(summary).toContain("部分完成，請先查核再重試：通知成員");
+  expect(summary).toContain("結果尚未確認，請先查核再重試：發送訊息");
 });

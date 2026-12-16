@@ -1,3 +1,4 @@
+import { actionSummary } from "./action-results";
 import { PrivateContext } from "./private-context";
 import { createHash } from "node:crypto";
 import { mirrorChannel, type MirrorInput } from "../discord/channel-mirrors";
@@ -1992,6 +1993,18 @@ async function handleChatbotMentionRequest({
     }[savedMemoryAction];
   }
 
+  if (!result.ok || (!reply && !reacted && !files.length)) {
+    const summary = mcpSnapshot.actions?.some(
+      (a) => a.name !== "manage_server_memory",
+    )
+      ? actionSummary(mcpSnapshot.actions)
+      : undefined;
+    if (
+      summary &&
+      (!mcpSnapshot.calendarDraftId || (mcpSnapshot.actions?.length ?? 0) > 1)
+    )
+      reply = summary;
+  }
   if (mcpSnapshot.searchUnavailable && reply) {
     reply = `我剛剛翻不到伺服器的舊訊息 這次回答可能不太完整\n\n${reply}`;
   }
