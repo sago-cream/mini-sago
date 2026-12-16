@@ -30,6 +30,7 @@ const options = {
 function streamResponse(output: unknown[], text?: string) {
   const response = {
     id: "resp-test",
+    usage: { input_tokens: 42 },
     object: "response",
     status: "completed",
     output,
@@ -92,6 +93,7 @@ const answer = (reply: string) => [
 test("uses API-key auth, stateless structured replies, and streamed text", async () => {
   const requests: any[] = [];
   const deltas: string[] = [];
+  const tokens: number[] = [];
   const client = new OpenAI({
     apiKey: "test-key",
     fetch: async (_url, init) => {
@@ -110,9 +112,11 @@ test("uses API-key auth, stateless structured replies, and streamed text", async
       ...options,
       client,
       webSearch: true,
+      onInputTokens: (n) => tokens.push(n),
       onTextDelta: (delta) => deltas.push(delta),
     }),
   ).toBe('{"reply":"我找到行程了"}');
+  expect(tokens).toEqual([42]);
   expect(deltas.join("")).toBe('{"reply":"我找到行程了"}');
   expect(requests[0]).toMatchObject({
     model: "gpt-6.3-astra",

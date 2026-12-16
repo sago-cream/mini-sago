@@ -282,3 +282,56 @@ test("media evaluation validates arguments and records fixture delivery failures
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("rejects unrequested actions, Discord tables and incorrect self attribution", () => {
+  const testCase = PROMPT_CASES.find((c) => c.id === "model-identity")!;
+  const failures = evaluatePromptCase(testCase, {
+    output: { ...validOutput, reply: "| Astra | medium |\n| --- | --- |" },
+    tools: ["inspect_models", "send_channel_message"],
+    successfulTools: ["inspect_models"],
+    exitCode: 0,
+  });
+  expect(failures).toEqual([
+    "Unexpected tool call: send_channel_message",
+    "Missing self reference",
+    "Discord Markdown table",
+  ]);
+});
+
+test("only a delivered calendar preview permits a silent answer", () => {
+  const testCase = PROMPT_CASES.find((c) => c.id === "calendar-delivered")!;
+  const result = {
+    output: { ...validOutput, reply: null },
+    tools: ["create_calendar_event"],
+    exitCode: 0,
+  };
+  expect(evaluatePromptCase(testCase, result)).toEqual([]);
+  expect(
+    evaluatePromptCase(testCase, { ...result, successfulTools: [] }),
+  ).toContain("Missing tool call: create_calendar_event");
+  expect(
+    evaluatePromptCase(testCase, { ...result, output: validOutput }),
+  ).toContain("Repeated delivered calendar response");
+});
+
+test("routing checks the project and thread title independently of route", async () => {
+  const { ROUTE_CASES, evaluateRoute } = await import("./routes");
+  const testCase = ROUTE_CASES.find((c) => c.id === "route-reply")!;
+  expect(
+    evaluateRoute(testCase, {
+      route: "oracle",
+      repository: null,
+      threadTitle: null,
+    }),
+  ).toHaveLength(2);
+  expect(
+    evaluateRoute(testCase, {
+      route: "oracle",
+      repository: "example/planner",
+      threadTitle: "Fix date selector",
+    }),
+  ).toEqual([]);
+  expect(new Set([...PROMPT_CASES, ...ROUTE_CASES].map((c) => c.id)).size).toBe(
+    PROMPT_CASES.length + ROUTE_CASES.length,
+  );
+});

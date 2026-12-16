@@ -427,9 +427,12 @@ test.each([false, true])(
         );
         expect(send.args.message).toContain('"here", "this channel"');
         expect(send.args.message).toContain(
-          "a T3 reply or development-thread relay alone does not complete it",
+          "A T3 reply or development-thread relay alone does not complete it",
         );
       }
+      expect(sends[0]!.args.message).toContain("exact remaining task");
+      expect(sends[1]!.args.message).not.toContain("exact remaining task");
+      expect(sends[1]!.args.message).toContain("get_chat_continuation");
       expect(sends[1]!.args.message).toContain(
         "Current Discord message: https://discord.com/channels/1282936453134815275/development-thread/followup",
       );

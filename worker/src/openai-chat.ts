@@ -46,6 +46,7 @@ type ChatOptions = {
   servers?: ChatToolServer[];
   localTools?: ChatLocalTool[];
   webSearch?: boolean;
+  onInputTokens?: (tokens: number) => void;
   onTextDelta?: (delta: string) => void;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
   signal?: AbortSignal;
@@ -188,6 +189,7 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         options.onTextDelta?.(event.delta),
       );
       const response = await stream.finalResponse();
+      if (response.usage) options.onInputTokens?.(response.usage.input_tokens);
       if (response.status !== "completed")
         throw new Error(`OpenAI chat response ${response.status}.`);
       const calls = response.output.filter(

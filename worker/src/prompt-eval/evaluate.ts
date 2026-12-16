@@ -4,21 +4,7 @@ export type PromptCaseOutput = {
   reply: string | null;
   reaction: { emoji: string } | null;
   artifacts: string[];
-  referenceResolution: unknown[];
-};
-
-export type PromptCaseResult = {
-  id: string;
-  source: PromptCase["source"];
-  pass: boolean;
-  failures: string[];
-  tools: string[];
-  successfulTools: string[];
-  output: PromptCaseOutput | null;
-  exitCode: number;
-  developerCharacters: number;
-  elapsedMs: number;
-  stderr?: string;
+  referenceResolution: { expression: string; referent: string }[];
 };
 
 const inlineEmoji = /\p{Extended_Pictographic}/u;
@@ -35,7 +21,7 @@ export function evaluatePromptCase(
   const failures: string[] = [];
   const { output, tools, exitCode } = result;
   const successfulTools = result.successfulTools ?? tools;
-  if (exitCode !== 0) failures.push(`Codex exited with ${exitCode}`);
+  if (exitCode !== 0) failures.push(`Model run exited with ${exitCode}`);
   if (!output) failures.push("No structured answer was returned");
 
   for (const tool of testCase.expectation.requiredTools ?? []) {
@@ -46,14 +32,41 @@ export function evaluatePromptCase(
     if (tools.includes(tool)) failures.push(`Unexpected tool call: ${tool}`);
   }
 
+  // Unrequested mutations are failures even if the host rejected them.
+  for (const tool of new Set(tools)) {
+    if (
+      /^(create_|edit_|cancel_|manage_|send_|delete_|add_|mirror_|pause_)/.test(
+        tool,
+      ) &&
+      !testCase.expectation.requiredTools?.includes(tool) &&
+      !testCase.expectation.forbiddenTools?.includes(tool)
+    )
+      failures.push(`Unexpected tool call: ${tool}`);
+  }
   if (output) {
-    if (!output.reply && !output.reaction) {
+    const { selfReference, deliveredByCalendar } = testCase.expectation;
+    if (
+      selfReference &&
+      !output.referenceResolution.some(
+        (r) => r.expression === selfReference && r.referent === "self",
+      )
+    )
+      failures.push("Missing self reference");
+    if (
+      output.reply &&
+      /(?:^|\n)\s*\|?\s*:?-{3,}:?\s*\|\s*:?-{3,}/.test(output.reply)
+    )
+      failures.push("Discord Markdown table");
+    if (deliveredByCalendar) {
+      if (output.reply !== null || output.reaction !== null)
+        failures.push("Repeated delivered calendar response");
+    } else if (!output.reply && !output.reaction) {
       failures.push("Both reply and reaction are empty");
     }
     if (output.reply && inlineEmoji.test(output.reply)) {
       failures.push("Reply contains inline emoji");
     }
-    if (testCase.expectation.artifact === null && output.artifacts.length) {
+    if (testCase.expectation.artifact == null && output.artifacts.length) {
       failures.push(
         `Expected no artifact, received ${output.artifacts.join(", ")}`,
       );
