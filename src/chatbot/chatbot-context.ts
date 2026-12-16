@@ -528,13 +528,15 @@ const VIEW_CHANNEL = 1n << 10n;
 const READ_MESSAGE_HISTORY = 1n << 16n;
 const SEARCHABLE_CHANNEL_TYPES = new Set([0, 5, 15, 16]);
 
-export function canMemberSearchChannel({
+function hasChannelPermissions({
+  required,
   guildId,
   userId,
   roleIds,
   roles,
   channel,
 }: {
+  required: bigint;
   guildId: string;
   userId: string;
   roleIds: string[];
@@ -574,10 +576,48 @@ export function canMemberSearchChannel({
   );
   if (member) applyOverwrite(BigInt(member.deny), BigInt(member.allow));
 
-  return (
-    (permissions & VIEW_CHANNEL) === VIEW_CHANNEL &&
-    (permissions & READ_MESSAGE_HISTORY) === READ_MESSAGE_HISTORY
-  );
+  return (permissions & required) === required;
+}
+export function canMemberSearchChannel(
+  input: Omit<Parameters<typeof hasChannelPermissions>[0], "required">,
+) {
+  return hasChannelPermissions({
+    ...input,
+    required: VIEW_CHANNEL | READ_MESSAGE_HISTORY,
+  });
+}
+export async function canManageMessages(
+  message: DiscordMessage,
+  request: DiscordRequest,
+) {
+  const guildId = message.guild_id,
+    userId = message.author?.id,
+    roleIds = message.member?.roles;
+  if (!guildId || !userId || !roleIds) return false;
+  try {
+    const [guild, roles, channel] = await Promise.all([
+      request<{ owner_id: string }>(`/guilds/${guildId}`),
+      request<DiscordRole[]>(`/guilds/${guildId}/roles`),
+      request<DiscordChannel & { parent_id?: string }>(
+        `/channels/${message.channel_id}`,
+      ),
+    ]);
+    if (guild.owner_id === userId) return true;
+    const target =
+      [10, 11, 12].includes(channel.type ?? 0) && channel.parent_id
+        ? await request<DiscordChannel>(`/channels/${channel.parent_id}`)
+        : channel;
+    return hasChannelPermissions({
+      guildId,
+      userId,
+      roleIds,
+      roles,
+      channel: target,
+      required: VIEW_CHANNEL | (1n << 13n),
+    });
+  } catch {
+    return false;
+  }
 }
 
 async function requesterSearchChannels({

@@ -1,3 +1,4 @@
+import { ActiveTurn, type ActiveTurns } from "./active-turn";
 import { actionSummary } from "./action-results";
 import { PrivateContext } from "./private-context";
 import { createHash } from "node:crypto";
@@ -151,7 +152,16 @@ export {
 } from "./chatbot-routing";
 export { parseChatbotAnswerDecision } from "../../contracts/answer-contract";
 
-const DISCORD_MESSAGE_LIMIT = 2_000;
+import {
+  DISCORD_MESSAGE_LIMIT,
+  formatDiscordAnswers,
+  postChatbotResponse,
+} from "./response-delivery";
+export {
+  formatDiscordAnswer,
+  formatDiscordAnswers,
+  postChatbotResponse,
+} from "./response-delivery";
 const TYPING_REFRESH_MS = 8_000;
 const ACTIVE_CONVERSATION_TTL_MS = 90_000;
 const serviceSubscriptionStore = getServiceSubscriptionStore();
@@ -446,166 +456,6 @@ export function isChatbotAuthorized(
   );
 }
 
-export function formatDiscordAnswer(content: string) {
-  const normalized = content.trim();
-
-  if (!normalized) {
-    return "我剛剛腦袋一片空白 再問我一次";
-  }
-
-  return normalized;
-}
-
-function splitDiscordAnswer(content: string) {
-  const parts: string[] = [];
-  let part: string[] = [];
-  let fence: { marker: string; length: number } | undefined;
-
-  const flush = () => {
-    const value = part.join("\n").trim();
-    if (value) {
-      parts.push(value);
-    }
-    part = [];
-  };
-
-  for (const line of content.split(/\r?\n/u)) {
-    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})/u);
-
-    if (fence) {
-      part.push(line);
-      const closingFence = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/u)?.[1];
-      if (
-        closingFence?.startsWith(fence.marker) &&
-        closingFence.length >= fence.length
-      ) {
-        fence = undefined;
-      }
-      continue;
-    }
-
-    if (fenceMatch?.[1]) {
-      fence = {
-        marker: fenceMatch[1][0]!,
-        length: fenceMatch[1].length,
-      };
-      part.push(line);
-      continue;
-    }
-
-    if (line.trim()) {
-      part.push(line);
-    } else {
-      flush();
-    }
-  }
-
-  flush();
-  return parts;
-}
-
-function splitLongPart(remaining: string) {
-  const parts: string[] = [];
-  while (remaining.length > DISCORD_MESSAGE_LIMIT) {
-    const window = remaining.slice(0, DISCORD_MESSAGE_LIMIT);
-    // Prefer a natural break without sending a tiny introductory message.
-    const boundary = ["\n\n", "\n", " "]
-      .map((separator) => window.lastIndexOf(separator))
-      .find((index) => index >= DISCORD_MESSAGE_LIMIT / 2);
-    let end = boundary ?? DISCORD_MESSAGE_LIMIT;
-    if (/[\uD800-\uDBFF]/u.test(window[end - 1]!)) end--;
-    const part = remaining.slice(0, end).trimEnd();
-    if (part) parts.push(part);
-    remaining = remaining.slice(end).trimStart();
-  }
-  if (remaining) parts.push(remaining);
-  return parts;
-}
-
-export function formatDiscordAnswers(content: string) {
-  return splitDiscordAnswer(formatDiscordAnswer(content)).flatMap(
-    splitLongPart,
-  );
-}
-
-function replyBody(message: DiscordMessage, content: string | null) {
-  return {
-    ...(content ? { content } : {}),
-    message_reference: {
-      message_id: message.id,
-      fail_if_not_exists: false,
-    },
-    allowed_mentions: {
-      parse: [],
-      replied_user: true,
-    },
-  };
-}
-
-function channelMessageBody(content: string | null) {
-  return {
-    ...(content ? { content } : {}),
-    allowed_mentions: {
-      parse: [],
-    },
-  };
-}
-
-function messageUpload(body: unknown, files: ChatbotOutgoingFile[]) {
-  if (!files.length) return undefined;
-  const form = new FormData();
-  form.append("payload_json", JSON.stringify(body));
-  for (const [index, file] of files.entries()) {
-    form.append(
-      `files[${index}]`,
-      new Blob([Buffer.from(file.data, "base64")], { type: file.contentType }),
-      file.filename,
-    );
-  }
-  return form;
-}
-
-export async function postChatbotResponse(
-  message: DiscordMessage,
-  content: string | string[] | null,
-  discordRequest: DiscordRequest,
-  files: ChatbotOutgoingFile[] = [],
-  latestMessageId?: () => string | undefined,
-  onResponse?: (sent: DiscordMessage) => void,
-) {
-  const contents = Array.isArray(content) ? content : [content];
-  let canPostDirectly = false;
-
-  if (latestMessageId) {
-    canPostDirectly = latestMessageId() === message.id;
-  } else
-    try {
-      const latestMessages = await discordRequest<DiscordMessage[]>(
-        `/channels/${message.channel_id}/messages?limit=1`,
-      );
-      canPostDirectly = latestMessages[0]?.id === message.id;
-    } catch {
-      // A reply keeps the relationship clear when the latest message is unknown.
-    }
-
-  for (const [index, content] of contents.entries()) {
-    const body =
-      canPostDirectly || index > 0
-        ? channelMessageBody(content)
-        : replyBody(message, content);
-    const uploadFiles = index === 0 ? files : [];
-    const formData = messageUpload(body, uploadFiles);
-    const sent = await discordRequest<DiscordMessage>(
-      `/channels/${message.channel_id}/messages`,
-      {
-        method: "POST",
-        ...(formData ? { formData } : { body }),
-      },
-    );
-    if (sent?.id) onResponse?.(sent);
-  }
-}
-
 type TaskMcpSession = Pick<
   ReturnType<typeof registerChatbotMcpSession>,
   "extend" | "revoke" | "snapshot"
@@ -738,6 +588,7 @@ export async function addGuildExpressionForRequest({
 }
 
 export type ChatbotExecutionOptions = {
+  activeTurns?: ActiveTurns;
   onTiming?: TimingSink;
   nonBlockingTyping?: boolean;
   lazyPreviousTrace?: boolean;
@@ -766,6 +617,7 @@ async function prepareChatSession({
   prepareThread,
   continuationHandlers,
   onMemory,
+  turn,
 }: Pick<
   Parameters<typeof handleChatbotMentionRequest>[0],
   | "message"
@@ -786,6 +638,7 @@ async function prepareChatSession({
   clock: ReturnType<typeof timing>;
   workflow?: WorkflowLease;
   developer?: boolean;
+  turn?: ActiveTurn;
   onMemory?: (action: "add" | "replace" | "remove") => void;
 }) {
   let reactionCapabilities: DiscordReactionCapabilities | undefined;
@@ -1474,6 +1327,7 @@ async function prepareChatSession({
       : {}),
   };
   const mcpSession = registerChatbotMcpSession(requestMcpHandlers, {
+    beforeAction: turn ? () => turn.beginAction() : undefined,
     featureAccess: (feature) =>
       createFeatureAccess(feature, featureContext, featureAvailability),
   });
@@ -1494,10 +1348,24 @@ async function prepareChatSession({
 export async function handleChatbotMention(
   input: Parameters<typeof handleChatbotMentionRequest>[0],
 ) {
-  return handleChatbotMentionRequest(input);
+  const active = input.executionOptions?.activeTurns;
+  const { message } = input;
+  if (!active || input.invocation || !message.author?.id)
+    return handleChatbotMentionRequest(input);
+  const turn = new ActiveTurn(message.author.id, message.id);
+  try {
+    for (;;) {
+      const handled = await handleChatbotMentionRequest({ ...input, turn });
+      if (!turn.signal.aborted || !turn.corrections.length) return handled;
+      turn.controller = new AbortController();
+    }
+  } finally {
+    active.finish(turn);
+  }
 }
 
 async function handleChatbotMentionRequest({
+  turn,
   message,
   botUserId,
   discordRequest,
@@ -1529,6 +1397,7 @@ async function handleChatbotMentionRequest({
   featureAvailability?: FeatureAvailabilityStore;
   guildMemoryStore?: Pick<GuildMemoryStore, "ensure" | "mutate">;
   executionOptions?: ChatbotExecutionOptions;
+  turn?: ActiveTurn;
   developerTaskRegistry?: DeveloperTaskRegistry;
   prepareThread?: { threadId: string; repository: string };
   continuationHandlers?: Pick<
@@ -1555,6 +1424,8 @@ async function handleChatbotMentionRequest({
           files,
           executionOptions.latestMessageId,
           executionOptions.onResponse,
+          turn,
+          executionOptions.activeTurns,
         );
 
   if (!requesterUserId || requesterUserId === botUserId) {
@@ -1648,6 +1519,12 @@ async function handleChatbotMentionRequest({
     request = message.content?.trim() ?? "";
     addressingMode = "continuation";
   }
+  if (turn?.corrections.length) {
+    request = [request ?? message.content ?? "", ...turn.corrections].join(
+      "\n",
+    );
+    addressingMode ??= "continuation";
+  }
   if (request === null) {
     return false;
   }
@@ -1702,6 +1579,7 @@ async function handleChatbotMentionRequest({
     return true;
   }
 
+  if (turn) executionOptions.activeTurns?.bind(message.channel_id, turn);
   const workflow = acquired?.workflow;
   let result: MacAgentJobResult;
   let developerTaskStarted = false;
@@ -1726,6 +1604,7 @@ async function handleChatbotMentionRequest({
       let codingRepositories: string[] = [];
       const chatbotRepository = process.env.MINISAGO_CHATBOT_REPOSITORY?.trim();
       const prepared = await prepareChatSession({
+        turn,
         message,
         botUserId,
         discordRequest,
@@ -1750,6 +1629,7 @@ async function handleChatbotMentionRequest({
       const { requestMessage, messages, serverMemory, mcpSession } = prepared;
       reactionCapabilities = prepared.reactionCapabilities;
       resources.attachSession(mcpSession);
+      turn?.signal.throwIfAborted();
       if (prepareSession) {
         await prepareSession(mcpSession);
         return { ok: true as const, content: "" };
@@ -1796,13 +1676,16 @@ async function handleChatbotMentionRequest({
               executionOptions.routeRequest!(routeJob),
             )
           : undefined;
+        turn?.signal.throwIfAborted();
         const routeDispatch =
           fastRoute === undefined ? workflow!.dispatch(routeJob) : undefined;
         let route = parseExecutionRoute("", codingRepositories);
         if (fastRoute !== undefined)
           route = parseExecutionRoute(fastRoute, codingRepositories);
         if (routeDispatch?.status === "accepted") {
-          const routeResult = await routeDispatch.result;
+          const routeResult = await (turn
+            ? turn.waitFor(routeDispatch)
+            : routeDispatch.result);
           route = parseExecutionRoute(
             routeResult.ok ? routeResult.content : "",
             codingRepositories,
@@ -1904,7 +1787,9 @@ async function handleChatbotMentionRequest({
         job = { ...answerBase, executionRoute };
       }
 
+      turn?.signal.throwIfAborted();
       if (job.executionRoute === "oracle") {
+        if (turn) turn.detached = true;
         resources.release();
         await developerTaskRegistry.start({
           message,
@@ -1935,7 +1820,9 @@ async function handleChatbotMentionRequest({
         };
       }
 
-      const answerResult = await dispatch.result;
+      const answerResult = await (turn
+        ? turn.waitFor(dispatch)
+        : dispatch.result);
       answerDone();
       return answerResult;
     };
@@ -1948,7 +1835,8 @@ async function handleChatbotMentionRequest({
           executionOptions.nonBlockingTyping,
         );
   } catch (error) {
-    console.error(`Chatbot request ${message.id} failed:`, error);
+    if (!turn?.signal.aborted)
+      console.error(`Chatbot request ${message.id} failed:`, error);
     result = {
       ok: false,
       error: "聊天機器人請求失敗",
@@ -1957,6 +1845,7 @@ async function handleChatbotMentionRequest({
   } finally {
     mcpSnapshot = resources.release() ?? mcpSnapshot;
   }
+  if (turn && !turn.beginAction()) return true;
   if (prepareSession) return true;
   if (developerTaskStarted) {
     clock.mark("handler.completed");
@@ -2046,6 +1935,7 @@ async function handleChatbotMentionRequest({
           reply,
         );
     });
+    if (turn?.signal.aborted) return true;
     clock.mark("handler.completed");
     if (!invocation && automaticFollowups.available()) {
       conversationTracker?.activate(message.channel_id, requesterUserId);
