@@ -158,6 +158,7 @@ export class MirrorRelay {
     )
       return;
     return this.enqueue(async () => {
+      if (this.originals.get(change.id) !== entry) return;
       entry.edited = true;
       entry.message = {
         ...entry.message,
@@ -177,10 +178,10 @@ export class MirrorRelay {
       } else {
         const copy = this.copies.get(id);
         if (copy?.target.id === channel) {
-          this.copies.delete(id);
-          copy.copies = copy.copies.filter((c) => c !== id);
-          // A moderator removed the copy. Do not recreate it on a later edit.
-          if (!copy.copies.length) this.originals.delete(copy.message.id);
+          // A local deletion detaches the entire message. Edits can reflow
+          // arbitrary text across chunks, so no remaining position is safe.
+          this.originals.delete(copy.message.id);
+          for (const part of copy.copies) this.copies.delete(part);
         }
       }
     });
