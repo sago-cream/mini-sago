@@ -517,6 +517,47 @@ describe("MiniSago MCP server", () => {
     session.revoke();
   });
 
+  test("members cannot discover or invoke either managed service tool", async () => {
+    let invoked = false;
+    const denied = (): never => {
+      invoked = true;
+      throw new Error("unexpected invocation");
+    };
+    const session = registerChatbotMcpSession(
+      { ...handlers(), managedServices: { read: denied, configure: denied } },
+      {
+        featureAccess: (feature) =>
+          createFeatureAccess(feature, {
+            requesterId: "member",
+            ownerId: "owner",
+            guildId: "123456789012345678",
+          }),
+      },
+    );
+    const client = await connect(session.token);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(session.capabilities.some((c) => c.id === "managed_services")).toBe(
+      false,
+    );
+    for (const name of ["read_managed_services", "configure_managed_service"]) {
+      expect(names).not.toContain(name);
+      expect(
+        (
+          await client.callTool({
+            name,
+            arguments:
+              name === "read_managed_services"
+                ? { include: ["history"] }
+                : { service: "gamer_forum", action: "run_now" },
+          })
+        ).isError,
+      ).toBe(true);
+    }
+    expect(invoked).toBe(false);
+    await client.close();
+    session.revoke();
+  });
+
   test("lists and changes background service destinations", async () => {
     const configured: unknown[] = [];
     const listing = {
@@ -538,16 +579,18 @@ describe("MiniSago MCP server", () => {
     };
     const session = registerChatbotMcpSession({
       ...handlers(),
-      listManagedServices: () => listing,
-      configureServiceSubscription: async (input) => {
-        configured.push(input);
-        return listing;
+      managedServices: {
+        read: () => listing,
+        configure: async (input) => {
+          configured.push(input);
+          return { service: input.service, action: "subscribe" as const };
+        },
       },
     });
     const client = await connect(session.token);
 
     const listed = await client.callTool({
-      name: "list_managed_services",
+      name: "read_managed_services",
       arguments: {},
     });
     expect(listed.structuredContent).toMatchObject({
@@ -561,7 +604,7 @@ describe("MiniSago MCP server", () => {
     });
 
     await client.callTool({
-      name: "configure_service_subscription",
+      name: "configure_managed_service",
       arguments: {
         service: "gamer_forum",
         action: "subscribe",

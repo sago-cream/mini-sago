@@ -40,7 +40,7 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `MINISAGO_REMINDER_STATE_FILE`         | No        | Persistent reminder state                                            |
 | `MINISAGO_GUILD_MEMORY_DIRECTORY`      | No        | Per-server Markdown memory and local Git history                     |
 | `MINISAGO_FEATURE_AVAILABILITY_FILE`   | No        | Persistent guild and channel feature policy                          |
-| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent background-service destinations                           |
+| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement            |
 | `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                 |
 | `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                 |
 | `MINISAGO_MAC_BRIDGE_SECRET`           | Chatbot   | Authenticate the fixed Mac worker profile                            |
@@ -169,7 +169,7 @@ the feed's latest twenty items can still be missed during extended outages.
 An ambiguous Discord timeout or a crash between sending and checkpointing can
 repeat the affected message. Instant mode pauses any queued digest; restoring
 digest mode resumes it. Back up all X state files with the other durable state.
-Chat tools continue to manage service destinations; schedule and mode are
+Chat tools can change destinations and polling intervals. Digest cutoff and mode are
 operator environment settings and require restarting the hosted service.
 
 ## Shared links and Threads search
@@ -380,11 +380,40 @@ with `end dev thread` or `end_developer_thread`; this stops the T3 task, removes
 from `MINISAGO_DEVELOPER_THREADS_PATH` and returns it to normal chat rules. See
 [development workers](workers.md) for commands and pause behavior.
 
-Background subscriptions default to `.data/service-subscriptions.json`,
-initialized from Gamer Forum, X, and TOEFL destinations. Once changed, the saved
-list takes precedence. Owners can list destinations and subscribe or unsubscribe
-an exact channel through chat. Jobs read the list on every check; no deployment
-or restart is needed.
+## Managed services
+
+Both tools use the existing Discord owner check. Subscriptions target individual
+channels. The host resolves each new channel's guild through Discord. Schedule
+changes, pause/resume and immediate checks apply to the whole service across
+all subscribed guilds.
+
+`read_managed_services` accepts an optional service ID and an `include` array
+of `subscriptions` (default), `config`, `status` and `history`. History holds the last 20
+completed checks per job in memory, including sanitized errors. Restarting
+clears history. Status times refer to checks, including digest deadline checks.
+A successful check may have nothing due or individual deliveries pending retry.
+
+`configure_managed_service` requires a service ID and an action. Supply
+`channelId` for `subscribe` or `unsubscribe`. For `update_config`, supply
+one of the following `config` objects.
+
+| Service                                                            | Example                            | Limits                               |
+| ------------------------------------------------------------------ | ---------------------------------- | ------------------------------------ |
+| `gamer_forum`                                                      | `{"checkTimes":["08:30","20:30"]}` | 1–24 unique HH:MM times              |
+| `toefl_vocab`                                                      | `{"dailyTime":"09:00"}`            | HH:MM in the configured timezone     |
+| `x_posts_primary`, `x_posts_thsottiaux`, `x_posts_hololive_dreams` | `{"checkIntervalMs":300000}`       | 10,000–86,400,000 whole milliseconds |
+
+Use `enable`, `disable` or `run_now` without extra fields. Disabling stops
+future checks and leaves work in progress alone. Enabling resumes the schedule.
+Manual checks reject disabled or busy jobs and preserve delivery checkpoints,
+daily deadlines and digest cutoffs. A job disabled at deployment cannot be
+started through chat. Source URLs, credentials and state paths stay private.
+
+Destinations, schedule overrides and enablement share
+`MINISAGO_SERVICE_SUBSCRIPTIONS_FILE` (default
+`.data/service-subscriptions.json`). Existing destination files remain valid.
+Changes apply immediately and survive restart. Saved values take precedence
+over deployment defaults.
 
 TOEFL vocabulary checkpoints the daily payload and successful destinations in
 `TOEFL_VOCAB_STATE_FILE`. Failed destinations retry on later checks that day
@@ -419,7 +448,7 @@ The repository still contains these Hsi-specific defaults:
 - PR review repository and reviewer mapping for `sago-cream/health-check-system`.
 
 Feature coverage and scheduled feed destinations no longer need source changes.
-Feed sources, schedules, and checkpoint settings remain deployment
+Feed sources, timezones, digest cutoffs and checkpoint settings remain deployment
 configuration. The PR review mapping remains deployment-specific code.
 
 ## Discord member lookup

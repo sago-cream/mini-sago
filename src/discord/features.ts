@@ -323,12 +323,12 @@ export const FEATURE_DEFINITIONS = {
   },
   managed_services: {
     description:
-      "List background posting services and subscribe or unsubscribe exact Discord destination channels without a deployment. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori event announcements with explicit end times schedule channel reminders one hour before ending, independently of the digest cutoff. Digest selection, schedule, and delivery mode are operator settings.",
+      "Inspect subscriptions, safe configuration, scheduler status and recent history. On explicit owner request change destinations, schedules or polling intervals, enable or disable services, or run a check now. Only subscriptions are channel-specific. All other changes affect the whole service. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori event announcements with explicit end times schedule channel reminders one hour before ending, independently of the digest cutoff. Digest selection, digest cutoff, and delivery mode are operator settings.",
     access: "owner",
     capability: {
       id: "managed_services",
       category: "system",
-      tools: ["list_managed_services", "configure_service_subscription"],
+      tools: ["read_managed_services", "configure_managed_service"],
     },
   },
   server_memory: {

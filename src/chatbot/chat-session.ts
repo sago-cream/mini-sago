@@ -95,13 +95,8 @@ import {
   type FeatureAvailabilityMutation,
   type FeatureAvailabilityStore,
 } from "../discord/feature-availability";
-import {
-  formatManagedServices,
-  getServiceSubscriptionStore,
-  type ManagedServiceId,
-} from "../discord/service-subscriptions";
+import { managedServices } from "../discord/managed-services";
 
-const serviceSubscriptionStore = getServiceSubscriptionStore();
 export async function addGuildExpressionForRequest({
   input,
   guildId,
@@ -657,37 +652,16 @@ export async function prepareChatSession({
       : {}),
     ...(requesterUserId === accessConfig.ownerUserId
       ? {
-          listManagedServices: () =>
-            formatManagedServices(serviceSubscriptionStore.list()),
-          configureServiceSubscription: async (input: {
-            service: ManagedServiceId;
-            action: "subscribe" | "unsubscribe";
-            channelId: string;
-          }) => {
-            if (input.action === "unsubscribe") {
-              await serviceSubscriptionStore.configure({
-                service: input.service,
-                action: "unsubscribe",
-                channelId: input.channelId,
-              });
-              return formatManagedServices(serviceSubscriptionStore.list());
-            }
+          managedServices: managedServices().handlers(async (channelId) => {
             const channel = await discordRequest<{ guild_id?: string }>(
-              `/channels/${input.channelId}`,
+              `/channels/${channelId}`,
             );
-            if (!channel.guild_id) {
+            if (!channel.guild_id)
               throw new Error(
                 "Service destinations must be Discord server channels.",
               );
-            }
-            await serviceSubscriptionStore.configure({
-              service: input.service,
-              action: "subscribe",
-              channelId: input.channelId,
-              guildId: channel.guild_id,
-            });
-            return formatManagedServices(serviceSubscriptionStore.list());
-          },
+            return channel.guild_id;
+          }),
         }
       : {}),
     ...(requesterUserId === accessConfig.ownerUserId

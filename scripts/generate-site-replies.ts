@@ -381,12 +381,11 @@ async function toolCatalog() {
     drive: { call: noop },
     ccxpMeetings: { call: noop },
     discordCommands: { inspect: noop, sync: noop },
+    managedServices: { read: noop, configure: noop },
   };
   for (const key of [
     "listFeatureAvailability",
     "configureFeatureAvailability",
-    "listManagedServices",
-    "configureServiceSubscription",
     "readLink",
     "searchThreads",
     "manageServerMemory",

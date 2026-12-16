@@ -1,3 +1,4 @@
+import { managedServices } from "../managed-services";
 import { createDiscordRequest, type DiscordRequest } from "../api/request";
 import {
   deliverToServiceDestinations,
@@ -5,7 +6,6 @@ import {
   type ServiceDestination,
 } from "../service-subscriptions";
 import { decodeEntities, readJsonFile, writeJsonFile } from "./job-utils";
-import { Cron } from "croner";
 
 const DEFAULT_FORUM_URL =
   "https://m.gamer.com.tw/forum/C.php?bsn=36476&snA=3047&to=112";
@@ -711,38 +711,13 @@ export function startGamerForumMonitor() {
     return null;
   }
 
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await sendGamerForumAlertsIfNeeded(config);
-    } catch (error) {
-      console.error("Failed to check Gamer forum posts:", error);
-    } finally {
-      running = false;
-    }
-  };
-
-  void tick();
-  const schedules = config.checkTimes.map(
+  const checkTimes = config.checkTimes.map(
     (minutes) =>
-      new Cron(
-        `${minutes % 60} ${Math.floor(minutes / 60)} * * *`,
-        { timezone: config.timezone, protect: true },
-        tick,
-      ),
+      `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`,
   );
-  const formattedTimes = config.checkTimes
-    .map(
-      (minutes) =>
-        `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`,
-    )
-    .join(", ");
-
-  console.log(
-    `Gamer forum monitor enabled for ${config.watchUrl} at ${formattedTimes} ${config.timezone}.`,
+  return managedServices().register(
+    "gamer_forum",
+    { checkTimes, timezone: config.timezone, source: "Gamer forum" },
+    () => sendGamerForumAlertsIfNeeded(config),
   );
-
-  return schedules;
 }
