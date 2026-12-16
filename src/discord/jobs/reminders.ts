@@ -324,7 +324,6 @@ export class ReminderScheduler {
           (!failedAt || now.getTime() - failedAt >= FAILED_ATTEMPT_BACKOFF_MS)
         );
       });
-      let changed = false;
 
       for (const reminder of due) {
         try {
@@ -341,14 +340,13 @@ export class ReminderScheduler {
               (candidate) => candidate.id !== reminder.id,
             );
           }
-          changed = true;
         } catch (error) {
           this.failedAttempts.set(reminder.id, now.getTime());
           console.error(`Failed to post reminder ${reminder.id}:`, error);
+          continue;
         }
+        await this.write();
       }
-
-      if (changed) await this.write();
     });
   }
 

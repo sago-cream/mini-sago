@@ -335,3 +335,24 @@ describe("Reminder scheduler", () => {
     ).rejects.toThrow("IANA timezone");
   });
 });
+
+test("checkpoints each post before attempting the next", async () => {
+  let saved: Reminder[] = [];
+  const { scheduler, stateFile, setNow } = await setup(
+    new Date("2026-01-01"),
+    async (r) => {
+      if (r.content === "second")
+        saved = JSON.parse(await readFile(stateFile, "utf8")).reminders;
+    },
+  );
+  for (const content of ["first", "second"])
+    await scheduler.create({
+      requesterUserId: "u",
+      channelId: "c",
+      content,
+      runAt: "2026-01-02T00:00:00Z",
+    });
+  setNow(new Date("2026-01-03"));
+  await scheduler.tick();
+  expect(saved.map((r) => r.content)).toEqual(["second"]);
+});

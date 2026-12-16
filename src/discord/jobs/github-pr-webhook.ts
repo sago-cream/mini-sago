@@ -53,6 +53,7 @@ type ThreadRecord = {
   url: string;
   authorLogin: string;
   reviewRequestSent: boolean;
+  reviewMessageId?: string;
   approvalNotificationSent?: boolean;
   mergeNotificationSent?: boolean;
   archived: boolean;
@@ -267,33 +268,37 @@ async function openReviewThread(
     return "already-created" as const;
   }
 
-  const reviewRequest = buildReviewRequest(details);
-  const participantIds = new Set([
-    ...reviewRequest.reviewerDiscordIds,
-    ...(reviewRequest.authorDiscordId ? [reviewRequest.authorDiscordId] : []),
-  ]);
+  if (!record.reviewMessageId) {
+    const reviewRequest = buildReviewRequest(details);
+    const participantIds = new Set([
+      ...reviewRequest.reviewerDiscordIds,
+      ...(reviewRequest.authorDiscordId ? [reviewRequest.authorDiscordId] : []),
+    ]);
 
-  for (const userId of participantIds) {
-    await discordRequest(
-      `/channels/${record.threadId}/thread-members/${userId}`,
-      { method: "PUT" },
+    for (const userId of participantIds) {
+      await discordRequest(
+        `/channels/${record.threadId}/thread-members/${userId}`,
+        { method: "PUT" },
+      );
+    }
+
+    const reviewMessage = await discordRequest<DiscordMessage>(
+      `/channels/${record.threadId}/messages`,
+      {
+        method: "POST",
+        body: reviewRequest.message,
+      },
     );
+
+    if (!reviewMessage?.id) {
+      throw new Error("Discord did not return a review message ID");
+    }
+
+    record.reviewMessageId = reviewMessage.id;
+    await writeJsonFile(config.stateFile, state);
   }
-
-  const reviewMessage = await discordRequest<DiscordMessage>(
-    `/channels/${record.threadId}/messages`,
-    {
-      method: "POST",
-      body: reviewRequest.message,
-    },
-  );
-
-  if (!reviewMessage?.id) {
-    throw new Error("Discord did not return a review message ID");
-  }
-
   await discordRequest(
-    `/channels/${record.threadId}/pins/${reviewMessage.id}`,
+    `/channels/${record.threadId}/pins/${record.reviewMessageId}`,
     { method: "PUT" },
   );
 
