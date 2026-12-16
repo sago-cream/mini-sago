@@ -12,7 +12,7 @@ import {
   DeveloperThreadStore,
   type SavedDeveloperThread,
 } from "./developer-thread-store";
-import { handleChatbotMention } from "./chatbot";
+import { handleChatbotMention, withDeveloperMcpSession } from "./chatbot";
 import type { T3Connection, T3ThreadRead } from "./t3-client";
 import {
   toChatbotMessage,
@@ -1431,7 +1431,7 @@ test.each(["started", "failed", "empty-chat"] as const)(
             (post) =>
               post.body.content ===
               (scenario === "failed"
-                ? "我這次沒完成 稍後再試一次"
+                ? "開發任務可能已經送出，請先查看 T3 的工作階段再決定是否重送。"
                 : "我剛剛卡住了 晚點再叫我一次"),
           ),
         ).toBe(true);
@@ -1747,19 +1747,13 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   let response: any;
   let token = "";
   const request = () =>
-    handleChatbotMention({
-      message: message("open sibling", "origin"),
-      botUserId: "bot",
-      accessConfig: access,
-      discordRequest: discord,
-      developerTaskRegistry: f.registry,
-      invocation: {
-        request: "tool setup",
-        addressingMode: "continuation",
-        chatOnly: true,
-        silent: true,
-      },
-      prepareSession: async (session) => {
+    withDeveloperMcpSession(
+      message("open sibling", "origin"),
+      "bot",
+      discord,
+      access,
+      async (session) => {
+        token = session.token;
         const result = await handleChatbotMcpRequest(
           new Request("http://localhost/api/chatbot/mcp", {
             method: "POST",
@@ -1785,7 +1779,10 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
         );
         response = await result.json();
       },
-    });
+      undefined,
+      undefined,
+      f.registry,
+    );
   await request();
   expect(response.result.structuredContent.status).toBe("complete");
   const siblingId = response.result.structuredContent.threadId;

@@ -10,7 +10,7 @@ import {
 } from "./developer-thread-control";
 import { readGuildEmojiMedia } from "./emoji-media";
 import { DeveloperThreadStore } from "./developer-thread-store";
-import { DeveloperTaskRegistry } from "./t3-coding";
+import { DeveloperTaskRegistry, T3SubmissionUnknown } from "./t3-coding";
 export {
   DeveloperTaskRegistry,
   developerThreadName,
@@ -630,13 +630,16 @@ async function prepareChatSession({
   | "featureAvailability"
   | "guildMemoryStore"
   | "developerTaskRegistry"
-  | "prepareThread"
-  | "continuationHandlers"
 > & {
   requesterUserId: string;
   request: string;
   clock: ReturnType<typeof timing>;
   workflow?: WorkflowLease;
+  prepareThread?: { threadId: string; repository: string };
+  continuationHandlers?: Pick<
+    ChatbotMcpSessionHandlers,
+    "continueInChat" | "getChatContinuation"
+  >;
   developer?: boolean;
   turn?: ActiveTurn;
   onMemory?: (action: "add" | "replace" | "remove") => void;
@@ -1380,9 +1383,6 @@ async function handleChatbotMentionRequest({
   guildMemoryStore = getGuildMemoryStore(),
   executionOptions = {},
   developerTaskRegistry = developerTasks,
-  prepareSession,
-  prepareThread,
-  continuationHandlers,
 }: {
   message: ChatbotMention;
   botUserId: string;
@@ -1399,14 +1399,6 @@ async function handleChatbotMentionRequest({
   executionOptions?: ChatbotExecutionOptions;
   turn?: ActiveTurn;
   developerTaskRegistry?: DeveloperTaskRegistry;
-  prepareThread?: { threadId: string; repository: string };
-  continuationHandlers?: Pick<
-    ChatbotMcpSessionHandlers,
-    "continueInChat" | "getChatContinuation"
-  >;
-  prepareSession?: (
-    session: ReturnType<typeof registerChatbotMcpSession>,
-  ) => Promise<void>;
 }) {
   const clock = timing(executionOptions.onTiming);
   clock.mark("handler.received");
@@ -1563,24 +1555,22 @@ async function handleChatbotMentionRequest({
 
   if (!webhookLoopTracker.allowResponse(message)) return true;
 
-  const acquired = prepareSession
-    ? undefined
-    : macAgentBridge.acquireWorkflow(["chat"]);
+  const acquired = macAgentBridge.acquireWorkflow(["chat"]);
 
-  if (acquired?.status === "offline") {
+  if (acquired.status === "offline") {
     const content = "我現在沒接上工作機 晚點再叫我一次 💤";
     await respond(content);
     return true;
   }
 
-  if (acquired?.status === "busy") {
+  if (acquired.status === "busy") {
     const content = "我正在幫別人做事 等我一下下";
     await respond(content);
     return true;
   }
 
   if (turn) executionOptions.activeTurns?.bind(message.channel_id, turn);
-  const workflow = acquired?.workflow;
+  const workflow = acquired.workflow;
   let result: MacAgentJobResult;
   let developerTaskStarted = false;
   const resources = new ChatbotRequestResources(workflow);
@@ -1619,9 +1609,7 @@ async function handleChatbotMentionRequest({
         featureAvailability,
         guildMemoryStore,
         developerTaskRegistry,
-        developer: !!prepareSession,
-        prepareThread,
-        continuationHandlers,
+
         onMemory: (action) => {
           savedMemoryAction = action;
         },
@@ -1630,11 +1618,6 @@ async function handleChatbotMentionRequest({
       reactionCapabilities = prepared.reactionCapabilities;
       resources.attachSession(mcpSession);
       turn?.signal.throwIfAborted();
-      if (prepareSession) {
-        await prepareSession(mcpSession);
-        return { ok: true as const, content: "" };
-      }
-
       if (
         requesterUserId === accessConfig.ownerUserId &&
         !invocation?.chatOnly &&
@@ -1678,7 +1661,7 @@ async function handleChatbotMentionRequest({
           : undefined;
         turn?.signal.throwIfAborted();
         const routeDispatch =
-          fastRoute === undefined ? workflow!.dispatch(routeJob) : undefined;
+          fastRoute === undefined ? workflow.dispatch(routeJob) : undefined;
         let route = parseExecutionRoute("", codingRepositories);
         if (fastRoute !== undefined)
           route = parseExecutionRoute(fastRoute, codingRepositories);
@@ -1710,7 +1693,7 @@ async function handleChatbotMentionRequest({
         const workerRoute =
           executionRoute === "oracle"
             ? { status: "accepted" as const }
-            : workflow!.route(
+            : workflow.route(
                 executionRoute === "mac" ? ["mac"] : ["chat"],
                 selectedRepository,
               );
@@ -1802,7 +1785,7 @@ async function handleChatbotMentionRequest({
         return { ok: true as const, content: "" };
       }
       const answerDone = clock.start("host.answer_dispatch");
-      const dispatch = workflow!.dispatch(job);
+      const dispatch = workflow.dispatch(job);
 
       if (dispatch.status === "offline") {
         return {
@@ -1835,6 +1818,12 @@ async function handleChatbotMentionRequest({
           executionOptions.nonBlockingTyping,
         );
   } catch (error) {
+    if (error instanceof T3SubmissionUnknown) {
+      await respond(
+        "開發任務可能已經送出，請先查看 T3 的工作階段再決定是否重送。",
+      );
+      return true;
+    }
     if (!turn?.signal.aborted)
       console.error(`Chatbot request ${message.id} failed:`, error);
     result = {
@@ -1846,7 +1835,7 @@ async function handleChatbotMentionRequest({
     mcpSnapshot = resources.release() ?? mcpSnapshot;
   }
   if (turn && !turn.beginAction()) return true;
-  if (prepareSession) return true;
+
   if (developerTaskStarted) {
     clock.mark("handler.completed");
     return true;
@@ -1961,6 +1950,7 @@ export async function withDeveloperMcpSession(
     ChatbotMcpSessionHandlers,
     "continueInChat" | "getChatContinuation"
   >,
+  developerTaskRegistry = developerTasks,
 ) {
   const requesterUserId = message.author?.id;
   if (
@@ -1987,6 +1977,7 @@ export async function withDeveloperMcpSession(
     request: message.content ?? "",
     clock: timing(),
     developer: true,
+    developerTaskRegistry,
     prepareThread,
     continuationHandlers,
   });

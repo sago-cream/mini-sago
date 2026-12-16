@@ -181,6 +181,8 @@ function relayChunks(text: string) {
 }
 
 /** Discord delivery state only. T3 owns sessions, execution, and workspaces. */
+export class T3SubmissionUnknown extends Error {}
+
 export class DeveloperTaskRegistry {
   private queues = new Map<string, Promise<unknown>>();
   private timer?: ReturnType<typeof setTimeout>;
@@ -921,7 +923,7 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
           clientRequestId: `discord-message:${messageId}`,
         });
     } catch {
-      throw new Error(
+      throw new T3SubmissionUnknown(
         "T3 message delivery could not be confirmed. Check the T3 session before resending; Sago will not replay it automatically.",
       );
     }

@@ -79,11 +79,12 @@ export class ActiveTurns {
       turn.compact = true;
       return true;
     }
+    const quiet = direct && !text.includes("\n") && isChannelQuietRequest(text);
     if (
       /^(?:算了|取消|停下來|停止|先停|不用了|stop|cancel|never mind|nevermind)[!！。.]*$/iu.test(
         text,
       ) ||
-      (direct && !text.includes("\n") && isChannelQuietRequest(text))
+      quiet
     ) {
       if (
         !same &&
@@ -95,7 +96,8 @@ export class ActiveTurns {
         turn.corrections = [];
         turn.controller.abort();
       }
-      return true;
+      // Preserve the existing duration and permission handling for quiet mode.
+      return !quiet;
     }
     if (
       same &&
