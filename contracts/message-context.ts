@@ -23,8 +23,12 @@ export function messageContextEntries(job: MessageContext) {
 }
 
 export function hasContextAttachments(job: MessageContext) {
-  return messageContextEntries(job).some(
-    ({ message }) => message.attachments.length > 0,
+  const hasAttachments = (message: ChatbotMessage) =>
+    message.attachments.length > 0 ||
+    Boolean(message.referencedMessage?.attachments.length);
+  return (
+    Boolean(job.requestMessage && hasAttachments(job.requestMessage)) ||
+    job.messages.some(hasAttachments)
   );
 }
 

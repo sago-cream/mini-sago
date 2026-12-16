@@ -64,7 +64,18 @@ export function budgetMessages(
   let used = 2;
   let omittedCharacters = 0;
 
-  for (const message of [...messages].reverse()) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    // Even unescaped, the bounded content alone would exhaust the budget.
+    // Still consider older short messages and count the complete skipped input.
+    const contentLength = Math.min(
+      message.content.length,
+      CHATBOT_CONTEXT_BUDGETS.messageCharacters,
+    );
+    if (contentLength > maximum - used) {
+      omittedCharacters += JSON.stringify(message).length;
+      continue;
+    }
     const bounded = boundedMessage(
       message,
       CHATBOT_CONTEXT_BUDGETS.messageCharacters,
@@ -74,7 +85,7 @@ export function budgetMessages(
       (kept.length ? 1 : 0) +
       (bounded.omissions.length ? JSON.stringify(bounded.omissions).length : 0);
     if (used + size <= maximum) {
-      kept.unshift(bounded.message);
+      kept.push(bounded.message);
       used += size;
       omissions.push(...bounded.omissions);
     } else {
@@ -88,7 +99,7 @@ export function budgetMessages(
       omittedCharacters,
       reason: "section_budget",
     });
-  return { messages: kept, omissions };
+  return { messages: kept.reverse(), omissions };
 }
 
 /** Prepare the same bounded message context for routing, answers and T3 delivery. */
@@ -176,12 +187,13 @@ export function budgetJsonItems<T>(
   let omittedCharacters = 0;
 
   for (const item of items) {
-    const size = JSON.stringify(item).length + (kept.length ? 1 : 0);
+    const length = JSON.stringify(item).length;
+    const size = length + (kept.length ? 1 : 0);
     if (used + size <= maximum) {
       kept.push(item);
       used += size;
     } else {
-      omittedCharacters += JSON.stringify(item).length;
+      omittedCharacters += length;
     }
   }
 

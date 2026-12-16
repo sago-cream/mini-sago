@@ -55,3 +55,70 @@ test("reports unavailable replies and capped forwarded snapshots", () => {
     ]),
   );
 });
+
+test("skips oversized messages without losing older fits or reversing omission metadata", () => {
+  const make = (id: string, content: string) => ({
+    id,
+    author: "Member",
+    timestamp: "now",
+    content,
+    attachments: [],
+  });
+  const oldest = make("old", "hi");
+  const skipped = make("large", "中".repeat(5000));
+  const newest = make("new", "🙂");
+  const input = [oldest, skipped, newest];
+  const result = budgetMessages(input, JSON.stringify([oldest, newest]).length);
+  expect(result.messages.map((m) => m.id)).toEqual(["old", "new"]);
+  expect(input.map((m) => m.id)).toEqual(["old", "large", "new"]);
+  expect(result.omissions).toEqual([
+    {
+      section: "discord_messages",
+      omittedItems: 1,
+      omittedCharacters: JSON.stringify(skipped).length,
+      reason: "section_budget",
+    },
+  ]);
+  const truncated = budgetMessages([skipped, make("later", "a".repeat(4200))]);
+  expect(truncated.messages.map((m) => m.id)).toEqual(["large", "later"]);
+  expect(truncated.omissions.map((o) => o.messageId)).toEqual([
+    "later",
+    "large",
+  ]);
+});
+
+test("attachment detection matches the direct and single-reply context traversal", async () => {
+  const { hasContextAttachments, messageContextEntries } =
+    await import("./message-context");
+  const empty = {
+    id: "a",
+    author: "Author",
+    timestamp: "now",
+    content: "",
+    attachments: [],
+  };
+  const file = {
+    ...empty,
+    attachments: [
+      { id: "id", filename: "test", url: "https://example.org/test", size: 1 },
+    ],
+  };
+  const reply = { ...empty, referencedMessage: file };
+  for (const message of [
+    empty,
+    file,
+    reply,
+    { ...empty, referencedMessage: reply },
+  ]) {
+    for (const job of [
+      { requestMessage: message, messages: [empty] },
+      { messages: [empty, message] },
+    ]) {
+      expect(hasContextAttachments(job)).toBe(
+        messageContextEntries(job).some(
+          (entry) => entry.message.attachments.length > 0,
+        ),
+      );
+    }
+  }
+});

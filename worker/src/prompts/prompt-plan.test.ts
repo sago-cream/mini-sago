@@ -396,3 +396,54 @@ test("bounds fixed instructions independently of user context", () => {
     ).toBeLessThan(limit);
   }
 });
+
+test("charges section wrappers and separators exactly once at the attachment boundary", () => {
+  const job = {
+    ...baseJob,
+    capabilities: [
+      {
+        id: "fixture",
+        category: "system" as const,
+        availability: "available" as const,
+        description: "fixture",
+      },
+    ],
+    availableTools: [
+      {
+        name: "discord.add_reaction" as const,
+        risk: "ambient" as const,
+        description: "React",
+        inputSchema: {},
+      },
+    ],
+  };
+  const initial = buildPromptPlan(job, [], []).context;
+  const remaining =
+    CHATBOT_CONTEXT_BUDGETS.initialContextCharacters - 2000 - initial.length;
+  // Fill the base using non-attachment context so the shared limit binds before the attachment limit.
+  const filled = {
+    ...job,
+    serverMemory: {
+      revision: 1,
+      entries: [
+        { id: "mem_012345abcdef", content: "x".repeat(remaining - 1000) },
+      ],
+    },
+  };
+  const base = buildPromptPlan(filled, [], []).context;
+  const available =
+    CHATBOT_CONTEXT_BUDGETS.initialContextCharacters - 2000 - base.length;
+  const wrapped = "<extracted_attachments>\nabc\n</extracted_attachments>";
+  const room = available - wrapped.length;
+  expect(room).toBeGreaterThan(0);
+  const plan = buildPromptPlan(filled, ["abc"], ["z".repeat(room + 1)]);
+  expect(plan.context).toContain(
+    base +
+      "\n\n" +
+      wrapped +
+      "\n\n<ignored_attachments>\n" +
+      "z".repeat(room - 1) +
+      "…\n</ignored_attachments>",
+  );
+  expect(plan.context).toContain('"omittedCharacters":1');
+});
