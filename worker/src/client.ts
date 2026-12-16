@@ -298,10 +298,12 @@ export class MacAgentClient {
         const trace = this.traceStore.previousTrace(
           job.channelId,
           job.requestMessageId,
+          job.visibility === "private" ? job.requesterUserId : undefined,
         );
-        const developerTask = this.traceStore.preservedDeveloperTask(
-          job.channelId,
-        );
+        const developerTask =
+          job.visibility === "private"
+            ? undefined
+            : this.traceStore.preservedDeveloperTask(job.channelId);
         this.send({
           type: "result",
           jobId: job.id,

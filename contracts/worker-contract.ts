@@ -166,6 +166,7 @@ export type ChatbotServerMemory = {
 };
 
 type ChatbotJobBase = {
+  visibility?: "channel" | "private";
   id: string;
   requesterUserId: string;
   channelId: string;
@@ -438,6 +439,12 @@ const EXECUTION_ROUTE_FORBIDDEN_FIELDS = ANSWER_ONLY_FIELDS.filter(
 export function parseChatbotJob(value: unknown): ChatbotJob | null {
   if (!isRecord(value) || !hasCommonJobFields(value)) return null;
 
+  if (
+    value.visibility !== undefined &&
+    value.visibility !== "private" &&
+    value.visibility !== "channel"
+  )
+    return null;
   if (value.purpose === "execution_route") {
     if (
       !isStringArray(value.availableRepositories) ||

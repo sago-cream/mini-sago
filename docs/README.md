@@ -48,3 +48,12 @@ Before submitting code, run `bun run build`, `bun run --cwd worker build`,
 
 Link the root README's [voice credits](../README.md#voice-credits) from your
 bot's Discord profile so listeners can find the attribution.
+
+### Private questions
+
+A second `/ask` in the same channel within 90 seconds can use the same member's
+last successful private exchange. This short follow-up cache is local to the bot
+process. Public requests cannot read private exchanges or their tool diagnostics.
+Only counts, tool names, status and prompt telemetry are returned for diagnostic
+lookups. Existing unscoped traces are excluded. The worker still retains local
+job records under its normal retention policy.

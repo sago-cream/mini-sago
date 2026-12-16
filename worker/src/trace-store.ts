@@ -67,6 +67,7 @@ function sanitizedJob(job: CodexJob) {
   const { mcpAccessToken: _mcpAccessToken, ...safeJob } = job;
   return {
     ...safeJob,
+    visibility: job.visibility ?? "channel",
     requestMessage: job.requestMessage
       ? sanitizeMessage(job.requestMessage)
       : undefined,
@@ -82,33 +83,17 @@ function elapsedMs(rows: TraceRow[]) {
   return Math.max(0, finished - started);
 }
 
-function sanitizedSearchQuery(query: Record<string, unknown>) {
-  const entries: Array<[string, string | string[]]> = [];
-  for (const key of [
-    "author",
-    "mentions",
-    "content",
-    "has",
-    "embedType",
-    "linkHostname",
-    "attachmentExtension",
-    "sortBy",
-    "sortOrder",
-  ]) {
-    const value = query[key];
-    if (typeof value === "string") {
-      entries.push([key, value.slice(0, 200)]);
-    } else if (Array.isArray(value)) {
-      entries.push([
-        key,
-        value
-          .filter((item): item is string => typeof item === "string")
-          .slice(0, 8)
-          .map((item) => item.slice(0, 100)),
-      ]);
-    }
-  }
-  return Object.fromEntries(entries);
+// Retain diagnostic counts, never the arguments supplied to a tool.
+function traceMetadata(calls: NonNullable<ChatbotTraceContext["toolCalls"]>) {
+  return calls.map(({ name, arguments: args, resultCount, status }) => ({
+    name,
+    arguments:
+      name === "resolve_context" && typeof args.historyCount === "number"
+        ? { historyCount: args.historyCount }
+        : {},
+    ...(resultCount !== undefined ? { resultCount } : {}),
+    ...(status ? { status } : {}),
+  }));
 }
 
 export class ChatbotTraceStore {
@@ -249,7 +234,7 @@ export class ChatbotTraceStore {
              tool_trace_json = ?
          WHERE job_id = ?`,
       )
-      .run(now, output, JSON.stringify(toolCalls), jobId);
+      .run(now, output, JSON.stringify(traceMetadata(toolCalls)), jobId);
     if (this.databaseBytes() > MAX_DATABASE_BYTES) this.cleanup(now);
   }
 
@@ -267,6 +252,7 @@ export class ChatbotTraceStore {
   previousTrace(
     channelId: string,
     currentRequestMessageId: string,
+    privateRequester?: string,
   ): ChatbotTraceContext | undefined {
     const previous = this.database
       .query(
@@ -275,10 +261,18 @@ export class ChatbotTraceStore {
          WHERE channel_id = ? AND request_message_id != ?
            AND purpose = 'answer'
            AND status = 'complete'
+           AND json_extract(input_json, '$.visibility') = ?
+           AND (? IS NULL OR json_extract(input_json, '$.requesterUserId') = ?)
          ORDER BY finished_at DESC
          LIMIT 1`,
       )
-      .get(channelId, currentRequestMessageId) as {
+      .get(
+        channelId,
+        currentRequestMessageId,
+        privateRequester === undefined ? "channel" : "private",
+        privateRequester ?? null,
+        privateRequester ?? null,
+      ) as {
       request_message_id: string;
     } | null;
 
@@ -289,10 +283,16 @@ export class ChatbotTraceStore {
         `SELECT purpose, input_json, output, error, started_at, finished_at,
                 model, prompt_version, tool_trace_json, prompt_metadata_json
          FROM chatbot_trace_jobs
-         WHERE request_message_id = ?
+         WHERE request_message_id = ? AND channel_id = ? AND json_extract(input_json, '$.visibility') = ? AND (? IS NULL OR json_extract(input_json, '$.requesterUserId') = ?)
          ORDER BY started_at`,
       )
-      .all(previous.request_message_id) as TraceRow[];
+      .all(
+        previous.request_message_id,
+        channelId,
+        privateRequester === undefined ? "channel" : "private",
+        privateRequester ?? null,
+        privateRequester ?? null,
+      ) as TraceRow[];
     const terminal = [...rows]
       .reverse()
       .find((row) => row.purpose === "answer");
@@ -316,35 +316,16 @@ export class ChatbotTraceStore {
         return typeof value === "number" ? [value] : [];
       })
       .at(0);
-    const mcpSearchQueries = toolCalls.flatMap((call) =>
-      call.name === "resolve_context" && Array.isArray(call.arguments.queries)
-        ? call.arguments.queries.filter(
-            (query): query is Record<string, unknown> =>
-              Boolean(query) && typeof query === "object",
-          )
-        : [],
-    );
-    const mcpMemberQueries = toolCalls.flatMap((call) =>
-      call.name === "resolve_context" &&
-      Array.isArray(call.arguments.memberQueries)
-        ? call.arguments.memberQueries.filter(
-            (query): query is string => typeof query === "string",
-          )
-        : [],
-    );
     return {
       ...(typeof mcpHistoryCount === "number" && {
         historyCount: mcpHistoryCount,
       }),
       contextMessageCount: answerJob?.messages?.length ?? 0,
-      searchQueries: mcpSearchQueries.slice(0, 4).map(sanitizedSearchQuery),
+      searchQueries: [],
       searchResultCount: toolCalls
         .filter((call) => call.name === "resolve_context")
         .reduce((total, call) => total + (call.resultCount ?? 0), 0),
-      memberQueries: mcpMemberQueries
-        .filter((value): value is string => typeof value === "string")
-        .slice(0, 4)
-        .map((value) => value.slice(0, 100)),
+      memberQueries: [],
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
       elapsedMs: elapsedMs(rows),
       ...(terminal?.model ? { model: terminal.model } : {}),
