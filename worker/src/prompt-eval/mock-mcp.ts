@@ -1,3 +1,4 @@
+import { MEDIA_INSTRUCTIONS, PYTHON_DESCRIPTION } from "../media/instructions";
 import { calendarSettings } from "../../../src/chatbot/calendar/calendar-settings";
 import { appendFileSync } from "node:fs";
 
@@ -159,15 +160,17 @@ if (import.meta.main) {
   const callLog = process.env.MINISAGO_PROMPT_EVAL_CALL_LOG;
   if (!callLog) throw new Error("MINISAGO_PROMPT_EVAL_CALL_LOG is required");
   const mediaId = process.env.MINISAGO_PROMPT_EVAL_MEDIA_ID;
-  const server = new McpServer({
-    name: "minisago-prompt-eval-media",
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: "minisago-prompt-eval-media",
+      version: "1.0.0",
+    },
+    { instructions: MEDIA_INSTRUCTIONS },
+  );
   server.registerTool(
     "run_python",
     {
-      description:
-        "Run bounded Python for request-local computation. If outputExtension is set, write one result to MINISAGO_OUTPUT_PATH and return its mediaId.",
+      description: PYTHON_DESCRIPTION,
       inputSchema: pythonToolSchema,
     },
     async (input) => {

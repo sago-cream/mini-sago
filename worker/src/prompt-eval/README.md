@@ -8,7 +8,7 @@ bun run eval:prompts -- --case recover-bounded-action --case route-reply
 bun test worker/src/prompt-eval/cases.test.ts
 ```
 
-Compare the same case IDs, models and reasoning settings. Use `--model` only for an intentional override across all selected jobs. Inspect each failed answer and rerun unstable cases on both versions. The command exits nonzero for unknown cases, model errors or failed assertions. The offline tests check the evaluator and fixtures without a key.
+Compare the same case IDs, models and reasoning settings. Each report includes `inputTokensByRound` from API usage. Compare the first round to isolate the initial input, then sum all rounds to include tool continuations. Cached input is included. Use `--model` only for an intentional override across all selected jobs. Inspect each failed answer and rerun unstable cases on both versions. The command exits nonzero for unknown cases, model errors or failed assertions. The offline tests check the evaluator and fixtures without a key.
 
 ## Coverage
 

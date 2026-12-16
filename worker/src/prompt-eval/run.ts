@@ -84,6 +84,7 @@ async function run(
       "attachmentText" in test ? (test.attachmentText ?? []) : [],
       [],
     );
+    const inputTokensByRound: number[] = [];
     const output = JSON.parse(
       await runOpenAIChat({
         apiKey,
@@ -93,6 +94,7 @@ async function run(
         prompt: plan.taskInstruction + "\n\n" + plan.context,
         schema: outputSchemaForJob(job)!,
         servers,
+        onInputTokens: (n) => inputTokensByRound.push(n),
         signal: AbortSignal.timeout(120000),
       }),
     );
@@ -115,6 +117,7 @@ async function run(
       ...metadata,
       source: "source" in test ? test.source : "routing",
       ...plan.telemetry,
+      inputTokensByRound,
       elapsedMs: Date.now() - started,
       output,
       tools,
