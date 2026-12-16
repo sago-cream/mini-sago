@@ -12,7 +12,7 @@ import {
   DeveloperThreadStore,
   type SavedDeveloperThread,
 } from "./developer-thread-store";
-import { handleChatbotMention } from "./chatbot";
+import { handleChatbotMention, withDeveloperMcpSession } from "./chatbot";
 import type { T3Connection, T3ThreadRead } from "./t3-client";
 import {
   toChatbotMessage,
@@ -1181,8 +1181,18 @@ test("relay sleeps until a refresh is due and wakes for new Discord work", async
     expect(clock.delay()).toBe(30_000);
     expect(f.calls).toHaveLength(0);
     await f.start();
+    expect(f.calls.some((c) => c.name === "t3_thread_read")).toBe(false);
+    const receipt = f.posts.at(-1)!;
+    expect(receipt.body.content).toContain("T3 已收到");
+    const statusId = f.store.get("discord-thread")?.t3?.statusMessageId;
+    expect(statusId).toBeTruthy();
     expect(clock.delay()).toBe(0);
     await clock.run();
+    expect(
+      f.posts.some(
+        (p) => p.method === "PATCH" && p.path.endsWith("/" + statusId),
+      ),
+    ).toBe(true);
     expect(clock.delay()).toBeGreaterThan(14_000);
     expect(clock.delay()).toBeLessThanOrEqual(15_000);
     f.setStatus("running");
@@ -1431,7 +1441,7 @@ test.each(["started", "failed", "empty-chat"] as const)(
             (post) =>
               post.body.content ===
               (scenario === "failed"
-                ? "我這次沒完成 稍後再試一次"
+                ? "開發任務可能已經送出，請先查看 T3 的工作階段再決定是否重送。"
                 : "我剛剛卡住了 晚點再叫我一次"),
           ),
         ).toBe(true);
@@ -1747,19 +1757,13 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   let response: any;
   let token = "";
   const request = () =>
-    handleChatbotMention({
-      message: message("open sibling", "origin"),
-      botUserId: "bot",
-      accessConfig: access,
-      discordRequest: discord,
-      developerTaskRegistry: f.registry,
-      invocation: {
-        request: "tool setup",
-        addressingMode: "continuation",
-        chatOnly: true,
-        silent: true,
-      },
-      prepareSession: async (session) => {
+    withDeveloperMcpSession(
+      message("open sibling", "origin"),
+      "bot",
+      discord,
+      access,
+      async (session) => {
+        token = session.token;
         const result = await handleChatbotMcpRequest(
           new Request("http://localhost/api/chatbot/mcp", {
             method: "POST",
@@ -1785,7 +1789,10 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
         );
         response = await result.json();
       },
-    });
+      undefined,
+      undefined,
+      f.registry,
+    );
   await request();
   expect(response.result.structuredContent.status).toBe("complete");
   const siblingId = response.result.structuredContent.threadId;
@@ -2027,6 +2034,22 @@ test("T3 input uses a named embed when webhooks are forbidden and leaves subsequ
       ],
     });
     expect(f.posts.at(-1)?.body.content).toBe("answer");
+  } finally {
+    f.store.close();
+  }
+});
+
+test("accepted work stays accepted if the first activity read fails", async () => {
+  const f = fixture();
+  const call = f.client.call.bind(f.client);
+  f.client.call = async (name, args) => {
+    if (name === "t3_thread_read") throw Error("offline");
+    return call(name, args);
+  };
+  try {
+    await f.start();
+    expect(f.calls.filter((c) => c.name === "t3_thread_send")).toHaveLength(1);
+    expect(f.store.get("discord-thread")?.t3?.threadId).toBe("t3-thread");
   } finally {
     f.store.close();
   }

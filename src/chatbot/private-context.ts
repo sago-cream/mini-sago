@@ -48,3 +48,5 @@ export class PrivateContext {
     });
   }
 }
+
+export const privateContext = new PrivateContext();

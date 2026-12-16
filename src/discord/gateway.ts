@@ -1,3 +1,4 @@
+import { ActiveTurns } from "../chatbot/active-turn";
 import { ChannelMirrors, registerMirrors } from "./channel-mirrors";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
@@ -22,6 +23,7 @@ import {
 import {
   ChatbotConversationTracker,
   handleChatbotMention,
+  extractChatbotRequest,
   handleDeveloperInteraction,
 } from "../chatbot/chatbot";
 import {
@@ -255,6 +257,7 @@ class InstagramGatewayClient implements VoiceGateway {
       : null,
   );
   private ambientReactions: AmbientReactionController;
+  private activeTurns = new ActiveTurns();
   private channelTasks = new ChannelTaskQueue();
   private conversations = new ChatbotConversationTracker();
   private latestMessages = new Map<string, string>();
@@ -527,6 +530,20 @@ class InstagramGatewayClient implements VoiceGateway {
           (user) => user.id !== this.botUserId,
         );
       }
+      if (
+        this.botUserId &&
+        (await this.activeTurns.intercept(
+          message,
+          extractChatbotRequest(
+            message,
+            this.botUserId,
+            this.config.chatbotAccess,
+          ),
+          this.config.chatbotAccess.ownerUserId,
+          this.discordRequest,
+        ))
+      )
+        return;
       const receivedSequence = this.conversations.recordMessage();
       await this.channelTasks.run(message.channel_id, () =>
         this.handleMessageCreate(message, receivedSequence),
@@ -799,6 +816,7 @@ class InstagramGatewayClient implements VoiceGateway {
           receivedSequence,
           featureAvailability: this.featureAvailability,
           executionOptions: {
+            activeTurns: this.activeTurns,
             nonBlockingTyping: true,
             lazyPreviousTrace: true,
             latestMessageId: () => this.latestMessages.get(message.channel_id),
