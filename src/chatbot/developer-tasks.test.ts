@@ -1181,8 +1181,18 @@ test("relay sleeps until a refresh is due and wakes for new Discord work", async
     expect(clock.delay()).toBe(30_000);
     expect(f.calls).toHaveLength(0);
     await f.start();
+    expect(f.calls.some((c) => c.name === "t3_thread_read")).toBe(false);
+    const receipt = f.posts.at(-1)!;
+    expect(receipt.body.content).toContain("T3 已收到");
+    const statusId = f.store.get("discord-thread")?.t3?.statusMessageId;
+    expect(statusId).toBeTruthy();
     expect(clock.delay()).toBe(0);
     await clock.run();
+    expect(
+      f.posts.some(
+        (p) => p.method === "PATCH" && p.path.endsWith("/" + statusId),
+      ),
+    ).toBe(true);
     expect(clock.delay()).toBeGreaterThan(14_000);
     expect(clock.delay()).toBeLessThanOrEqual(15_000);
     f.setStatus("running");

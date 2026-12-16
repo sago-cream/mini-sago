@@ -180,9 +180,9 @@ function relayChunks(text: string) {
   return parts;
 }
 
-/** Discord delivery state only. T3 owns sessions, execution, and workspaces. */
 export class T3SubmissionUnknown extends Error {}
 
+/** Discord delivery state only. T3 owns sessions, execution, and workspaces. */
 export class DeveloperTaskRegistry {
   private queues = new Map<string, Promise<unknown>>();
   private timer?: ReturnType<typeof setTimeout>;
@@ -434,8 +434,28 @@ export class DeveloperTaskRegistry {
 MiniSago Discord tools bind to the original request. Use minisago_discord_tools with threadId ${session.threadId}, list first, then the authorized tool and arguments. For continue_in_chat supply the exact remaining task and any required origin-channel source message ID. Acceptance alone does not confirm delivery. Report missing provider/socket setup.
 After a CLI upgrade existing sessions may retain their version. Check model availability separately.`;
           await this.send(task, message.id, prepared, discord, initial);
-          // The running relay owns delivery. Standalone callers get a best-effort refresh.
-          if (!this.wakeRelay)
+          // The relay will edit this same post when the first activity read succeeds.
+          if (this.wakeRelay) {
+            try {
+              const state = task.t3!;
+              const receipt = state.link
+                ? `T3 已收到開發任務。[Open in T3](${state.link})`
+                : "T3 已收到開發任務。";
+              const sent = await this.deliver(
+                task,
+                undefined,
+                receipt,
+                "status",
+                discord,
+              );
+              state.statusMessageId = sent.id;
+              state.statusText = receipt;
+              this.store.save(task);
+            } catch {
+              // Submission already succeeded. The relay retries with the same nonce.
+              this.nextPoll.delete(threadId);
+            }
+          } else
             await this.sync(task, discord).catch(() =>
               this.nextPoll.delete(threadId),
             );
