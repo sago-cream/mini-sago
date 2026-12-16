@@ -60,8 +60,8 @@ job records under its normal retention policy.
 
 ### Chat delivery and interruption
 
-MiniSago counts messages after paragraph and size splitting. Through 30 messages,
-delivery stays in the channel. For 31 or more in a server text or announcement
+MiniSago counts messages after paragraph and size splitting. Through 15 messages,
+delivery stays in the channel. For 16 or more in a server text or announcement
 channel, the bot posts a short explanation and opens a public thread on that
 notice. Grant Create Public Threads and Send Messages in Threads for this.
 If creation fails, it combines paragraphs in the source channel. DMs, private

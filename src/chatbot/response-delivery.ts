@@ -2,7 +2,7 @@ import type { DiscordMessage, DiscordRequest } from "./chatbot-context";
 import type { ChatbotOutgoingFile } from "../../contracts/worker-contract";
 import type { ActiveTurn, ActiveTurns } from "./active-turn";
 export const DISCORD_MESSAGE_LIMIT = 2000;
-const THREAD_THRESHOLD = 30;
+const THREAD_THRESHOLD = 15;
 
 export function formatDiscordAnswer(content: string) {
   const normalized = content.trim();

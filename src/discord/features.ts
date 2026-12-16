@@ -463,7 +463,7 @@ export const FEATURE_DEFINITIONS = {
   },
   conversation: {
     description:
-      "Answer, explain, write, reason, and use the supplied nearby Discord conversation while matching the requester's language. The host opens a thread for public answers over 30 messages when possible. It handles stop requests and explicit in-flight corrections. Unmentioned guild messages invoke another answer only when automatic_followups is available.",
+      "Answer, explain, write, reason, and use the supplied nearby Discord conversation while matching the requester's language. The host opens a thread for public answers over 15 messages when possible. It handles stop requests and explicit in-flight corrections. Unmentioned guild messages invoke another answer only when automatic_followups is available.",
     access: "request",
     capability: { id: "conversation", category: "conversation" },
   },

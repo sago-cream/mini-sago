@@ -41,49 +41,49 @@ function fixture(type = 0, denied = false) {
   return { active, turn, calls, send, request };
 }
 
-test("30 posts stay in channel, 31 open a thread on an explanation first", async () => {
+test("15 posts stay in channel, 16 open a thread on an explanation first", async () => {
   const short = fixture();
-  await short.send(30);
-  expect(short.calls).toHaveLength(30);
+  await short.send(15);
+  expect(short.calls).toHaveLength(15);
   expect(short.calls.every((c) => c.path === "/channels/c/messages")).toBe(
     true,
   );
   const long = fixture();
-  await long.send(31);
+  await long.send(16);
   expect(long.calls[1]?.body.content).toContain("很長");
   expect(long.calls[2]?.path).toBe("/channels/c/messages/notice/threads");
   expect(long.calls.slice(3).map((c) => c.path)).toEqual(
-    Array(31).fill("/channels/thread/messages"),
+    Array(16).fill("/channels/thread/messages"),
   );
   expect(long.calls[3]?.body.message_reference).toBeUndefined();
 });
 test("existing threads and DMs never create nested or public threads", async () => {
   const f = fixture(12);
-  await f.send(31);
+  await f.send(16);
   expect(f.calls.slice(1).every((c) => c.path === "/channels/c/messages")).toBe(
     true,
   );
   f.calls.length = 0;
   await postChatbotResponse(
     { ...source, guild_id: undefined },
-    Array(31).fill("x"),
+    Array(16).fill("x"),
     f.request,
     [],
     () => source.id,
   );
-  expect(f.calls).toHaveLength(31);
+  expect(f.calls).toHaveLength(16);
 });
 test("denied thread creation preserves every paragraph in compact form", async () => {
   const f = fixture(0, true);
-  await f.send(31);
+  await f.send(16);
   expect(f.calls).toHaveLength(5);
   expect(f.calls.at(-1)?.body.content.split("\n\n")).toEqual(
-    Array.from({ length: 31 }, (_, i) => String(i)),
+    Array.from({ length: 16 }, (_, i) => String(i)),
   );
 });
 test("stop in the new thread interrupts remaining posts", async () => {
   const f = fixture();
-  await f.send(31, async (path, init) => {
+  await f.send(16, async (path, init) => {
     if (path === "/channels/thread/messages")
       await f.active.intercept(
         { ...source, channel_id: "thread", content: "算了" },
