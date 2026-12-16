@@ -78,69 +78,33 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
       });
       boundTools.set(tool.name, { name: tool.traceName, call: tool.call });
     }
-    for (const server of options.servers ?? []) {
+    // Discover independently, then publish complete servers in configuration
+    // order so response timing cannot affect the prompt or duplicate handling.
+    const servers = options.servers ?? [];
+    const discoveries = servers.map((server) => {
       options.signal?.throwIfAborted();
       const client = new Client({ name: "minisago-chat", version: "1.0.0" });
       clients.push(client);
-      const serverTools: Tool[] = [];
-      const bindings = new Map<string, BoundTool>();
+      // Observe every failure immediately, even when an earlier required
+      // server fails first and the finally block closes pending transports.
+      return discoverTools(server, client, options.signal).catch(
+        (error: unknown) => ({ error }),
+      );
+    });
+    for (const [index, discovery] of discoveries.entries()) {
+      const server = servers[index]!;
       try {
-        const transport = server.url
-          ? new StreamableHTTPClientTransport(new URL(server.url), {
-              requestInit: {
-                ...(server.token
-                  ? { headers: { Authorization: `Bearer ${server.token}` } }
-                  : {}),
-              },
-            })
-          : new StdioClientTransport({
-              command: server.command!,
-              args: server.args,
-              env: server.env,
-              stderr: "ignore",
-            });
-        await client.connect(transport, {
-          signal: options.signal,
-          timeout: 10_000,
-        });
-        const instructions = client.getInstructions();
-        let cursor: string | undefined;
-        do {
-          const listing = await client.listTools(cursor ? { cursor } : {}, {
-            signal: options.signal,
-            timeout: 10_000,
-          });
-          for (const tool of listing.tools) {
-            const name = `${server.name}__${tool.name}`;
-            if (name.length > 64 || !/^[a-zA-Z0-9_-]+$/u.test(name))
-              throw new Error("MCP tool name is not supported by the API.");
-            if (boundTools.has(name) || bindings.has(name))
-              throw new Error("Duplicate MCP tool name.");
-            serverTools.push({
-              type: "function",
-              name,
-              description: tool.description ?? tool.name,
-              parameters: tool.inputSchema,
-              // MCP schemas retain optional fields and are validated by the host.
-              strict: false,
-            });
-            bindings.set(name, {
-              name: tool.name,
-              call: (args, signal) =>
-                client.callTool(
-                  { name: tool.name, arguments: args },
-                  CallToolResultSchema,
-                  { signal, timeout: 270_000 },
-                ),
-            });
-          }
-          cursor = listing.nextCursor;
-        } while (cursor);
+        const result = await discovery;
+        if ("error" in result) throw result.error;
+        const { serverTools, bindings, instructions } = result;
+        for (const name of bindings.keys()) {
+          if (boundTools.has(name)) throw new Error("Duplicate MCP tool name.");
+        }
         tools.push(...serverTools);
         for (const [name, tool] of bindings) boundTools.set(name, tool);
         if (instructions) serverInstructions.push(instructions);
       } catch (error) {
-        await client.close().catch(() => undefined);
+        await clients[index]!.close().catch(() => undefined);
         if (!server.optional || options.signal?.aborted) throw error;
         console.warn(`Optional chat tool server ${server.name} unavailable.`);
       }
@@ -251,4 +215,64 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
   } finally {
     await Promise.allSettled(clients.map((client) => client.close()));
   }
+}
+
+async function discoverTools(
+  server: ChatToolServer,
+  client: Client,
+  signal?: AbortSignal,
+) {
+  const serverTools: Tool[] = [];
+  const bindings = new Map<string, BoundTool>();
+  const transport = server.url
+    ? new StreamableHTTPClientTransport(new URL(server.url), {
+        requestInit: {
+          ...(server.token
+            ? { headers: { Authorization: `Bearer ${server.token}` } }
+            : {}),
+        },
+      })
+    : new StdioClientTransport({
+        command: server.command!,
+        args: server.args,
+        env: server.env,
+        stderr: "ignore",
+      });
+  await client.connect(transport, {
+    signal,
+    timeout: 10_000,
+  });
+  const instructions = client.getInstructions();
+  let cursor: string | undefined;
+  do {
+    const listing = await client.listTools(cursor ? { cursor } : {}, {
+      signal,
+      timeout: 10_000,
+    });
+    for (const tool of listing.tools) {
+      const name = `${server.name}__${tool.name}`;
+      if (name.length > 64 || !/^[a-zA-Z0-9_-]+$/u.test(name))
+        throw new Error("MCP tool name is not supported by the API.");
+      if (bindings.has(name)) throw new Error("Duplicate MCP tool name.");
+      serverTools.push({
+        type: "function",
+        name,
+        description: tool.description ?? tool.name,
+        parameters: tool.inputSchema,
+        // MCP schemas retain optional fields and are validated by the host.
+        strict: false,
+      });
+      bindings.set(name, {
+        name: tool.name,
+        call: (args, signal) =>
+          client.callTool(
+            { name: tool.name, arguments: args },
+            CallToolResultSchema,
+            { signal, timeout: 270_000 },
+          ),
+      });
+    }
+    cursor = listing.nextCursor;
+  } while (cursor);
+  return { serverTools, bindings, instructions };
 }

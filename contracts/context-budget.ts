@@ -176,12 +176,13 @@ export function budgetJsonItems<T>(
   let omittedCharacters = 0;
 
   for (const item of items) {
-    const size = JSON.stringify(item).length + (kept.length ? 1 : 0);
+    const length = JSON.stringify(item).length;
+    const size = length + (kept.length ? 1 : 0);
     if (used + size <= maximum) {
       kept.push(item);
       used += size;
     } else {
-      omittedCharacters += JSON.stringify(item).length;
+      omittedCharacters += length;
     }
   }
 
