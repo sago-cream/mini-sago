@@ -629,3 +629,89 @@ test("Mac file requests use the API and bounded filename tool, including final f
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("discovers servers concurrently and publishes complete tool sets in configured order", async () => {
+  const secondListed = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const host = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const { id, method, params } = await request.json();
+      if (id == null) return new Response(null, { status: 202 });
+      const name = new URL(request.url).pathname.slice(1);
+      const reply = (result: unknown) =>
+        Response.json({ jsonrpc: "2.0", id, result });
+      if (method === "initialize")
+        return reply({
+          protocolVersion: params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name, version: "1" },
+          instructions: name,
+        });
+      if (name === "first") await secondListed.promise;
+      if (name === "second") secondListed.resolve();
+      if (name === "broken" && params?.cursor)
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: "page failure" },
+        });
+      if (name === "first" || name === "second") order.push(name);
+      return reply({
+        tools: [{ name: "lookup", inputSchema: { type: "object" } }],
+        ...(name === "broken" ? { nextCursor: "more" } : {}),
+      });
+    },
+  });
+  const server = (name: string, path = name) => ({
+    name,
+    url: new URL(path, host.url).href,
+  });
+  const requests: any[] = [];
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return streamResponse(answer("{}"));
+    },
+  });
+  try {
+    await runOpenAIChat({
+      ...options,
+      client,
+      servers: [
+        server("first"),
+        { ...server("broken"), optional: true },
+        server("second"),
+      ],
+    });
+    expect(order).toEqual(["second", "first"]);
+    expect(requests[0].instructions).toBe(
+      options.instructions + "\n\nfirst\n\nsecond",
+    );
+    expect(requests[0].tools.map((t: { name: string }) => t.name)).toEqual([
+      "first__lookup",
+      "second__lookup",
+    ]);
+    await expect(
+      runOpenAIChat({
+        ...options,
+        client,
+        servers: [server("first"), server("first", "second")],
+      }),
+    ).rejects.toThrow("Duplicate MCP tool name");
+    await expect(
+      runOpenAIChat({
+        ...options,
+        client,
+        servers: [server("second"), server("broken")],
+      }),
+    ).rejects.toThrow("page failure");
+    expect(requests).toHaveLength(1);
+  } finally {
+    secondListed.resolve();
+    host.stop(true);
+  }
+});
