@@ -1,3 +1,4 @@
+import { promptCapabilities } from "../../../contracts/prompt-capabilities";
 import type {
   AnswerJob,
   ChatbotMessage,
@@ -124,7 +125,7 @@ export function answerContext(
   if (job.capabilities?.length) {
     const capabilities = budgetJsonItems(
       "available_capabilities",
-      job.capabilities,
+      promptCapabilities(job.capabilities),
       Math.min(
         CHATBOT_CONTEXT_BUDGETS.capabilitiesCharacters,
         remainingCharacters(),

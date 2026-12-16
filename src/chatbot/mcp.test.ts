@@ -1,3 +1,4 @@
+import { mailContextDescription } from "./mail/google-mail";
 import {
   discordContextFixtures,
   forwardedFilesFixture,
@@ -1683,6 +1684,11 @@ test("Mail tools are conditional, read-only, and preserve strict schemas through
     (tool) => tool.name.endsWith("_mail") || tool.name === "list_mail_accounts",
   );
   expect(tools).toHaveLength(3);
+  expect(client.getInstructions()?.split(mailContextDescription)).toHaveLength(
+    2,
+  );
+  for (const tool of tools)
+    expect(tool.description).not.toContain(mailContextDescription);
   for (const tool of tools)
     expect(tool.annotations).toMatchObject({
       readOnlyHint: true,
@@ -1710,6 +1716,25 @@ test("Mail tools are conditional, read-only, and preserve strict schemas through
   await absent.close();
   session.revoke();
   absentSession.revoke();
+});
+
+test("T3 tool listings retain the mail restrictions without initialization", async () => {
+  const session = registerChatbotMcpSession({
+    ...handlers(),
+    mail: { call: async () => ({ status: "complete" }) },
+    continueInChat: async () => ({ status: "accepted" }),
+  });
+  const client = await connect(session.token);
+  try {
+    const tools = (await client.listTools()).tools;
+    for (const name of ["list_mail_accounts", "search_mail", "read_mail"])
+      expect(tools.find((t) => t.name === name)?.description).toContain(
+        mailContextDescription,
+      );
+  } finally {
+    await client.close();
+    session.revoke();
+  }
 });
 
 test("Drive tools are conditional, read-only, and preserve strict schemas through MCP", async () => {

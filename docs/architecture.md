@@ -148,12 +148,17 @@ reminders but cannot configure it.
 
 ## Prompt harness and context policy
 
-Every model call has three layers:
+Hosted prompt plans have three layers.
 
 1. MiniSago policy and capability mode are developer instructions.
-2. A fixed task instruction selects answering, routing, or social action.
-3. Requests, Discord messages, attachments, repositories, and tool results are
-   untrusted context, passed over standard input.
+2. A fixed task instruction selects answering, routing, social action or digesting.
+3. The Responses API receives the request and bounded context as input. Only the
+   current request authorizes actions.
+
+Chat and API routing use concise capability descriptions with host-supplied
+conditions and tool subsets. The chat adapter appends MCP server instructions,
+including mail privacy rules when mail is enabled. The [prompt evaluation suite](../worker/src/prompt-eval/README.md)
+exercises this adapter with fixture tools and the configured model profiles.
 
 Discord normalization supplies text, embed fields, forwarded snapshots, reply
 targets, and attachments. Routing, answering, ambient reactions, and T3 share
@@ -196,8 +201,7 @@ are retained for 14 days and exposed only as bounded previous-answer metadata.
 The model uses native web browsing first for relevant shared public links. The
 bounded `read_link` MCP tool provides a fallback for websites and social posts. X profiles use the same RSS parser as the X monitor to expose a
 bounded recent window of authored posts, replies, and media URLs through FxTwitter.
-A shared policy defines reading before content claims in both
-worker and MCP instructions; page reads and Threads search share reader transport,
+Discord MCP instructions define reading before content claims. Page reads and Threads search share reader transport,
 timeouts, response limits, and configuration. Broad `search_threads` calls require an
 explicit search request. Protected sources keep their authorized tools and access
 rules. Context retrieval retains webhook previews as labelled,
