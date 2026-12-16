@@ -81,19 +81,22 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
     // Discover independently, then publish complete servers in configuration
     // order so response timing cannot affect the prompt or duplicate handling.
     const servers = options.servers ?? [];
-    const discoveries = await Promise.allSettled(
-      servers.map((server) => {
-        options.signal?.throwIfAborted();
-        const client = new Client({ name: "minisago-chat", version: "1.0.0" });
-        clients.push(client);
-        return discoverTools(server, client, options.signal);
-      }),
-    );
-    for (const [index, result] of discoveries.entries()) {
+    const discoveries = servers.map((server) => {
+      options.signal?.throwIfAborted();
+      const client = new Client({ name: "minisago-chat", version: "1.0.0" });
+      clients.push(client);
+      // Observe every failure immediately, even when an earlier required
+      // server fails first and the finally block closes pending transports.
+      return discoverTools(server, client, options.signal).catch(
+        (error: unknown) => ({ error }),
+      );
+    });
+    for (const [index, discovery] of discoveries.entries()) {
       const server = servers[index]!;
       try {
-        if (result.status === "rejected") throw result.reason;
-        const { serverTools, bindings, instructions } = result.value;
+        const result = await discovery;
+        if ("error" in result) throw result.error;
+        const { serverTools, bindings, instructions } = result;
         for (const name of bindings.keys()) {
           if (boundTools.has(name)) throw new Error("Duplicate MCP tool name.");
         }

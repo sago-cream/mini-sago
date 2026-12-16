@@ -632,6 +632,7 @@ test("Mac file requests use the API and bounded filename tool, including final f
 
 test("discovers servers concurrently and publishes complete tool sets in configured order", async () => {
   const secondListed = Promise.withResolvers<void>();
+  const stalled = Promise.withResolvers<void>();
   const order: string[] = [];
   const host = Bun.serve({
     hostname: "127.0.0.1",
@@ -650,6 +651,7 @@ test("discovers servers concurrently and publishes complete tool sets in configu
           serverInfo: { name, version: "1" },
           instructions: name,
         });
+      if (name === "stalled") await stalled.promise;
       if (name === "first") await secondListed.promise;
       if (name === "second") secondListed.resolve();
       if (name === "broken" && params?.cursor)
@@ -706,11 +708,16 @@ test("discovers servers concurrently and publishes complete tool sets in configu
       runOpenAIChat({
         ...options,
         client,
-        servers: [server("second"), server("broken")],
+        servers: [
+          server("second"),
+          server("broken"),
+          { ...server("stalled"), optional: true },
+        ],
       }),
     ).rejects.toThrow("page failure");
     expect(requests).toHaveLength(1);
   } finally {
+    stalled.resolve();
     secondListed.resolve();
     host.stop(true);
   }
