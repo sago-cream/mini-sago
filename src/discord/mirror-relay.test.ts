@@ -254,3 +254,12 @@ test("adding a chunk on edit never sends a fresh ping", async () => {
     },
   });
 });
+
+test("a local deletion detaches all chunks even when an edit is already queued", async () => {
+  const { relay, calls } = fixture();
+  await relay.forward({ ...human, content: "a".repeat(3000) });
+  void relay.remove("b", "sent1");
+  await relay.update({ ...human, content: "replacement" });
+  await relay.remove("a", human.id);
+  expect(calls).toHaveLength(2);
+});
