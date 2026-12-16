@@ -129,17 +129,13 @@ describe("chatbot trace store", () => {
     expect(traces.previousTrace("channel-1", "request-2")).toEqual({
       historyCount: 50,
       contextMessageCount: 42,
-      searchQueries: [{ content: "launch", author: "Daniel" }],
+      searchQueries: [],
       searchResultCount: 1,
-      memberQueries: ["Daniel"],
+      memberQueries: [],
       toolCalls: [
         {
           name: "resolve_context",
-          arguments: {
-            historyCount: 50,
-            queries: [{ content: "launch", author: "Daniel" }],
-            memberQueries: ["Daniel"],
-          },
+          arguments: { historyCount: 50 },
           resultCount: 1,
           status: "completed",
         },
@@ -188,4 +184,20 @@ describe("chatbot trace store", () => {
     });
     traces.close();
   });
+});
+
+test("private diagnostics are visible only to the same requester in the same channel", () => {
+  const traces = store();
+  const a = job({ visibility: "private" });
+  traces.start(a);
+  traces.finish(a.id, "secret");
+  expect(traces.previousTrace(a.channelId, "next")).toBeUndefined();
+  expect(traces.previousTrace(a.channelId, "next", "other")).toBeUndefined();
+  expect(
+    traces.previousTrace("other", "next", a.requesterUserId),
+  ).toBeUndefined();
+  expect(
+    traces.previousTrace(a.channelId, "next", a.requesterUserId),
+  ).toBeDefined();
+  traces.close();
 });

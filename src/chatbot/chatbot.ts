@@ -1,3 +1,4 @@
+import { PrivateContext } from "./private-context";
 import { createHash } from "node:crypto";
 import { mirrorChannel, type MirrorInput } from "../discord/channel-mirrors";
 import { createMessageReactionReader } from "./message-reactions";
@@ -329,7 +330,9 @@ export async function executeChatbotAnswerDecision({
 
 export type ChatbotMention = DiscordMessage;
 
+const privateContext = new PrivateContext();
 export type ChatbotInvocation = {
+  visibility?: "private";
   request: string;
   addressingMode: ChatbotAddressingMode;
   chatOnly?: boolean;
@@ -995,6 +998,10 @@ async function handleChatbotMentionRequest({
               botUserId,
               discordRequest,
             });
+      if (invocation?.visibility === "private")
+        messages.push(
+          ...privateContext.read(message.channel_id, requesterUserId),
+        );
       historyDone();
       const mediaRegistry = new ChatbotMediaRegistry(undefined, discordRequest);
       mediaRegistry.registerMessages([requestMessage, ...messages]);
@@ -1043,6 +1050,7 @@ async function handleChatbotMentionRequest({
               id: randomUUID(),
               requesterUserId,
               purpose: "trace_lookup",
+              visibility: invocation?.visibility ?? "channel",
               channelId: message.channel_id,
               requestMessageId: message.id,
               request,
@@ -1805,6 +1813,7 @@ async function handleChatbotMentionRequest({
         id: randomUUID(),
         requesterUserId,
         purpose: "answer" as const,
+        visibility: invocation?.visibility ?? ("channel" as const),
         channelId: message.channel_id,
         requestMessageId: message.id,
         request,
@@ -1960,6 +1969,13 @@ async function handleChatbotMentionRequest({
       )
         return;
       await respond(content, files);
+      if (invocation?.visibility === "private" && result.ok && reply)
+        privateContext.remember(
+          message.channel_id,
+          requesterUserId,
+          toChatbotMessage(message, botUserId),
+          reply,
+        );
     });
     clock.mark("handler.completed");
     if (!invocation && automaticFollowups.available()) {

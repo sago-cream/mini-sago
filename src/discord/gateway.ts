@@ -602,6 +602,7 @@ class InstagramGatewayClient implements VoiceGateway {
       accessConfig: this.config.chatbotAccess,
       invocation: {
         request: prompt,
+        visibility: "private",
         addressingMode: "mention",
         chatOnly: true,
         recentContext: true,

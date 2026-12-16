@@ -167,7 +167,8 @@ export const FEATURES = [
         id: 'ask',
         section: 'chat',
         title: '私下提問',
-        description: '/ask 以偷偷問她問題。',
+        description:
+            '用 /ask 私下提問。90 秒內在同一頻道再次使用 /ask，可接續你上一輪的私下問答。',
         channel: '日常聊天',
         messages: [
             {
