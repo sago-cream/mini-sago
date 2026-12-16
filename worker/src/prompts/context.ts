@@ -106,38 +106,33 @@ export function requestContext(
   return sections.join("\n\n");
 }
 
-function initialRemaining(base: string) {
-  const omissionReserve = 2_000;
-  return Math.max(
-    0,
-    CHATBOT_CONTEXT_BUDGETS.initialContextCharacters -
-      base.length -
-      omissionReserve,
-  );
-}
-
 export function answerContext(
   job: AnswerJob,
   attachmentText: string[],
   ignoredAttachments: string[],
 ) {
-  const base = requestContext(job);
-  const sections = [base];
+  const sections = [requestContext(job)];
   const omissions: ContextOmission[] = [];
-  let remaining = initialRemaining(base);
-  function addSection(section: string) {
-    sections.push(section);
-    remaining = Math.max(0, remaining - 2 - section.length);
-  }
+  const omissionReserve = 2_000;
+  const remainingCharacters = () =>
+    Math.max(
+      0,
+      CHATBOT_CONTEXT_BUDGETS.initialContextCharacters -
+        sections.join("\n\n").length -
+        omissionReserve,
+    );
 
   if (job.capabilities?.length) {
     const capabilities = budgetJsonItems(
       "available_capabilities",
       promptCapabilities(job.capabilities),
-      Math.min(CHATBOT_CONTEXT_BUDGETS.capabilitiesCharacters, remaining),
+      Math.min(
+        CHATBOT_CONTEXT_BUDGETS.capabilitiesCharacters,
+        remainingCharacters(),
+      ),
     );
     if (capabilities.items.length) {
-      addSection(block("available_capabilities_json", capabilities.items));
+      sections.push(block("available_capabilities_json", capabilities.items));
     }
     if (capabilities.omission) omissions.push(capabilities.omission);
   }
@@ -146,10 +141,13 @@ export function answerContext(
     const tools = budgetJsonItems(
       "available_reactions",
       job.availableTools,
-      Math.min(CHATBOT_CONTEXT_BUDGETS.availableToolsCharacters, remaining),
+      Math.min(
+        CHATBOT_CONTEXT_BUDGETS.availableToolsCharacters,
+        remainingCharacters(),
+      ),
     );
     if (tools.items.length) {
-      addSection(block("available_reactions_json", tools.items));
+      sections.push(block("available_reactions_json", tools.items));
     }
     if (tools.omission) omissions.push(tools.omission);
   }
@@ -158,7 +156,7 @@ export function answerContext(
     ...attachmentContextSections(
       attachmentText,
       ignoredAttachments,
-      remaining,
+      remainingCharacters,
       omissions,
     ),
   );
@@ -173,23 +171,24 @@ export function answerContext(
 function attachmentContextSections(
   attachmentText: string[],
   ignoredAttachments: string[],
-  remaining: number,
+  remainingCharacters: () => number,
   omissions: ContextOmission[],
 ) {
   const sections: string[] = [];
-
+  const available = () =>
+    Math.max(0, remainingCharacters() - sections.join("\n\n").length);
   const attachments = budgetTextItems(
     "extracted_attachments",
     attachmentText,
-    Math.min(CHATBOT_CONTEXT_BUDGETS.extractedAttachmentsCharacters, remaining),
+    Math.min(
+      CHATBOT_CONTEXT_BUDGETS.extractedAttachmentsCharacters,
+      available(),
+    ),
   );
   if (attachments.items.length > 0) {
-    const extracted = block(
-      "extracted_attachments",
-      attachments.items.join("\n\n"),
+    sections.push(
+      block("extracted_attachments", attachments.items.join("\n\n")),
     );
-    sections.push(extracted);
-    remaining = Math.max(0, remaining - extracted.length);
   }
 
   if (attachments.omission) omissions.push(attachments.omission);
@@ -197,7 +196,7 @@ function attachmentContextSections(
   const ignored = budgetTextItems(
     "ignored_attachments",
     ignoredAttachments,
-    Math.min(CHATBOT_CONTEXT_BUDGETS.ignoredAttachmentsCharacters, remaining),
+    Math.min(CHATBOT_CONTEXT_BUDGETS.ignoredAttachmentsCharacters, available()),
   );
   if (ignored.items.length > 0) {
     sections.push(block("ignored_attachments", ignored.items.join("\n")));
@@ -214,11 +213,18 @@ export function withAttachmentContext(
 ) {
   const omissions: ContextOmission[] = [];
   const sections = [base];
+  const remainingCharacters = () =>
+    Math.max(
+      0,
+      CHATBOT_CONTEXT_BUDGETS.initialContextCharacters -
+        sections.join("\n\n").length -
+        2000,
+    );
   sections.push(
     ...attachmentContextSections(
       attachmentText,
       ignoredAttachments,
-      initialRemaining(base),
+      remainingCharacters,
       omissions,
     ),
   );
