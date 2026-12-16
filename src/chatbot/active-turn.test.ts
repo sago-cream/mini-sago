@@ -164,3 +164,99 @@ test("other members can request fewer posts without cancelling", async () => {
   expect(f.calls).toHaveLength(1);
   expect(f.calls[0]?.body.content).toContain("9");
 });
+
+test("the worker receives the correction and only the revised answer is delivered", async () => {
+  const { spyOn } = await import("bun:test");
+  const { macAgentBridge } = await import("./bridge");
+  const { handleChatbotMention } = await import("./chatbot");
+  const active = new ActiveTurns();
+  const requests: string[] = [],
+    replies: string[] = [];
+  const first = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<import("./bridge").MacAgentJobResult>();
+  let releases = 0;
+  const lease = spyOn(macAgentBridge, "acquireWorkflow").mockImplementation(
+    () => ({
+      status: "accepted",
+      workflow: {
+        availableRepositories: [],
+        stop: () => false,
+        route: () => ({ status: "accepted" }),
+        release: () => {
+          releases++;
+        },
+        dispatch(job) {
+          requests.push(job.request);
+          first.resolve();
+          return {
+            status: "accepted",
+            cancel() {
+              pending.resolve({
+                ok: false,
+                failureKind: "internal",
+                error: "cancelled",
+              });
+              return true;
+            },
+            result:
+              requests.length === 1
+                ? pending.promise
+                : Promise.resolve({
+                    ok: true,
+                    content: JSON.stringify({
+                      reply: "大阪",
+                      reaction: null,
+                      referenceResolution: [],
+                    }),
+                  }),
+          };
+        },
+      },
+    }),
+  );
+  const discord: DiscordRequest = async (path, init) => {
+    if (path.endsWith("/messages") && init?.method === "POST")
+      replies.push((init.body as { content: string }).content);
+    return [] as never;
+  };
+  try {
+    const answer = handleChatbotMention({
+      message: { ...source, content: "<@bot> Tokyo" },
+      botUserId: "bot",
+      discordRequest: discord,
+      accessConfig: {
+        ownerUserId: "owner",
+        channelIds: new Set(["c"]),
+        guildIds: new Set(),
+        roleIds: new Set(),
+      },
+      executionOptions: {
+        activeTurns: active,
+        lazyPreviousTrace: true,
+        latestMessageId: () => source.id,
+      },
+      guildMemoryStore: {
+        ensure: async () => ({ entries: [] }) as never,
+        mutate: async () => {
+          throw Error();
+        },
+      },
+    });
+    await first.promise;
+    await active.intercept(
+      { ...source, id: "correction", content: "啊 是大阪" },
+      null,
+      "owner",
+      discord,
+    );
+    await answer;
+    expect(requests).toEqual(["Tokyo", "Tokyo\n啊 是大阪"]);
+    expect(replies).toEqual(["大阪"]);
+    expect(releases).toBe(2);
+    expect(await active.intercept(source, "stop", "owner", discord)).toBe(
+      false,
+    );
+  } finally {
+    lease.mockRestore();
+  }
+});

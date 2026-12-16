@@ -119,7 +119,7 @@ export const FEATURES = [
             },
             { ...demoReply('chat-signup'), author: 'sago' },
         ],
-        note: '自動接續預設在所有伺服器關閉；Bot 擁有者可為個別伺服器啟用 90 秒內的下一則訊息接續。未啟用時，請再次標記她、回覆並通知她，或使用 /ask。',
+        note: '超過 30 則訊息的回覆會先說明，再另開討論串。回覆途中可說「算了」停止，或在操作開始前用「更正：」修正要求。自動接續預設在所有伺服器關閉；Bot 擁有者可為個別伺服器啟用 90 秒內的下一則訊息接續。未啟用時，請再次標記她、回覆並通知她，或使用 /ask。',
     },
     {
         id: 'summary',
@@ -188,7 +188,7 @@ export const FEATURES = [
         section: 'discord',
         title: '限時頻道鏡像',
         description:
-            '擁有者可用 /mirror 私下選擇伺服器、頻道與時間，也能直接告訴她頻道名稱或 ID。預設同步 5 分鐘。',
+            '擁有者可用 /mirror 私下選擇伺服器、頻道與時間，也能直接告訴她頻道名稱或 ID。預設同步 5 分鐘。刪除任一鏡像片段後，該則訊息就會停止同步。',
         channel: '日常聊天',
         messages: [
             { author: 'user', text: '/mirror' },

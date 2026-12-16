@@ -133,7 +133,7 @@ export async function postChatbotResponse(
   turn?: ActiveTurn,
   activeTurns?: ActiveTurns,
 ) {
-  let contents = Array.isArray(content) ? content : [content];
+  let contents = Array.isArray(content) ? [...content] : [content];
   let destination = message.channel_id;
   if (turn?.signal.aborted) return;
   if (contents.length > THREAD_THRESHOLD && message.guild_id) {
@@ -176,8 +176,7 @@ export async function postChatbotResponse(
     )
       contents = splitLongPart(contents.join("\n\n"));
   }
-  if (turn?.compact && contents.length > 1)
-    contents = splitLongPart(contents.join("\n\n"));
+
   let canPostDirectly = false;
 
   if (destination !== message.channel_id) canPostDirectly = true;
