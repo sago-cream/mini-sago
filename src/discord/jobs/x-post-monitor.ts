@@ -1,3 +1,4 @@
+import { managedServices } from "../managed-services";
 import {
   collectEventReminders,
   sendDueEventReminders,
@@ -629,38 +630,24 @@ export function startXPostMonitor() {
   }
 
   return configs.map((config) => {
-    let running = false;
-    let nextFeedCheckAt = 0;
-    const tick = async () => {
-      if (running) {
-        return;
-      }
-
-      running = true;
-
-      try {
+    let lastCollection = 0;
+    return managedServices().register(
+      config.service,
+      {
+        handle: config.handle,
+        checkIntervalMs: config.checkIntervalMs,
+        digestSchedule: config.digestSchedule ?? null,
+        onlyAuthoredPosts: config.onlyAuthoredPosts,
+      },
+      async ({ checkIntervalMs }, manual) => {
         const now = new Date();
-        const collect = now.getTime() >= nextFeedCheckAt;
-        if (collect) nextFeedCheckAt = now.getTime() + config.checkIntervalMs;
+        const collect =
+          manual ||
+          !config.digestSchedule ||
+          now.getTime() - lastCollection >= Number(checkIntervalMs);
+        if (collect) lastCollection = now.getTime();
         await sendXPostAlertsIfNeeded(config, now, collect);
-      } catch (error) {
-        console.error(`Failed to check @${config.handle} X posts:`, error);
-      } finally {
-        running = false;
-      }
-    };
-
-    void tick();
-    // Check digest deadlines once a minute without increasing RSS traffic.
-    const timer = setInterval(
-      () => void tick(),
-      config.digestSchedule
-        ? Math.min(60_000, config.checkIntervalMs)
-        : config.checkIntervalMs,
+      },
     );
-    console.log(
-      `X post monitor enabled for @${config.handle} every ${config.checkIntervalMs}ms.`,
-    );
-    return timer;
   });
 }

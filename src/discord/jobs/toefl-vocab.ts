@@ -1,3 +1,4 @@
+import { managedServices } from "../managed-services";
 import vocabData from "./toefl-vocab.json";
 import { createDiscordRequest, type DiscordRequest } from "../api/request";
 import {
@@ -352,28 +353,15 @@ export function startToeflVocabScheduler() {
     return null;
   }
 
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await sendDailyToeflVocabIfDue(config);
-    } catch (error) {
-      console.error("Failed to send daily TOEFL vocab word:", error);
-    } finally {
-      running = false;
-    }
-  };
-
-  void tick();
-
-  const timer = setInterval(() => {
-    void tick();
-  }, DAILY_CHECK_INTERVAL_MS);
-
-  console.log(
-    `TOEFL vocab scheduler enabled for ${config.dailyTime} ${config.timezone}.`,
+  return managedServices().register(
+    "toefl_vocab",
+    {
+      dailyTime: config.dailyTime,
+      timezone: config.timezone,
+      checkIntervalMs: DAILY_CHECK_INTERVAL_MS,
+      source: "TOEFL vocabulary dataset",
+    },
+    ({ dailyTime }) =>
+      sendDailyToeflVocabIfDue({ ...config, dailyTime: String(dailyTime) }),
   );
-
-  return timer;
 }

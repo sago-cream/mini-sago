@@ -20,6 +20,12 @@ export type ServiceDestination = {
 };
 export type ServiceSubscriptionSnapshot = {
   version: 1;
+  controls?: Partial<
+    Record<
+      ManagedServiceId,
+      { enabled?: boolean; config?: Record<string, unknown> }
+    >
+  >;
   services: Record<ManagedServiceId, ServiceDestination[]>;
 };
 export type ServiceSubscriptionMutation =
@@ -219,8 +225,7 @@ export class ServiceSubscriptionStore {
       return Promise.reject(new Error("guildId must be a Discord ID."));
     }
 
-    const mutation = this.mutationQueue.then(async () => {
-      const next = copySnapshot(this.snapshot);
+    return this.update((next) => {
       const destinations = next.services[input.service].filter(
         (destination) => destination.channelId !== input.channelId,
       );
@@ -234,9 +239,27 @@ export class ServiceSubscriptionStore {
         left.channelId.localeCompare(right.channelId),
       );
       next.services[input.service] = destinations;
+      return structuredClone(destinations);
+    });
+  }
+
+  setControl(
+    service: ManagedServiceId,
+    patch: { enabled?: boolean; config?: Record<string, unknown> },
+  ) {
+    return this.update((next) => {
+      const controls = (next.controls ??= {});
+      controls[service] = { ...controls[service], ...patch };
+    });
+  }
+
+  private update<T>(change: (next: ServiceSubscriptionSnapshot) => T) {
+    const mutation = this.mutationQueue.then(async () => {
+      const next = copySnapshot(this.snapshot);
+      const result = change(next);
       await this.persist(next);
       this.snapshot = next;
-      return structuredClone(destinations);
+      return result;
     });
     this.mutationQueue = mutation.catch(() => undefined);
     return mutation;

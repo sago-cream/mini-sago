@@ -104,3 +104,12 @@ Install defaults only describe new installations. An HTTP interactions endpoint
 routes commands away from MiniSago's Gateway handler; the manual install sync
 clears it when that change is intended. See
 [Discord's application-command documentation](https://docs.discord.com/developers/interactions/application-commands).
+
+## Managing background jobs
+
+The owner can ask “Show the last five Holodori checks”, “Check Gamer forum
+now”, “Pause TOEFL vocabulary”, or “Resume TOEFL vocabulary and set its daily
+time to 09:00”. Specify an exact channel ID to add or remove a subscription.
+A manual check still honors the daily send time and skips confirmed deliveries.
+See [managed services](configuration.md#managed-services) for supported settings
+and subscription scope.

@@ -97,10 +97,11 @@ import {
   type ScopedFeatureId,
 } from "../discord/feature-availability";
 import {
-  MANAGED_SERVICE_DEFINITIONS,
-  type ManagedServiceId,
-  type ManagedServiceListing,
-} from "../discord/service-subscriptions";
+  readServiceSchema,
+  writeServiceSchema,
+  type ManagedServices,
+  ServiceInputError,
+} from "../discord/managed-services";
 
 const MCP_SESSION_TTL_MS = 16 * 60_000;
 const MAX_MCP_SESSIONS = 100;
@@ -351,12 +352,7 @@ export type ChatbotMcpSessionHandlers = {
   configureFeatureAvailability?: (
     input: FeatureAvailabilityMutation,
   ) => Promise<FeaturePolicy>;
-  listManagedServices?: () => ManagedServiceListing;
-  configureServiceSubscription?: (input: {
-    service: ManagedServiceId;
-    action: "subscribe" | "unsubscribe";
-    channelId: string;
-  }) => Promise<ManagedServiceListing>;
+  managedServices?: ReturnType<ManagedServices["handlers"]>;
   resolveContext: (input: {
     historyCount: number;
     includePreviousTrace: boolean;
@@ -627,7 +623,7 @@ function availableCapabilities(
       featureCapability("discord_commands", { availability: "available" }),
     );
   }
-  if (handlers.listManagedServices && handlers.configureServiceSubscription) {
+  if (handlers.managedServices) {
     capabilities.push(
       featureCapability("managed_services", { availability: "available" }),
     );
@@ -953,61 +949,54 @@ function createServer(session: ChatbotMcpSession) {
       },
     );
   }
-  if (
-    session.handlers.listManagedServices &&
-    session.handlers.configureServiceSubscription
-  ) {
+  const services = session.handlers.managedServices;
+  if (services) {
+    function serviceError(error: unknown) {
+      return toolResult({
+        status: "invalid",
+        error:
+          error instanceof ServiceInputError
+            ? error.message
+            : "Service operation failed. Verify the channel and check host logs.",
+      });
+    }
     registerFeatureTool(
-      "list_managed_services",
+      "read_managed_services",
       {
         description:
-          "List every managed background posting service and its current Discord destinations. Gamer forum reposts include a separate plain-text message per detected gift code for copying; detection uses text rules, not a model or OCR. Return channelMention values verbatim in the answer so Discord renders clickable channel links.",
-        inputSchema: {},
+          "Read one or all managed services. Defaults to subscriptions. Return channelMention verbatim. Status reports scheduler checks, not confirmed deliveries. History contains recent sanitized checks.",
+        inputSchema: readServiceSchema,
         annotations: readAnnotations,
       },
-      async () =>
-        toolResult({
-          status: "complete",
-          ...session.handlers.listManagedServices!(),
-        }),
+      async (input) => {
+        try {
+          return toolResult({ status: "complete", ...services.read(input) });
+        } catch (error) {
+          return serviceError(error);
+        }
+      },
     );
-
     registerFeatureTool(
-      "configure_service_subscription",
+      "configure_managed_service",
       {
         description:
-          "Subscribe or unsubscribe one exact Discord channel for an existing background posting service. Call only when the owner explicitly asks to change a service destination. List services first when the intended service is unclear.",
-        inputSchema: {
-          service: z.enum(
-            Object.keys(MANAGED_SERVICE_DEFINITIONS) as [
-              ManagedServiceId,
-              ...ManagedServiceId[],
-            ],
-          ),
-          action: z.enum(["subscribe", "unsubscribe"]),
-          channelId: z.string().regex(/^\d{17,20}$/u),
-        },
+          "Only on explicit owner request. Subscribe/unsubscribe require an exact channelId. update_config takes only config: Gamer checkTimes (1–24 unique HH:MM), TOEFL dailyTime (HH:MM), or X checkIntervalMs (10000–86400000). enable, disable and run_now take no extra arguments. run_now checks immediately, respecting delivery deadlines and deduplication. Never retry uncertain writes.",
+        inputSchema: writeServiceSchema,
         annotations: {
           readOnlyHint: false,
-          destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
         },
       },
       async (input) => {
         try {
           return toolResult({
             status: "complete",
-            ...(await session.handlers.configureServiceSubscription!(input)),
+            ...(await services.configure(input)),
           });
         } catch (error) {
-          return toolResult({
-            status: "invalid",
-            error:
-              error instanceof Error
-                ? error.message
-                : "Could not update the service subscription.",
-          });
+          return serviceError(error);
         }
       },
     );
