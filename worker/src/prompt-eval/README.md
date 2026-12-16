@@ -1,29 +1,21 @@
 # Prompt case evaluation
 
-This is an opt-in live-model suite for prompt changes. It compiles the same prompt plan and output schema as the worker, runs Codex against the production Discord MCP server with fixture handlers, and checks accepted tool calls, inline emoji, non-empty replies, and artifact selection. Media fixtures share the production Python input schema and return synthetic artifact IDs; they do not execute Python or verify file contents.
-
-The Discord MCP endpoint listens only on loopback. Its handlers return fixtures and never contact Discord or mutate production state. Rejected tool calls do not satisfy required-action checks. Web search is disabled. It is not part of normal unit tests because model runs are slow, paid, and nondeterministic.
-
-## Case sources
-
-Most cases reference the stratified prompt-v42 sample collected on 2026-08-27. That analysis selected 50 of 145 eligible sessions across three guilds, every requester in the population, and 11 task classes. `sampleIndex` points to the numbered session in that sample.
-
-Fixtures preserve the interaction and failure pattern, but replace names, IDs, channels, and identifying details. Cases sourced from later Discord regressions name the diagnostic task or regression instead.
-
-## Run it
-
-From the repository root:
+Run this opt-in suite before and after changing MiniSago prompts. It uses the worker's Responses API adapter, production chat and routing profiles, prompt plans and output schemas. Set `OPENAI_API_KEY` in the environment. Calls are paid. No CLI login is needed.
 
 ```bash
-bun run eval:prompts
-bun run eval:prompts -- --case recover-bounded-action
-bun run eval:prompts -- --model gpt-6-luna --output /tmp/prompt-results.json
-```
-
-The command exits with status 1 when any expectation fails. A failed case is evidence to inspect, not proof from one sample. Rerun relevant cases after changing a prompt, and use more than one attempt before judging style frequency.
-
-Normal tests validate the fixture catalog and evaluator itself:
-
-```bash
+bun run eval:prompts -- --output /tmp/before.json
+bun run eval:prompts -- --case recover-bounded-action --case route-reply
 bun test worker/src/prompt-eval/cases.test.ts
 ```
+
+Compare the same case IDs, models and reasoning settings. Use `--model` only for an intentional override across all selected jobs. Inspect each failed answer and rerun unstable cases on both versions. The command exits nonzero for unknown cases, model errors or failed assertions. The offline tests check the evaluator and fixtures without a key.
+
+## Coverage
+
+The August 27 v42 stratified sample covered 50 of 145 eligible sessions across three guilds and 11 task classes. The suite retains representative paraphrased cases and later Discord regressions. Sample indices refer to that analysis.
+
+The November 16–December 16, 2026 review covered repository history and the retained December 1–16 worker traces. Among 187 answer jobs, 29 used the fallback link reader, 28 resolved context, 10 had empty requests and 39 exceeded the capability section budget. Counts overlap. The December cases use synthetic links, replies, model inspection, calendar previews and routing decisions. They do not contain production messages. Keep routing, answer and background-job results separate when interpreting a change. Social reactions and X digests have separate contract tests.
+
+## Boundaries
+
+The Discord MCP server runs on loopback with fixture handlers. The media fixture checks Python tool inputs and returns synthetic IDs without executing code. No Discord, calendar, campus or web requests are made. Native browsing is disabled so link cases exercise fallback behavior. The tool set is smaller than production. The suite grades raw structured output before identity repair or Discord delivery. A successful tool call alone cannot establish answer quality. Check the report for accuracy, natural language and appropriate clarification, especially on conversational cases.
