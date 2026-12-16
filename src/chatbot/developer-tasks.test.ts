@@ -2031,3 +2031,19 @@ test("T3 input uses a named embed when webhooks are forbidden and leaves subsequ
     f.store.close();
   }
 });
+
+test("accepted work stays accepted if the first activity read fails", async () => {
+  const f = fixture();
+  const call = f.client.call.bind(f.client);
+  f.client.call = async (name, args) => {
+    if (name === "t3_thread_read") throw Error("offline");
+    return call(name, args);
+  };
+  try {
+    await f.start();
+    expect(f.calls.filter((c) => c.name === "t3_thread_send")).toHaveLength(1);
+    expect(f.store.get("discord-thread")?.t3?.threadId).toBe("t3-thread");
+  } finally {
+    f.store.close();
+  }
+});

@@ -432,7 +432,11 @@ export class DeveloperTaskRegistry {
 MiniSago Discord tools bind to the original request. Use minisago_discord_tools with threadId ${session.threadId}, list first, then the authorized tool and arguments. For continue_in_chat supply the exact remaining task and any required origin-channel source message ID. Acceptance alone does not confirm delivery. Report missing provider/socket setup.
 After a CLI upgrade existing sessions may retain their version. Check model availability separately.`;
           await this.send(task, message.id, prepared, discord, initial);
-          await this.sync(task, discord);
+          // The running relay owns delivery. Standalone callers get a best-effort refresh.
+          if (!this.wakeRelay)
+            await this.sync(task, discord).catch(() =>
+              this.nextPoll.delete(threadId),
+            );
         }).finally(() => this.wakeRelay?.());
       },
     );
@@ -501,6 +505,11 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
             prepared.omissions.length)
         ) {
           await this.send(task, message.id, prepared, discord);
+          if (!this.wakeRelay)
+            await this.sync(task, discord).catch(() =>
+              this.nextPoll.delete(task.threadId),
+            );
+          return true;
         }
         await this.sync(task, discord);
       } catch (error) {
