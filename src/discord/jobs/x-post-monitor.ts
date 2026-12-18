@@ -1,6 +1,8 @@
 import { managedServices } from "../managed-services";
 import {
   collectEventReminders,
+  reconcileChapters,
+  eventMentionIds,
   sendDueEventReminders,
   type XEventReminder,
 } from "./x-event-reminders";
@@ -247,6 +249,7 @@ async function sendXPayload(
   destination: ServiceDestination,
   content: string,
   suppressEmbeds = false,
+  users: string[] = [],
 ) {
   const discordRequest = createDiscordRequest(config.botToken);
   const channel = await discordRequest<DiscordChannel>(
@@ -262,8 +265,8 @@ async function sendXPayload(
   await discordRequest(`/channels/${destination.channelId}/messages`, {
     method: "POST",
     body: {
-      content,
-      allowed_mentions: { parse: [] },
+      content: [...users.map((id) => `<@${id}>`), content].join(" "),
+      allowed_mentions: users.length ? { parse: [], users } : { parse: [] },
       ...(suppressEmbeds ? { flags: 4 } : {}),
     },
   });
@@ -382,7 +385,31 @@ export async function runXPostDigestTick(
   if (config.service === "x_posts_hololive_dreams") {
     // Deadlines are independent of the daily digest cutoff. Check saved reminders
     // even during feed/worker outages, then classify each newly observed post.
-    await sendDueEventReminders(state, destinations, now, deps.send, () =>
+    const file = process.env.HOLODORI_CHAPTER_FILE;
+    if (file) {
+      try {
+        state.eventReminders = reconcileChapters(
+          state.eventReminders ?? [],
+          await Bun.file(file).json(),
+          now,
+        );
+      } catch {
+        console.warn(
+          "Cannot read Holodori chapter schedule, retaining saved reminders.",
+        );
+      }
+    }
+    const sendReminder =
+      dependencies.send ??
+      ((destination: ServiceDestination, content: string) =>
+        sendXPayload(
+          config,
+          destination,
+          content,
+          true,
+          eventMentionIds(destination.channelId),
+        ));
+    await sendDueEventReminders(state, destinations, now, sendReminder, () =>
       deps.saveState(state),
     );
     const batch = (state.pendingPosts ?? [])

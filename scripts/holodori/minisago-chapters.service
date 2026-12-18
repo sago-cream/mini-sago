@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify Holodori chapter schedules from Box
+Requires=minisago-chapters.socket
+[Service]
+DynamicUser=yes
+StateDirectory=minisago-chapters
+WorkingDirectory=/var/lib/minisago-chapters
+ExecStart=/usr/bin/python3 -I /usr/local/lib/minisago-chapters/receive.py
+Restart=on-failure
+RestartSec=10
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=96M
+[Install]
+WantedBy=multi-user.target

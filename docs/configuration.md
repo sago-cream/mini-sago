@@ -751,6 +751,23 @@ than delivered late. A crash after sending but before checkpointing can repeat a
 reminder. State is stored in the existing Holodori X state file. Instant mode
 pauses this automation along with daily digests.
 
+#### Optional Holodori chapter schedule and mentions
+
+Set `HOLODORI_CHAPTER_FILE` to a read-only JSON file with the event `title` and
+a complete, ordered `chapters` array. Each chapter has a one-based `chapter`
+number and an `endsAt` Unix timestamp in seconds. MiniSago checks the file on
+each Holodori digest poll. A new schedule replaces future chapter deadlines.
+Saved reminders survive a missing file. A chapter discovered during its final
+hour is eligible immediately. The last chapter also marks the event ending.
+Matching X titles and deadlines share the same delivery record.
+
+Set `HOLODORI_REMINDER_MENTIONS` to `channelId,userId,userId` for up to ten
+Discord users. Only chapter and event reminders in that subscribed channel
+mention them. Leave unset to send reminders silently.
+
+The Oracle installation uses the [signed schedule receiver](../scripts/holodori/README.md).
+No dashboard login or Discord token is needed by the receiver.
+
 ### T3 chatbot tools
 
 `MINISAGO_CHATBOT_TOOL_SOCKET` enables a separate private Unix HTTP socket on the
