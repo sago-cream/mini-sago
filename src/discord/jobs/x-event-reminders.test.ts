@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   collectEventReminders,
+  eventMentionIds,
+  reconcileChapters,
   sendDueEventReminders,
 } from "./x-event-reminders";
 import type { XPost } from "../x-post-feed";
@@ -114,4 +116,42 @@ test("sends at end minus one hour, checkpoints each destination, retries failure
     save,
   );
   expect(state.eventReminders).toEqual([]);
+});
+
+test("chapter corrections replace stale deadlines and retain final event deliveries", () => {
+  const saved = collectEventReminders([], posts, result(), now);
+  saved[0]!.delivered = ["one"];
+  const end = Date.parse(saved[0]!.endAt) / 1000;
+  const schedule = {
+    title: "聖夜",
+    chapters: [
+      { chapter: 1, endsAt: end - 86400 },
+      { chapter: 2, endsAt: end },
+    ],
+  };
+  const first = reconcileChapters(saved, schedule, now);
+  expect(first).toHaveLength(2);
+  expect(first[0]?.content).toContain("第 1 章");
+  expect(first[1]?.content).toContain("最終章");
+  expect(first[1]?.delivered).toEqual(["one"]);
+  schedule.chapters[0]!.endsAt -= 60;
+  const second = reconcileChapters(first, schedule, now);
+  expect(second).toHaveLength(2);
+  expect(second[0]?.endAt).not.toBe(first[0]?.endAt);
+  expect(second[1]?.delivered).toEqual(["one"]);
+  expect(reconcileChapters(second, schedule, new Date(end * 1000))).toEqual([]);
+  expect(() =>
+    reconcileChapters(
+      second,
+      { ...schedule, chapters: schedule.chapters.slice(1) },
+      now,
+    ),
+  ).toThrow();
+});
+test("reminder users are restricted to their configured channel", () => {
+  const ids = ["123456789012345678", "223456789012345678"];
+  const setting = ["one", ...ids].join(",");
+  expect(eventMentionIds("one", setting)).toEqual(ids);
+  expect(eventMentionIds("two", setting)).toEqual([]);
+  expect(eventMentionIds("one", setting + ",@everyone")).toEqual([]);
 });

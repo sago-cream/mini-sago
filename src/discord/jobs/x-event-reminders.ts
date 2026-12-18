@@ -3,6 +3,7 @@ import type { XPost } from "../x-post-feed";
 
 export type XEventReminder = {
   key: string;
+  chapter?: number;
   endAt: string;
   content: string;
   delivered: string[];
@@ -92,4 +93,80 @@ export async function sendDueEventReminders(
       failures,
       "X event reminder delivery failed; saved for retry.",
     );
+}
+
+export function eventMentionIds(
+  channelId: string,
+  setting = process.env.HOLODORI_REMINDER_MENTIONS,
+) {
+  const [channel, ...users] =
+    setting?.split(",").map((value) => value.trim()) ?? [];
+  return channel === channelId &&
+    users.length <= 10 &&
+    users.every((id) => /^\d{17,20}$/.test(id))
+    ? [...new Set(users)]
+    : [];
+}
+
+export function reconcileChapters(
+  saved: XEventReminder[],
+  schedule: {
+    title: string;
+    chapters: { chapter: number; endsAt: number }[];
+  },
+  now: Date,
+): XEventReminder[] {
+  const { title, chapters } = schedule;
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    title.length > 200 ||
+    !Array.isArray(chapters) ||
+    !chapters.length ||
+    chapters.length > 64
+  )
+    throw Error("Invalid chapter schedule");
+  const name = title.normalize("NFKC").replace(/\s/gu, "");
+  const safeTitle = title
+    .replace(/[@<>\r\n]/gu, "")
+    .replace(/([\\`*_~\[\]])/gu, "\\$1");
+  const reminders = saved.filter((item) => !item.chapter);
+  for (const [index, row] of chapters.entries()) {
+    if (
+      row.chapter !== index + 1 ||
+      !Number.isSafeInteger(row.endsAt) ||
+      row.endsAt <= (chapters[index - 1]?.endsAt ?? 0)
+    )
+      throw Error("Invalid chapter deadline");
+    const end = new Date(row.endsAt * 1000);
+    if (end.getTime() <= now.getTime()) continue;
+    const endAt = end.toISOString();
+    const key = name + ":" + endAt;
+    // A final chapter and its X announcement share a delivery checkpoint.
+    const matches = saved.filter(
+      (item) =>
+        item.key === key ||
+        (item.endAt === endAt && item.key.startsWith(name + "第")),
+    );
+    for (const match of matches) {
+      const i = reminders.indexOf(match);
+      if (i >= 0) reminders.splice(i, 1);
+    }
+    const time = new Intl.DateTimeFormat("zh-TW", {
+      timeZone: "Asia/Taipei",
+      dateStyle: "short",
+      timeStyle: "short",
+      hourCycle: "h23",
+    }).format(end);
+    const label =
+      row.chapter === chapters.length ? "（最終章，活動同步結束）" : "";
+    reminders.push({
+      key,
+      endAt,
+      chapter: row.chapter,
+      delivered: [...new Set(matches.flatMap((item) => item.delivered))],
+      content: `⏰ 「${safeTitle}」第 ${row.chapter} 章${label}將於台灣時間 ${time} 結束，請把握最後一小時！`,
+    });
+  }
+  return reminders;
 }
