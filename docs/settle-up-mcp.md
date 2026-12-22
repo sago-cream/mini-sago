@@ -38,10 +38,34 @@ actions and their previews in the requesting channel.
    Ask MiniSago in a registered guild to show the group's balances before
    enabling writes.
 
+## Link Discord and Settle Up members
+
+In a registered guild, the bot owner can say “Link @Mei to the Settle Up
+member Mei Lin,” or ask MiniSago to look up or unlink an existing match. Use the
+exact Settle Up name when names are similar. To correct a link, unlink it and
+then bind the correct member. MiniSago verifies the Discord account belongs to
+the requesting guild and the Settle Up member is active before saving a link.
+
+Links apply to the configured group across its registered guilds. MiniSago
+stores them on the core host in a private file whose name appends
+`.<group-id>.members.json` to the OAuth grant path. Include it in private core
+state backups to preserve the links across deployments.
+
+With links in place, ask “I paid NT$480 for dinner, split it between me and
+@Mei.” If a Discord user has no verified link, MiniSago lists the active,
+unlinked Settle Up names and asks the requester to confirm the match before
+preparing the draft. When the requester selects a name, MiniSago can use that
+member for the transaction. The bot owner can explicitly save the link for
+future requests. The draft shows the resolved names, and the requester still
+clicks **確認送出** to send it.
+
+## Confirm changes
+
 The host binds every call to the configured group. The bot does not enumerate
 other groups or make Settle Up available in DMs, voice, or private `/ask`
 sessions. Write requests expire after 15 minutes. Before sending the request,
-the host checks the requester, guild policy, group binding and tool schema again.
+the host checks the requester, guild policy, group binding, tool schema, and
+any member links used by the draft again.
 If delivery is uncertain, check Settle Up directly before trying again.
 
 To revoke access, disconnect MiniSago under **Connected apps** in Settle Up.

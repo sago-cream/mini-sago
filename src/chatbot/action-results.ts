@@ -10,6 +10,8 @@ const labels: Record<string, string> = {
   manage_server_memory: "更新伺服器記憶",
   edit_trip_plan: "修改行程",
   update_custom_status: "修改狀態",
+  prepare_settle_up_write: "準備 Settle Up 記帳",
+  configure_settle_up_member_map: "設定 Settle Up 成員對應",
   add_guild_expression: "新增表情",
   rename_guild_emoji: "更名表情",
   delete_guild_sticker: "刪除貼圖",
@@ -31,6 +33,7 @@ export function actionOutcome(status: unknown): ActionResult["outcome"] {
     case "not_found":
     case "forbidden":
     case "invalid_input":
+    case "invalid_arguments":
     case "needs_clarification":
     case "no_match":
     case "ambiguous":

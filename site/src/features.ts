@@ -566,19 +566,22 @@ export const FEATURES = [
         section: 'discord',
         title: 'Settle Up 分帳',
         description:
-            '在已開通的伺服器查詢共用群組的餘額與交易，也能先確認再記帳。',
+            '在已開通的伺服器查詢共用群組的餘額與交易，也能用 Discord 成員對應快速分帳。',
         channel: '分帳',
         messages: [
-            { author: 'user', text: '@迷你西米露 幫我記一筆 480 元的晚餐' },
+            {
+                author: 'user',
+                text: '@迷你西米露 晚餐我付了 480 元，跟 @小晴 平分',
+            },
             {
                 author: 'sago',
                 heading: 'Settle Up · 新增支出',
-                text: '請檢查下列資料，確認後才會送出。\n用途：晚餐\n金額：480 TWD',
+                text: '請檢查下列資料，確認後才會送出。\n用途：晚餐\n金額：480 TWD\n付款人：小安\n分帳：小安、小晴',
                 confirmation: { confirmLabel: '確認送出', cancelLabel: '取消' },
             },
             { author: 'sago', text: 'Settle Up 已完成。', replaces: 1 },
         ],
-        note: '僅原本提出請求的人可以確認送出。',
+        note: '成員尚未對應時，迷你西米露會先列出可選的 Settle Up 成員。僅原本提出請求的人可以確認送出。',
     },
     {
         id: 'reminders',

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -17,6 +17,7 @@ test("binds the official MCP calls to one group and sends a write once after req
   const root = await mkdtemp(join(tmpdir(), "minisago-settle-up-test-"));
   const guildId = "123456789012345678";
   const requesterId = "432100000000000000";
+  const friendId = "432100000000000001";
   const channelId = "1234";
   const env = {
     MINISAGO_SETTLE_UP_MCP_ENVIRONMENT: "sandbox",
@@ -52,13 +53,47 @@ test("binds the official MCP calls to one group and sends a write once after req
       { inputSchema: { groupId: z.string() } },
       ({ groupId }) => {
         reads.push(groupId);
-        return reply;
+        return {
+          ...reply,
+          structuredContent: {
+            id: groupId,
+            myMemberId: "oauth-member",
+            members: [
+              { id: "oauth-member", name: "Connected account", active: true },
+              { id: "member-one", name: "First member", active: true },
+              { id: "member-two", name: "Second member", active: true },
+              { id: "archived-member", name: "Archived member", active: false },
+            ],
+          },
+        };
       },
     );
     mcp.registerTool(
       "add_expense",
       {
-        inputSchema: { groupId: z.string(), amount: z.string() },
+        inputSchema: {
+          groupId: z.string(),
+          amount: z.string(),
+          paidBy: z.string().optional(),
+          split: z
+            .array(z.object({ memberId: z.string(), weight: z.number() }))
+            .optional(),
+        },
+      },
+      (args) => {
+        writes.push(args);
+        return reply;
+      },
+    );
+    mcp.registerTool(
+      "add_transfer",
+      {
+        inputSchema: {
+          groupId: z.string(),
+          from: z.string(),
+          to: z.string(),
+          amount: z.string(),
+        },
       },
       (args) => {
         writes.push(args);
@@ -72,17 +107,20 @@ test("binds the official MCP calls to one group and sends a write once after req
     return transport.handleRequest(incoming);
   }) as typeof fetch;
   let confirmId = "";
+  let preview = "";
   const discord: DiscordRequest = async <T>(
     path: string,
     options?: Parameters<DiscordRequest>[1],
   ) => {
     if (path.includes("/members/"))
-      return { user: { id: requesterId }, roles: [] } as T;
+      return { user: { id: path.split("/").at(-1) }, roles: [] } as T;
     if (options?.method === "POST" && path.includes("/messages")) {
       const message = options.body as {
+        content: string;
         components: [{ components: [{ custom_id: string }] }];
       };
       confirmId = message.components[0].components[0].custom_id;
+      preview = message.content;
     }
     return { id: "456" } as T;
   };
@@ -136,12 +174,14 @@ test("binds the official MCP calls to one group and sends a write once after req
       status: "complete",
     });
     expect(reads).toEqual(["test-group"]);
+    expect(handler.configureMembers).toBeUndefined();
     expect(
       await handler.prepare({
         action: "add_expense",
         arguments: { amount: "480" },
       }),
     ).toMatchObject({ status: "awaiting_confirmation" });
+    expect(preview).toContain("Connected account (oauth-member)");
     expect(writes).toEqual([]);
 
     const interaction = {
@@ -165,6 +205,141 @@ test("binds the official MCP calls to one group and sends a write once after req
     await handleSettleUpConfirmation(confirm, discord, env, access, request);
     await handleSettleUpConfirmation(confirm, discord, env, access, request);
     expect(writes).toEqual([{ groupId: "test-group", amount: "480" }]);
+
+    const owner = createSettleUpHandler(
+      env,
+      { ...context, ownerId: requesterId },
+      discord,
+      access,
+      request,
+    )!;
+    const configure = owner.configureMembers!;
+    const draft = {
+      action: "add_expense" as const,
+      arguments: {
+        amount: "120",
+        paidBy: "requester",
+        split: [
+          { memberId: `<@!${friendId}>`, weight: 2 },
+          { memberId: "member-one", weight: 1 },
+        ],
+      },
+    };
+    const previousConfirm = confirmId;
+    expect(await handler.prepare(draft)).toMatchObject({
+      status: "needs_clarification",
+      reason: "unmapped_members",
+      discord_users: ["requester", `<@${friendId}>`],
+      unmapped_members: [
+        { id: "oauth-member", name: "Connected account" },
+        { id: "member-one", name: "First member" },
+        { id: "member-two", name: "Second member" },
+      ],
+    });
+    expect(confirmId).toBe(previousConfirm);
+    expect(
+      await configure({
+        action: "bind",
+        discord_user: requesterId,
+        settle_up_member_id: "archived-member",
+      }),
+    ).toMatchObject({ status: "invalid_arguments" });
+    expect(
+      await configure({
+        action: "bind",
+        discord_user: requesterId,
+        settle_up_member_id: "member-one",
+      }),
+    ).toEqual({ status: "complete" });
+    expect(await handler.read({ action: "list_unmapped_members" })).toEqual({
+      status: "complete",
+      data: [
+        { id: "oauth-member", name: "Connected account" },
+        { id: "member-two", name: "Second member" },
+      ],
+    });
+    expect(
+      await configure({
+        action: "bind",
+        discord_user: requesterId,
+        settle_up_member_id: "member-two",
+      }),
+    ).toMatchObject({ status: "invalid_input" });
+    expect(
+      await configure({
+        action: "bind",
+        discord_user: `<@${friendId}>`,
+        settle_up_member_id: "member-two",
+      }),
+    ).toEqual({ status: "complete" });
+    const map = await stat(config.credentialsPath + ".test-group.members.json");
+    expect(map.mode & 0o777).toBe(0o600);
+    expect(await handler.prepare(draft)).toMatchObject({
+      status: "awaiting_confirmation",
+    });
+    expect(preview).toContain("First member (member-one)");
+    expect(preview).toContain("Second member (member-two)");
+    expect(writes).toHaveLength(1);
+    const click = () =>
+      handleSettleUpConfirmation(
+        { ...confirm, data: { custom_id: confirmId } },
+        discord,
+        env,
+        access,
+        request,
+      );
+    await click();
+    expect(writes.at(-1)).toEqual({
+      groupId: "test-group",
+      amount: "120",
+      paidBy: "member-one",
+      split: [
+        { memberId: "member-two", weight: 2 },
+        { memberId: "member-one", weight: 1 },
+      ],
+    });
+    expect(
+      await handler.prepare({
+        action: "add_transfer",
+        arguments: { from: "requester", to: `<@${friendId}>`, amount: "80" },
+      }),
+    ).toMatchObject({ status: "awaiting_confirmation" });
+    await click();
+    expect(writes.at(-1)).toEqual({
+      groupId: "test-group",
+      from: "member-one",
+      to: "member-two",
+      amount: "80",
+    });
+    expect(
+      await handler.prepare({
+        ...draft,
+        arguments: { ...draft.arguments, amount: "240" },
+      }),
+    ).toMatchObject({ status: "awaiting_confirmation" });
+    expect(
+      await configure({ action: "unbind", discord_user: friendId }),
+    ).toEqual({
+      status: "complete",
+    });
+    await click();
+    expect(writes).toHaveLength(3);
+    expect(
+      await handler.prepare({
+        action: "add_transfer",
+        arguments: { from: "requester", to: "member-two", amount: "240" },
+      }),
+    ).toMatchObject({ status: "awaiting_confirmation" });
+    await click();
+    expect(writes.at(-1)).toEqual({
+      groupId: "test-group",
+      from: "member-one",
+      to: "member-two",
+      amount: "240",
+    });
+    expect(
+      await configure({ action: "lookup", discord_user: friendId }),
+    ).toEqual({ status: "not_found" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

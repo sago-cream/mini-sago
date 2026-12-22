@@ -19,12 +19,25 @@ import {
   withSettleUpMcp,
   type SettleUpWriteTool,
 } from "./client";
+import {
+  activeSettleUpMember,
+  configureMemberMapSchema,
+  listUnlinkedSettleUpMembers,
+  mentionedUserId,
+  readSettleUpMemberMap,
+  resolveSettleUpWriteMembers,
+  setSettleUpMemberBinding,
+} from "./member-map";
 import { settleUpMcpSettings } from "./settings";
 
 export const settleUpSchemas = {
   read_settle_up: z
     .object({
-      action: z.enum(["describe_tools", ...settleUpReadTools]),
+      action: z.enum([
+        "describe_tools",
+        "list_unmapped_members",
+        ...settleUpReadTools,
+      ]),
       arguments: z.record(z.string(), z.json()).optional(),
     })
     .strict(),
@@ -34,6 +47,7 @@ export const settleUpSchemas = {
       arguments: z.record(z.string(), z.json()),
     })
     .strict(),
+  configure_settle_up_member_map: configureMemberMapSchema,
 };
 type AccessStore = Pick<FeatureAvailabilityStore, "isEnabled">;
 type Context = FeatureAccessContext & {
@@ -49,6 +63,7 @@ type Draft = {
   toolHash: string;
   action: SettleUpWriteTool;
   args: Record<string, unknown>;
+  usedBindings: Map<string, string>;
   preview: string;
   expires: number;
   responseId?: string;
@@ -128,9 +143,75 @@ export function createSettleUpHandler(
   const settings = availableSettings(env);
   if (!settings) return undefined;
   const scope = { ...context, guildId, channelId, requesterId, messageId };
+  const mapAccess = createFeatureAccess(
+    "settle_up_member_map",
+    scope,
+    availability,
+  );
 
   return {
     writeEnabled: settings.writeEnabled,
+    configureMembers: mapAccess.available()
+      ? async (raw: z.infer<typeof configureMemberMapSchema>) => {
+          if (!(await mapAccess.allowed())) return { status: "forbidden" };
+          const userId = mentionedUserId(raw.discord_user) ?? raw.discord_user;
+          const memberId = raw.settle_up_member_id;
+          if ((raw.action === "bind") !== Boolean(memberId))
+            return {
+              status: "invalid_arguments",
+              detail: "Supply a Settle Up member ID for bind only.",
+            };
+          try {
+            if (raw.action === "lookup") {
+              const id = readSettleUpMemberMap(settings)[userId];
+              return id
+                ? { status: "complete", settle_up_member_id: id }
+                : { status: "not_found" };
+            }
+            if (memberId) {
+              await resolveDriveRequester(
+                { guildId, requesterId: userId },
+                discord,
+              );
+              const member = await withSettleUpMcp(
+                settings,
+                async (client) => {
+                  const roster = await findSettleUpTool(client, "get_group");
+                  const group = await callSettleUpTool(
+                    client,
+                    roster,
+                    settings.groupId,
+                    {},
+                  );
+                  return activeSettleUpMember(settings, group, memberId);
+                },
+                request,
+              );
+              if (!(await mapAccess.allowed())) return { status: "forbidden" };
+              if (!member)
+                return {
+                  status: "invalid_arguments",
+                  detail:
+                    "Choose an active member from the configured Settle Up group.",
+                };
+            }
+            const status = setSettleUpMemberBinding(settings, userId, memberId);
+            return status === "already_bound"
+              ? {
+                  status: "invalid_input",
+                  detail:
+                    "This Discord user already has a different mapping. Remove the existing mapping before binding another.",
+                }
+              : { status };
+          } catch {
+            return {
+              status: "unavailable",
+              detail:
+                "Could not access the member map or verify the Discord guild member.",
+            };
+          }
+        }
+      : undefined,
     async read(raw: z.infer<typeof settleUpSchemas.read_settle_up>) {
       if (!(await access.allowed())) return { status: "forbidden" };
       if (JSON.stringify(raw.arguments ?? {}).length > 1500)
@@ -149,6 +230,16 @@ export function createSettleUpHandler(
               return tools
                 .filter((tool) => allowed.includes(tool.name))
                 .map(settleUpToolShape);
+            }
+            if (raw.action === "list_unmapped_members") {
+              const roster = await findSettleUpTool(client, "get_group");
+              const group = await callSettleUpTool(
+                client,
+                roster,
+                settings.groupId,
+                raw.arguments ?? {},
+              );
+              return listUnlinkedSettleUpMembers(settings, group);
             }
             const tool = await findSettleUpTool(client, raw.action);
             const input = { ...raw.arguments };
@@ -197,16 +288,7 @@ export function createSettleUpHandler(
       if (!settings.writeEnabled || !(await access.allowed()))
         return { status: "forbidden" };
       expire();
-      const args = raw.arguments;
-      const details = JSON.stringify(args, null, 2).replaceAll("`", "\\u0060");
-      const preview = [
-        `**Settle Up · ${writeLabels[raw.action]}**`,
-        "請檢查下列資料，確認後才會送出。",
-        "```json",
-        details,
-        "```",
-      ].join("\n");
-      if (preview.length > 1700)
+      if (JSON.stringify(raw.arguments).length > 1700)
         return {
           status: "invalid_arguments",
           detail: "The confirmation preview is too long.",
@@ -221,11 +303,11 @@ export function createSettleUpHandler(
         raw,
       ]).slice(0, 40);
       try {
-        const { groupHash, toolHash } = await withSettleUpMcp(
+        const resolved = await withSettleUpMcp(
           settings,
           async (client) => {
             const tool = await findSettleUpTool(client, raw.action);
-            bindSettleUpGroup(tool, settings.groupId, args);
+            bindSettleUpGroup(tool, settings.groupId, raw.arguments);
             const roster = await findSettleUpTool(client, "get_group");
             const group = await callSettleUpTool(
               client,
@@ -236,11 +318,48 @@ export function createSettleUpHandler(
             return {
               groupHash: digest(group),
               toolHash: digest(tool.inputSchema),
+              ...resolveSettleUpWriteMembers(
+                settings,
+                requesterId,
+                raw.action,
+                raw.arguments,
+                group,
+              ),
             };
           },
           request,
         );
         if (!(await access.allowed())) return { status: "forbidden" };
+        if (resolved.unresolvedUsers)
+          return {
+            status: "needs_clarification",
+            reason: "unmapped_members",
+            discord_users: resolved.unresolvedUsers,
+            unmapped_members:
+              JSON.stringify(resolved.unlinkedMembers).length <= 24_000
+                ? resolved.unlinkedMembers
+                : undefined,
+            detail:
+              "Ask the requester to confirm each identity using the listed active, unlinked names. If the list is empty or unavailable, ask for the exact Settle Up name. Draft the transaction only after they choose. A one-time selection does not create a permanent link.",
+          };
+        const { groupHash, toolHash, args, previewArgs, usedBindings } =
+          resolved;
+        const details = JSON.stringify(previewArgs, null, 2).replaceAll(
+          "`",
+          "\\u0060",
+        );
+        const preview = [
+          `**Settle Up · ${writeLabels[raw.action]}**`,
+          "請檢查下列資料，確認後才會送出。",
+          "```json",
+          details,
+          "```",
+        ].join("\n");
+        if (preview.length > 1700)
+          return {
+            status: "invalid_arguments",
+            detail: "The confirmation preview is too long.",
+          };
         if (drafts.has(id)) return { status: "already_prepared" };
         if (drafts.size >= 200)
           return {
@@ -254,6 +373,7 @@ export function createSettleUpHandler(
           toolHash,
           action: raw.action,
           args,
+          usedBindings,
           preview,
           state: "posting",
           expires: Date.now() + 15 * 60_000,
@@ -376,6 +496,13 @@ export async function handleSettleUpConfirmation(
               return "群組或工具資料已變更，請重新建立草稿。";
             if (!(await access.allowed()))
               return "此操作的權限已失效，未送出。";
+            if (draft.usedBindings.size) {
+              const bindings = readSettleUpMemberMap(settings);
+              for (const [userId, memberId] of draft.usedBindings) {
+                if (bindings[userId] !== memberId)
+                  return "Discord 成員的分帳對應已變更，請重新建立草稿。";
+              }
+            }
             dispatched = true;
             await callSettleUpTool(client, tool, settings.groupId, draft.args);
             return "Settle Up 已完成。";
