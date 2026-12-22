@@ -799,3 +799,14 @@ See [provider setup](t3-coding.md#discord-chatbot-tools). The adapter also enabl
 `continue_in_chat` for already-authorized ordinary chat work after development.
 No additional socket, worker, environment variable, or Discord credentials are
 required beyond this setup and a connected normal chat worker.
+
+## JC Money expense sharing
+
+Set `SPLIT_API_BASE_URL` to the HTTPS origin of JC Money and `SPLIT_API_KEY`
+to a service key in the Discord host's secret environment. Keep both out of
+worker settings. Rotate any key shared in chat. Restart the host. New and upgraded installations without a saved `split` policy
+initially register only channel `1584446409782988910`. The owner can
+[disable or re-register](feature-registration.md) channels. Saved rules take
+precedence on restart. Only enable channels where everyone may see ledger details. A channel role filter can further
+restrict callers. JC Money must verify Discord server and ledger membership for
+every request, including writes. See [expense sharing](split.md) for testing.

@@ -3,7 +3,7 @@
 <img src="site/public/images/minisago3.png" alt="mini sago icon" width="160">
 
 An AI-powered Discord bot for... everything? From text and voice chats, channel
-summaries, moving emotes between servers, and file processing to development.
+summaries, moving emotes between servers, expense sharing, and file processing to development.
 Long chat replies continue across Discord messages without cutting off the answer.
 
 Check out the full feature list on our [site](https://mini.sagocream.com/).

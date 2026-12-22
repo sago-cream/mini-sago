@@ -69,6 +69,7 @@ describe("feature availability", () => {
       "trip_planner",
       "ccxp_meetings",
       "settle_up_mcp",
+      "split",
       "calendar",
       "mail",
       "drive",
@@ -474,4 +475,63 @@ test("mail upgrades legacy policies disabled, persists registrations, and reject
   expect(() => new FeatureAvailabilityStore(file, {})).toThrow(
     "explicit registrations",
   );
+});
+
+test("split seeds only the requested channel and preserves owner re-registration", async () => {
+  const { directory } = await store();
+  const file = join(directory, "legacy-split.json");
+  const { split, ...features } = defaultFeatureAvailability({}).features;
+  const targetId = "1584446409782988910";
+  const other = "1584956519865254063";
+  expect(split).toEqual({
+    defaultEnabled: false,
+    rules: [{ scope: "channel", targetId, enabled: true }],
+  });
+  await writeFile(file, JSON.stringify({ version: 1, features }));
+  const current = new FeatureAvailabilityStore(file, {});
+  const rule = { feature: "split", scope: "channel", targetId } as const;
+  expect(
+    current.isEnabled("split", {
+      guildId: "1521168712579682567",
+      channelId: targetId,
+    }),
+  ).toBe(true);
+  expect(
+    current.isEnabled("split", {
+      guildId: "1521168712579682567",
+      channelId: other,
+    }),
+  ).toBe(false);
+  await current.configure({ ...rule, action: "disable" });
+  const restarted = new FeatureAvailabilityStore(file, {});
+  expect(
+    restarted.isEnabled("split", {
+      guildId: "1521168712579682567",
+      channelId: targetId,
+    }),
+  ).toBe(false);
+  await restarted.configure({
+    ...rule,
+    action: "enable",
+    allowRoleIds: [other],
+  });
+  await restarted.configure({ ...rule, action: "enable" });
+  expect(new FeatureAvailabilityStore(file, {}).list().features.split).toEqual(
+    split,
+  );
+  await restarted.configure({ ...rule, action: "inherit" });
+  await restarted.configure({ ...rule, action: "enable", targetId: other });
+  const moved = new FeatureAvailabilityStore(file, {});
+  expect(
+    moved.isEnabled("split", {
+      guildId: "1521168712579682567",
+      channelId: targetId,
+    }),
+  ).toBe(false);
+  expect(
+    moved.isEnabled("split", {
+      guildId: "1521168712579682567",
+      channelId: other,
+    }),
+  ).toBe(true);
 });

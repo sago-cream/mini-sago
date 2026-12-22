@@ -1,3 +1,4 @@
+import { splitBridge } from "../chatbot/split/split";
 import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
 
 import { handleHolodori } from "./holodori";
@@ -621,6 +622,7 @@ class InstagramGatewayClient implements VoiceGateway {
       if (await this.mirrors.handle(interaction)) return;
       if (await handleSettleUpConfirmation(interaction, this.discordRequest))
         return;
+      if (await splitBridge?.handle(interaction, this.discordRequest)) return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;
     } catch {
