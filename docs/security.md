@@ -98,11 +98,11 @@ the copied messages remain in Discord if the original is edited or deleted.
 The lab database keeps only delivery IDs/status, not chat text or webhook
 tokens. The isolated research job receives public numeric rate observations
 and sanitized practice account snapshots, never messages, credentials or privileged tools.
-The core alone holds cTrader app credentials and rotating tokens in a private
+The Spotware CLI service holds a private demo-only ID password and verifies the selected demo before each operation. Only core should access its private Unix socket. Never link a live account to this ID. In Open API mode the core holds cTrader app credentials and rotating tokens in a private
 file separate from the journal. OAuth uses the fixed HTTPS token endpoint without
 redirects, and account operations use only the fixed demo WebSocket. The demo
 account grant is verified before account authorization. It validates the bound dedicated USD account, quote freshness,
-order sizing, exposure, drawdown and position direction; openings use fill-or-kill market ranges, and reductions use position-specific
+order sizing, exposure, drawdown and position direction; Open API openings use fill-or-kill market ranges, and reductions use position-specific
 close requests instead of opening the opposite exposure. Durable intent claims
 block replay and unresolved orders
 block further submissions. No real-money endpoint or funding operation exists.

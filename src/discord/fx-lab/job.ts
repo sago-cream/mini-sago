@@ -1,5 +1,6 @@
 import { managedServices } from "../managed-services";
-import { ctraderDemoConfig } from "./ctrader-transport";
+import { cliClient } from "./cli-service";
+import { ctraderDemoConfig, ctraderPracticeEnabled } from "./ctrader-transport";
 import {
   CTraderDemoClient,
   PracticeAccount,
@@ -308,9 +309,11 @@ export function startFxLab() {
       if (!destinations().length) return;
       const store = getFxLabStore();
       try {
-        const config = ctraderDemoConfig();
-        if (config) {
-          const client = new CTraderDemoClient(config);
+        if (ctraderPracticeEnabled()) {
+          const socket = process.env.MINISAGO_FX_LAB_CTRADER_SOCKET?.trim();
+          const client = socket
+            ? cliClient(socket)
+            : new CTraderDemoClient(ctraderDemoConfig()!);
           if (
             store.brokerBinding() &&
             store.brokerBinding() !== client.fingerprint

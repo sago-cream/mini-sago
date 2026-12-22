@@ -50,6 +50,7 @@ type Position = {
 };
 type Market = Record<FxCurrency, SymbolInfo & SpotQuote>;
 export type DemoMarketState = {
+  wholePositionsOnly?: boolean;
   snapshot: BrokerSnapshot;
   market: Market;
   positions: Position[];
@@ -69,9 +70,9 @@ const sideIs = (v: unknown, side: 1 | 2) =>
   enumIs(v, side === 1 ? "BUY" : "SELL", side);
 const sameUnits = (a: BrokerSnapshot["units"], b: BrokerSnapshot["units"]) =>
   FX_CURRENCIES.every((c) => Math.abs(a[c] - b[c]) < 0.00001);
-const usdPerBase = (currency: FxCurrency, market: Market) =>
+export const usdPerBase = (currency: FxCurrency, market: Market) =>
   FX_PAIRS[currency].direction === 1 ? market[currency].ask * 1.001 : 1;
-function isFreshQuote(q: SpotQuote, now: Date) {
+export function isFreshQuote(q: SpotQuote, now: Date) {
   const t = now.getTime();
   return (
     q.bid > 0 &&
@@ -541,6 +542,8 @@ export function planPracticeOrder(
       ? position.volume
       : Math.floor(available / symbol.stepVolume) * symbol.stepVolume;
   if (
+    (state.wholePositionsOnly &&
+      (buy ? snapshot.units[c] !== 0 : volume !== position?.volume)) ||
     volume <= 0 ||
     (volume < symbol.minVolume && volume !== position?.volume) ||
     (position &&
@@ -576,7 +579,10 @@ export function planPracticeOrder(
 
 export class PracticeAccount {
   constructor(
-    private readonly client: CTraderDemoClient,
+    private readonly client: Pick<
+      CTraderDemoClient,
+      "snapshot" | "submit" | "findOrder" | "fill" | "close" | "fingerprint"
+    >,
     private readonly store: FxLabStore,
     private readonly now: () => Date,
   ) {}
@@ -764,7 +770,7 @@ export class PracticeAccount {
               ...pending,
               snapshot,
               status: "rejected",
-              reason: "cTrader rejected the order before execution.",
+              reason: "Order rejected before execution.",
             };
             this.store.resolveBroker(rejected);
             return rejected;
@@ -790,7 +796,7 @@ export function formatPracticeReport(record: BrokerRecord) {
       : []),
     ...(record.fill
       ? [
-          `Confirmed fill: ${record.fill.time} · USD $${record.fill.usdNotional.toFixed(2)} notional · deal commission $${record.fill.commission.toFixed(2)} · closed gross P/L $${record.fill.grossProfit.toFixed(2)} · closed swap $${record.fill.swap.toFixed(2)}.`,
+          `Confirmed fill: ${record.fill.time} · USD $${record.fill.usdNotional.toFixed(2)} notional · ${record.fill.dealIds.length ? "deal" : "position"} commission $${record.fill.commission.toFixed(2)} · closed gross P/L $${record.fill.grossProfit.toFixed(2)} · closed swap $${record.fill.swap.toFixed(2)}.`,
         ]
       : []),
     ...(snapshot

@@ -52,7 +52,49 @@ to every eligible room.
 
 ## Configure the cTrader demo account
 
-cTrader Open API supports broker-affiliated demo accounts and uses an
+### Spotware CLI on Sago Cloud
+
+Use a dedicated demo-only cTrader ID. The CLI authenticates with the ID password,
+which can grant broader access than an account-scoped OAuth grant. Never link live
+accounts to this ID. No Open API approval is needed for this mode.
+
+1. Use a flat, active Spotware USD 10,000 hedged demo with 1:1 leverage.
+   Set `MINISAGO_FX_LAB_CTRADER_LOGIN` (login number) and
+   `MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID` (trader ID) on both core and CLI.
+2. On Sago Cloud, use a private environment file for Compose with those two
+   values, `MINISAGO_FX_LAB_CTRADER_CTID` (username),
+   `FX_CLI_PASSWORD_PATH` (absolute path to a separate mode 0600 password file),
+   and `FX_CLI_SOCKET_DIR=/var/lib/docker/volumes/sago_cloud_bot-core-state/_data/fx-lab-cli`.
+   Verify the volume mountpoint with `docker volume inspect sago_cloud_bot-core-state`.
+   Create just that subdirectory with mode 0700. Mount only the subdirectory
+   into the CLI. Avoid the tools socket directory shared with T3. Both it and the password
+   file must belong to UID 1000. Keep credentials outside the checkout.
+3. Set `MINISAGO_FX_LAB_CTRADER_SOCKET=/app/state/fx-lab-cli/ctrader.sock`
+   on core. The sidecar exposes only a Unix socket. Leave practice disabled
+   for the initial read-only check during market hours. From the release checkout
+   on the server, with FX_ENV pointing to the private Compose environment file, run
+
+   ```sh
+   docker compose --env-file "$FX_ENV" -f deploy/compose.fx-lab.yaml up -d --build
+   docker compose --env-file "$FX_ENV" -f deploy/compose.fx-lab.yaml exec -T fx-cli bun /app/fx-cli.js --check
+   ```
+
+4. After the check and room approval, set `MINISAGO_FX_LAB_PRACTICE_ENABLED=true`
+   on both services, recreate the CLI with the same Compose command and restart
+   core with the lab enabled. Socket failures stop processing without fallback.
+   Keep the CLI version and checksums pinned when rebuilding.
+
+Each session verifies the selected demo. CLI mode accepts one labelled position
+per pair and only whole-position reductions. It requests a one-pip market range
+on entry and checks price drift immediately before sending. Orders reconcile
+by opening label or closing position ID, time, side, pair and size. Reports use
+order IDs and position or closing commission. Unexpected net cash changes block
+operation, but offsetting manual transactions between snapshots may go undetected.
+Never trade manually or change funds on this account.
+
+### Alternative Open API configuration
+
+Leave the CLI socket unset for this mode. cTrader Open API supports broker-affiliated demo accounts and uses an
 [isolated demo endpoint](https://help.ctrader.com/open-api/proxies-endpoints/).
 For Taiwan, choose a cTrader-enabled broker that accepts your residence for
 demo registration; for example, IC Markets Global's
@@ -127,7 +169,7 @@ expiry and API terms. Do not open or fund a live account for this lab.
    a separate secure credential backup or reauthorize if refresh fails. Do
    not include the one-time code in the running core environment.
 
-The only broker account endpoint is `wss://demo.ctraderapi.com:5036/` (JSON
+The only Open API account endpoint is `wss://demo.ctraderapi.com:5036/` (JSON
 Open API); OAuth uses `https://openapi.ctrader.com/apps/token`. The bot has
 no live connection or configurable trading endpoint, and verifies the selected
 account is not live before authorization. It binds the journal to a hash of
@@ -135,6 +177,8 @@ the validated account ID. Do not manually trade or add/remove virtual funds
 while the lab operates. Unexpected positions, pending orders, deposits,
 withdrawals, or account changes block trading. Review broker terms before
 broadcasting broker account summaries across servers.
+
+### Pausing and changing accounts
 
 If an earlier broker was ever activated, stop and audit that account manually;
 preserve its journal and configure a new database path for the new cTrader
@@ -187,13 +231,13 @@ maximum, not a guaranteed fill. Host rules:
   currency. Broker margin mechanics still apply; notional limits are intended
   to avoid effective leverage (market movements may cause exposure drift).
 - both bid and ask must be timestamped live broker quotes no more than 60 seconds
-  old with a spread no wider than 0.5%; opening orders are fill-or-kill
+  old with a spread no wider than 0.5%. Open API opening orders are fill-or-kill
   market-range orders with a 0.1% slippage limit. Reduction uses the broker
   close-position operation on a specific existing position, which cannot
   establish an opposing position but does not support a price bound. The
   decision expires after five minutes. No replacement orders are submitted.
 
-The broker provides actual practice order/deal IDs, filled notional,
+The Open API provides actual practice order/deal IDs, filled notional,
 deal commission, closed gross P/L and swap, current balance and net unrealized
 P/L. Net balance change includes realized costs; equity is broker balance plus
 broker net unrealized P/L, not a simulated local ledger; its simulated
@@ -240,7 +284,7 @@ simulator `journal` table is retained as historical data only; no simulated
 cash, positions or proposals are migrated into the broker account.
 
 An order intent is committed before the single execution request. Opening
-orders use a deterministic client order ID. The close-position API does not
+orders use a deterministic CLI label or Open API client order ID. The close-position API does not
 accept a client order ID, so reductions are reconciled by a unique closing
 order matching position ID, direction, volume and submission window. The
 hourly cycle verifies broker order history, deals and resulting positions;

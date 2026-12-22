@@ -1,0 +1,29 @@
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+FROM oven/bun:1.3.9-debian AS build
+WORKDIR /build
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
+COPY contracts ./contracts
+COPY src/discord/fx-lab ./src/discord/fx-lab
+RUN bun build --target=bun src/discord/fx-lab/cli-service.ts --outfile=/fx-cli.js
+
+FROM oven/bun:1.3.9-debian
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libicu76 libssl3t64 libgssapi-krb5-2 \
+  && rm -rf /var/lib/apt/lists/* \
+  && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+    arm64) arch=arm64; digest=216481068f3abcd79a71db7555c35381350a7b22015587ad4b2d02ffcde18f8c ;; \
+    amd64) arch=x64; digest=9c4d91e5d6ab10f0165b9e28ddb68dfb9c90a6091b7a9938f3c3327c33debeca ;; \
+    *) exit 1 ;; esac \
+  && curl -fsSL --retry 2 "https://getctrader.spotware.com/cli/homebrew/ctrader-cli-5.12.1-linux-${arch}.tar.gz" -o /tmp/cli.tgz \
+  && echo "$digest  /tmp/cli.tgz" | sha256sum -c - \
+  && mkdir /opt/ctrader && tar -xzf /tmp/cli.tgz -C /opt/ctrader && rm /tmp/cli.tgz \
+  && chmod 755 /opt/ctrader/ctrader-cli && ln -s /opt/ctrader/ctrader-cli /usr/local/bin/ctrader-cli
+# Spotware 5.12.1 ships an x86 apphost even in its ARM64 archive.
+# Use Microsoft's native muxer with the vendor's managed CLI and runtime.
+COPY --from=runtime /usr/share/dotnet /usr/share/dotnet
+RUN rm /usr/local/bin/ctrader-cli && printf '%s\n' '#!/bin/sh' 'exec /usr/share/dotnet/dotnet /opt/ctrader/ctrader-cli.dll "$@"' > /usr/local/bin/ctrader-cli && chmod 755 /usr/local/bin/ctrader-cli
+USER bun
+RUN ctrader-cli --version
+COPY --from=build /fx-cli.js /app/fx-cli.js
+ENTRYPOINT ["bun", "/app/fx-cli.js"]

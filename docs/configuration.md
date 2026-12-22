@@ -43,7 +43,7 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `MINISAGO_FX_LAB_ENABLED`              | No        | Enable paper FX Lab and relay (default false; [setup](fx-lab.md))    |
 | `MINISAGO_FX_LAB_PATH`                 | No        | Persistent FX Lab SQLite journal and delivery state                  |
 | `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable practice-only broker research and execution                   |
-| `MINISAGO_FX_LAB_CTRADER_*`            | FX Lab    | Demo identity, auth and private token file ([setup](fx-lab.md))      |
+| `MINISAGO_FX_LAB_CTRADER_*`            | FX Lab    | Demo identity, CLI socket or Open API credentials ([setup](fx-lab.md))      |
 | `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement            |
 | `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                 |
 | `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                 |

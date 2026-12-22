@@ -853,7 +853,7 @@ export const FEATURES = [
         section: 'discord',
         title: '外匯模擬研究室',
         description:
-            '共同管理一個 cTrader 虛擬美元券商練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
+            '透過 cTrader CLI 或 Open API 共同管理一個虛擬美元練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
         channel: 'fx-lab',
         messages: [
             {
