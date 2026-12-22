@@ -663,16 +663,20 @@ export async function prepareChatSession({
       : {}),
     ...(requesterUserId === accessConfig.ownerUserId
       ? {
-          managedServices: managedServices().handlers(async (channelId) => {
-            const channel = await discordRequest<{ guild_id?: string }>(
-              `/channels/${channelId}`,
-            );
-            if (!channel.guild_id)
-              throw new Error(
-                "Service destinations must be Discord server channels.",
+          managedServices: managedServices().handlers(
+            async (channelId) => {
+              const channel = await discordRequest<{ guild_id?: string }>(
+                `/channels/${channelId}`,
               );
-            return channel.guild_id;
-          }, discordRequest),
+              if (!channel.guild_id)
+                throw new Error(
+                  "Service destinations must be Discord server channels.",
+                );
+              return channel.guild_id;
+            },
+            discordRequest,
+            { requesterUserId, botUserId },
+          ),
         }
       : {}),
     ...(requesterUserId === accessConfig.ownerUserId

@@ -19,7 +19,6 @@ import { formatFxReport, runFxCycle } from "./job";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import type { FxJournal } from "./account";
 import {
-  FX_LAB_NOTICE,
   FxRelayQueue,
   canRelay,
   prepareFxLabSubscription,
@@ -486,22 +485,15 @@ describe("FX Lab Discord relay", () => {
     );
   });
 
-  test("requires explicit owner acknowledgement and posts notice only for a new eligible room", async () => {
-    let notices = 0;
+  test("requires explicit owner acknowledgement and verifies rooms without posting an introduction", async () => {
     let requests = 0;
     const request = (async (
       path: string,
       options?: Parameters<DiscordRequest>[1],
     ) => {
       requests++;
-      if (path.endsWith("/messages")) {
-        notices++;
-        expect(options?.body).toMatchObject({
-          content: FX_LAB_NOTICE,
-          allowed_mentions: { parse: [] },
-        });
-        return {};
-      }
+      expect(options?.method ?? "GET").toBe("GET");
+      expect(path.endsWith("/messages")).toBe(false);
       return path.endsWith("/roles")
         ? [{ id: target.guildId, permissions: "1024" }]
         : {
@@ -516,9 +508,9 @@ describe("FX Lab Discord relay", () => {
     ).rejects.toThrow("明確同意");
     expect(requests).toBe(0);
     await prepareFxLabSubscription(request, target, [], true);
-    expect(notices).toBe(1);
+    expect(requests).toBe(2);
     await prepareFxLabSubscription(request, target, [target], true);
-    expect(notices).toBe(1);
+    expect(requests).toBe(4);
     await expect(
       prepareFxLabSubscription(
         request,

@@ -525,7 +525,14 @@ describe("MiniSago MCP server", () => {
       throw new Error("unexpected invocation");
     };
     const session = registerChatbotMcpSession(
-      { ...handlers(), managedServices: { read: denied, configure: denied } },
+      {
+        ...handlers(),
+        managedServices: {
+          listChannels: denied,
+          read: denied,
+          configure: denied,
+        },
+      },
       {
         featureAccess: (feature) =>
           createFeatureAccess(feature, {
@@ -540,16 +547,22 @@ describe("MiniSago MCP server", () => {
     expect(session.capabilities.some((c) => c.id === "managed_services")).toBe(
       false,
     );
-    for (const name of ["read_managed_services", "configure_managed_service"]) {
+    for (const name of [
+      "list_guild_channels",
+      "read_managed_services",
+      "configure_managed_service",
+    ]) {
       expect(names).not.toContain(name);
       expect(
         (
           await client.callTool({
             name,
             arguments:
-              name === "read_managed_services"
-                ? { include: ["history"] }
-                : { service: "gamer_forum", action: "run_now" },
+              name === "list_guild_channels"
+                ? { guild: "Example" }
+                : name === "read_managed_services"
+                  ? { include: ["history"] }
+                  : { service: "gamer_forum", action: "run_now" },
           })
         ).isError,
       ).toBe(true);
@@ -581,6 +594,24 @@ describe("MiniSago MCP server", () => {
     const session = registerChatbotMcpSession({
       ...handlers(),
       managedServices: {
+        listChannels: async ({ guild, channel }) => ({
+          status: "complete" as const,
+          guildName: guild,
+          guildId: "1282936453134815275",
+          channels: [
+            {
+              channelId: "1517766866964316201",
+              name: channel!,
+              kind: "text",
+              canSend: true,
+              canManageWebhooks: true,
+              jumpUrl:
+                "https://discord.com/channels/1282936453134815275/1517766866964316201",
+            },
+          ],
+          total: 1,
+          nextOffset: null,
+        }),
         read: () => listing,
         configure: async (input) => {
           configured.push(input);
@@ -590,6 +621,16 @@ describe("MiniSago MCP server", () => {
     });
     const client = await connect(session.token);
 
+    const found = await client.callTool({
+      name: "list_guild_channels",
+      arguments: { guild: "Example", channel: "fx-sago-lab" },
+    });
+    expect(found.structuredContent).toMatchObject({
+      status: "complete",
+      guildName: "Example",
+      channels: [{ channelId: "1517766866964316201", name: "fx-sago-lab" }],
+    });
+    expect(configured).toEqual([]);
     const listed = await client.callTool({
       name: "read_managed_services",
       arguments: {},

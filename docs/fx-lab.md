@@ -14,14 +14,16 @@ does not open net short foreign-currency positions.
 1. In each participating server, create or choose one ordinary public text channel
    dedicated to FX Lab. Everyone in the server must be able to view it; any explicit
    View Channel denial, age restriction, DM, thread, forum, or private channel is
-   unsupported. MiniSago posts the sharing notice automatically on subscription.
+   unsupported. Subscription is silent. Make cross-server sharing clear to participants.
    No topic edit or Manage Channels permission is needed.
 2. Grant the bot View Channel, Send Messages, and Manage Webhooks in that
    channel. The Message Content gateway intent is required for human chat.
 3. From another authorized channel or the owner's DM, ask MiniSago to subscribe
-   the exact channel ID to `fx_lab` and explicitly acknowledge that chat, names
+   by server and channel name or channel ID to `fx_lab` and explicitly acknowledge that chat, names
    and avatars will be visible in other participating servers. The existing
-   owner-only `configure_managed_service` tool takes:
+   owner-only `list_guild_channels` tool resolves names without posting. For example,
+   “把 FX 串到範例伺服器的 #fx-sago-lab，我同意跨服同步訊息、名稱和頭像。”
+   The `configure_managed_service` tool takes:
 
    ```json
    {
@@ -32,8 +34,7 @@ does not open net short foreign-currency positions.
    }
    ```
 
-   The host verifies the channel and posts a visibility notice before saving the
-   subscription. The room is limited to one channel per guild, ten guilds total.
+   The host verifies the channel and saves the subscription without an opening message. The room is limited to one channel per guild, ten guilds total.
    There are no default subscriptions. Use `read_managed_services` to review
    destinations; unsubscribe a channel before replacing it.
 

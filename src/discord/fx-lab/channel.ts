@@ -1,6 +1,6 @@
+import { publicChannel } from "../api/guild-channels";
 import type { DiscordRequest } from "../api/request";
 import {
-  channelPermissions,
   type DiscordPermissionOverwrite,
   type DiscordPermissionRole,
 } from "../api/permissions";
@@ -11,10 +11,7 @@ import {
 import { fxLabEnabled, getFxLabStore } from "./store";
 import { getSocialProxyIdentity } from "../social/social-proxy";
 
-const VIEW_CHANNEL = 1n << 10n;
 const WEBHOOK_NAME = "MiniSago FX Lab relay";
-export const FX_LAB_NOTICE =
-  "**FX Lab｜跨伺服器公開討論區**\n這裡使用模擬美元帳戶。啟用後，訊息、顯示名稱和頭像會同步到所有參與的伺服器，請勿分享個資或機密。附件、轉傳、編輯和刪除不會同步，刪除原文也不會移除副本。聊天不會觸發交易，請在其他頻道使用機器人指令。";
 const safeMentions = { parse: [] as string[], replied_user: false };
 export function isFxLabChannel(guildId?: string, channelId?: string) {
   return Boolean(
@@ -48,31 +45,8 @@ export async function verifyPublicChannel(
   const roles = await request<DiscordPermissionRole[]>(
     `/guilds/${destination.guildId}/roles`,
   );
-  const permissions = channelPermissions({
-    guildId: destination.guildId,
-    botUserId: "",
-    memberRoleIds: [],
-    roles,
-    overwrites: channel.permission_overwrites,
-  });
-  if (
-    !(permissions & VIEW_CHANNEL) ||
-    channel.permission_overwrites.some((overwrite) =>
-      Boolean(BigInt(overwrite.deny) & VIEW_CHANNEL),
-    )
-  )
+  if (!publicChannel(destination.guildId, roles, channel.permission_overwrites))
     throw new Error("FX Lab 不會在限制存取的頻道轉傳訊息。");
-}
-
-export async function announceFxLab(
-  request: DiscordRequest,
-  destination: ServiceDestination,
-) {
-  await verifyPublicChannel(request, destination);
-  await request(`/channels/${destination.channelId}/messages`, {
-    method: "POST",
-    body: { content: FX_LAB_NOTICE, allowed_mentions: safeMentions, flags: 4 },
-  });
 }
 
 export async function prepareFxLabSubscription(
@@ -91,13 +65,12 @@ export async function prepareFxLabSubscription(
     )
   )
     throw new Error("請先取消訂閱該伺服器原有的 FX Lab 頻道。");
-  if (destinations.some((d) => d.channelId === destination.channelId)) {
-    await verifyPublicChannel(request, destination);
-    return;
-  }
-  if (destinations.length >= 10)
+  if (
+    destinations.length >= 10 &&
+    !destinations.some((d) => d.channelId === destination.channelId)
+  )
     throw new Error("FX Lab 最多可加入十個伺服器。");
-  await announceFxLab(request, destination);
+  await verifyPublicChannel(request, destination);
 }
 
 type RelayMessage = Parameters<typeof getSocialProxyIdentity>[0] & {

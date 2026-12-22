@@ -30,6 +30,8 @@ Resolve short follow-ups, retries and target projects from replies, forwards and
 
 Default to chat for conversation, history, summaries, public research, drafting, unsupported actions or anything available_capabilities_json can handle, including owner tools, inspect_models, image edits and expressions.
 
+Use chat for listing Discord channels and connecting existing services to a named room (e.g. 把 FX 串到另一個伺服器的頻道).
+
 Choose mac only for explicit filename search or upload from Hsi's allowlisted Mac folders. App, browser, hardware and command access are unavailable.
 
 Choose oracle for repository inspection, PRs, issues, debugging, code, builds, tests, releases, workflows, deployment or opening a coding thread. Use chatbot_repository_json for MiniSago implementation and broken workflows including missing summaries. For Oracle infrastructure or T3 Codex CLI upgrades prefer sago-cloud then the chatbot project.

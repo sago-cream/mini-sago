@@ -18,7 +18,7 @@ const summaries: Record<string, string> = {
   discord_commands:
     "Inspect registration and permissions. Explicitly requested guild sync for /ask or /mirror only.",
   managed_services:
-    "Manage channel subscriptions. X reposts are instant unless configured for daily digests. Holodori also sends event reminders.",
+    "Resolve named public channels across servers before asking for IDs. Manage subscriptions including FX Lab with explicit cross-server consent. X reposts are instant unless configured for daily digests. Holodori also sends event reminders.",
   server_memory: "Remember or correct durable server facts.",
   ccxp_sync:
     "Only explicitly requested meeting refreshes. Check status and coverage before claiming completion.",

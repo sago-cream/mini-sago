@@ -164,3 +164,50 @@ test("serializes manual and scheduled checks and limits redacted history", async
   });
   expect(JSON.stringify(result)).not.toContain("secret");
 });
+
+test("owner resolves a named room and subscribes silently only with delivery permissions", async () => {
+  const { runtime } = setup();
+  const guild = { id: "123456789012345679", name: "Example" };
+  const room = {
+    id: channelId,
+    name: "fx-lab",
+    type: 0,
+    guild_id: guild.id,
+    permission_overwrites: [],
+  };
+  const roles = [{ id: guild.id, permissions: "3072" }];
+  const api = runtime.handlers(
+    async () => guild.id,
+    async <T>(path: string, options?: { method?: string }) => {
+      expect(options?.method ?? "GET").toEqual("GET");
+      if (path === "/users/@me/guilds?limit=200") return [guild] as T;
+      if (path.endsWith("/members/bot") || path.endsWith("/members/owner"))
+        return { user: { id: path.split("/").pop() }, roles: [] } as T;
+      if (path === "/channels/" + channelId) return room as T;
+      if (path === "/guilds/" + guild.id) return { ...guild, roles } as T;
+      if (path.endsWith("/roles")) return roles as T;
+      if (path.endsWith("/channels")) return [room] as T;
+      throw Error("Unexpected Discord request");
+    },
+    { requesterUserId: "owner", botUserId: "bot" },
+  );
+  expect(
+    await api.listChannels({ guild: "example", channel: "#fx-lab" }),
+  ).toMatchObject({
+    total: 1,
+    channels: [{ channelId, canManageWebhooks: false }],
+  });
+  const input = {
+    service: "fx_lab",
+    action: "subscribe",
+    channelId,
+    acknowledgeCrossServerVisibility: true,
+  } as const;
+  await expect(api.configure(input)).rejects.toThrow("Webhook");
+  expect(api.read({ service: "fx_lab" }).services[0].destinations).toEqual([]);
+  roles[0]!.permissions = String(3072 + 2 ** 29);
+  await api.configure(input);
+  expect(
+    api.read({ service: "fx_lab" }).services[0].destinations,
+  ).toMatchObject([{ channelId, guildId: guild.id }]);
+});
