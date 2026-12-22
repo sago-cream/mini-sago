@@ -57,6 +57,7 @@ test("binds the official MCP calls to one group and sends a write once after req
           ...reply,
           structuredContent: {
             id: groupId,
+            currency: "TWD",
             myMemberId: "oauth-member",
             members: [
               { id: "oauth-member", name: "Connected account", active: true },
@@ -73,10 +74,17 @@ test("binds the official MCP calls to one group and sends a write once after req
       {
         inputSchema: {
           groupId: z.string(),
+          purpose: z.string(),
           amount: z.string(),
           paidBy: z.string().optional(),
           split: z
-            .array(z.object({ memberId: z.string(), weight: z.number() }))
+            .array(
+              z.object({
+                memberId: z.string(),
+                weight: z.number().optional(),
+                amount: z.string().optional(),
+              }),
+            )
             .optional(),
         },
       },
@@ -108,12 +116,22 @@ test("binds the official MCP calls to one group and sends a write once after req
   }) as typeof fetch;
   let confirmId = "";
   let preview = "";
+  let friendNames: { nick?: string; global_name?: string } = {};
   const discord: DiscordRequest = async <T>(
     path: string,
     options?: Parameters<DiscordRequest>[1],
   ) => {
-    if (path.includes("/members/"))
-      return { user: { id: path.split("/").at(-1) }, roles: [] } as T;
+    if (path.includes("/members/")) {
+      const id = path.split("/").at(-1);
+      return {
+        nick: id === friendId ? friendNames.nick : undefined,
+        user: {
+          id,
+          global_name: id === friendId ? friendNames.global_name : undefined,
+        },
+        roles: [],
+      } as T;
+    }
     if (options?.method === "POST" && path.includes("/messages")) {
       const message = options.body as {
         content: string;
@@ -178,10 +196,12 @@ test("binds the official MCP calls to one group and sends a write once after req
     expect(
       await handler.prepare({
         action: "add_expense",
-        arguments: { amount: "480" },
+        arguments: { purpose: "Dessert", amount: "480" },
       }),
     ).toMatchObject({ status: "awaiting_confirmation" });
-    expect(preview).toContain("Connected account (oauth-member)");
+    expect(preview).toBe(
+      "**Settle Up · 新增支出**\n用途：Dessert\n金額：480 TWD\n付款人：Connected account\n分帳：依群組預設分攤",
+    );
     expect(writes).toEqual([]);
 
     const interaction = {
@@ -204,7 +224,9 @@ test("binds the official MCP calls to one group and sends a write once after req
     const confirm = { ...interaction, member: { user: { id: requesterId } } };
     await handleSettleUpConfirmation(confirm, discord, env, access, request);
     await handleSettleUpConfirmation(confirm, discord, env, access, request);
-    expect(writes).toEqual([{ groupId: "test-group", amount: "480" }]);
+    expect(writes).toEqual([
+      { groupId: "test-group", purpose: "Dessert", amount: "480" },
+    ]);
 
     const owner = createSettleUpHandler(
       env,
@@ -217,6 +239,7 @@ test("binds the official MCP calls to one group and sends a write once after req
     const draft = {
       action: "add_expense" as const,
       arguments: {
+        purpose: "Dinner",
         amount: "120",
         paidBy: "requester",
         split: [
@@ -277,8 +300,12 @@ test("binds the official MCP calls to one group and sends a write once after req
     expect(await handler.prepare(draft)).toMatchObject({
       status: "awaiting_confirmation",
     });
-    expect(preview).toContain("First member (member-one)");
-    expect(preview).toContain("Second member (member-two)");
+    expect(preview).toContain("付款人：First member");
+    expect(preview).toContain(
+      "分帳：Second member（權重 2）、First member（權重 1）",
+    );
+    expect(preview).not.toContain("member-one");
+    expect(preview).not.toContain("member-two");
     expect(writes).toHaveLength(1);
     const click = () =>
       handleSettleUpConfirmation(
@@ -291,6 +318,7 @@ test("binds the official MCP calls to one group and sends a write once after req
     await click();
     expect(writes.at(-1)).toEqual({
       groupId: "test-group",
+      purpose: "Dinner",
       amount: "120",
       paidBy: "member-one",
       split: [
@@ -340,6 +368,45 @@ test("binds the official MCP calls to one group and sends a write once after req
     expect(
       await configure({ action: "lookup", discord_user: friendId }),
     ).toEqual({ status: "not_found" });
+
+    const suggestedExpense = {
+      action: "add_expense" as const,
+      arguments: {
+        purpose: "西米露",
+        amount: "1",
+        paidBy: "requester",
+        split: [{ memberId: `<@${friendId}>`, amount: "1" }],
+      },
+    };
+    friendNames = { nick: "second member", global_name: "Connected account" };
+    expect(await handler.prepare(suggestedExpense)).toMatchObject({
+      status: "needs_clarification",
+      discord_users: [`<@${friendId}>`],
+    });
+    friendNames = { nick: "second member" };
+    expect(await handler.prepare(suggestedExpense)).toMatchObject({
+      status: "awaiting_confirmation",
+    });
+    expect(preview).toContain(
+      "用途：西米露\n金額：1 TWD\n付款人：First member",
+    );
+    expect(preview).toContain("分帳：Second member（建議對應）（1 TWD）");
+    expect(preview).not.toContain("member-two");
+    expect(preview).not.toContain(friendId);
+    expect(writes).toHaveLength(4);
+    await click();
+    expect(writes.at(-1)).toEqual({
+      groupId: "test-group",
+      purpose: "西米露",
+      amount: "1",
+      paidBy: "member-one",
+      split: [{ memberId: "member-two", amount: "1" }],
+    });
+    expect(
+      await configure({ action: "lookup", discord_user: friendId }),
+    ).toEqual({
+      status: "not_found",
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

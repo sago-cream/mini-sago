@@ -51,13 +51,16 @@ stores them on the core host in a private file whose name appends
 `.<group-id>.members.json` to the OAuth grant path. Include it in private core
 state backups to preserve the links across deployments.
 
-With links in place, ask “I paid NT$480 for dinner, split it between me and
-@Mei.” If a Discord user has no verified link, MiniSago lists the active,
-unlinked Settle Up names and asks the requester to confirm the match before
-preparing the draft. When the requester selects a name, MiniSago can use that
-member for the transaction. The bot owner can explicitly save the link for
-future requests. The draft shows the resolved names, and the requester still
-clicks **確認送出** to send it.
+Ask “I paid NT$480 for dinner, split it between me and @Mei.” For an unlinked
+Discord user, MiniSago can suggest a unique exact match between their Discord
+names and an active, unlinked Settle Up name. The preview shows a concise
+summary with names, amounts and split details. Click **確認送出** to accept
+any suggested match and send the transaction together.
+
+If a match is ambiguous or missing, MiniSago lists the active, unlinked
+Settle Up names and asks who the requester meant before preparing the draft.
+Selections and suggestions apply to that transaction. The bot owner can
+explicitly save a link for future requests.
 
 ## Confirm changes
 

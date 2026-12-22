@@ -576,12 +576,12 @@ export const FEATURES = [
             {
                 author: 'sago',
                 heading: 'Settle Up · 新增支出',
-                text: '請檢查下列資料，確認後才會送出。\n用途：晚餐\n金額：480 TWD\n付款人：小安\n分帳：小安、小晴',
+                text: '用途：晚餐\n金額：480 TWD\n付款人：小安\n分帳：小安、小晴',
                 confirmation: { confirmLabel: '確認送出', cancelLabel: '取消' },
             },
             { author: 'sago', text: 'Settle Up 已完成。', replaces: 1 },
         ],
-        note: '成員尚未對應時，迷你西米露會先列出可選的 Settle Up 成員。僅原本提出請求的人可以確認送出。',
+        note: '有唯一的同名成員時，迷你西米露會在草稿上標示建議對應。找不到明確對應時，會先詢問要用哪位成員。',
     },
     {
         id: 'reminders',

@@ -7,6 +7,7 @@ import {
 import type { FeatureAvailabilityStore } from "../../discord/feature-availability";
 import type { DiscordRequest } from "../../discord/api/request";
 import type { DiscordApplicationCommandInteraction } from "../../discord/interactions";
+import { createGuildMemberResolver } from "../chatbot-context";
 import { resolveDriveRequester } from "../drive/drive-discord-access";
 import {
   bindSettleUpGroup,
@@ -28,6 +29,7 @@ import {
   resolveSettleUpWriteMembers,
   setSettleUpMemberBinding,
 } from "./member-map";
+import { formatSettleUpPreview } from "./preview";
 import { settleUpMcpSettings } from "./settings";
 
 export const settleUpSchemas = {
@@ -64,6 +66,7 @@ type Draft = {
   action: SettleUpWriteTool;
   args: Record<string, unknown>;
   usedBindings: Map<string, string>;
+  suggestedBindings: Map<string, string>;
   preview: string;
   expires: number;
   responseId?: string;
@@ -83,12 +86,6 @@ const expire = () => {
       drafts.delete(id);
   }
 };
-const writeLabels: Record<SettleUpWriteTool, string> = {
-  add_expense: "新增支出",
-  add_transfer: "記錄轉帳",
-  add_member: "新增成員",
-};
-
 function confirmationMessage(content: string, id?: string) {
   return {
     content,
@@ -303,7 +300,7 @@ export function createSettleUpHandler(
         raw,
       ]).slice(0, 40);
       try {
-        const resolved = await withSettleUpMcp(
+        const { group, toolHash } = await withSettleUpMcp(
           settings,
           async (client) => {
             const tool = await findSettleUpTool(client, raw.action);
@@ -316,18 +313,19 @@ export function createSettleUpHandler(
               {},
             );
             return {
-              groupHash: digest(group),
+              group,
               toolHash: digest(tool.inputSchema),
-              ...resolveSettleUpWriteMembers(
-                settings,
-                requesterId,
-                raw.action,
-                raw.arguments,
-                group,
-              ),
             };
           },
           request,
+        );
+        const resolved = await resolveSettleUpWriteMembers(
+          settings,
+          requesterId,
+          raw.action,
+          raw.arguments,
+          group,
+          createGuildMemberResolver({ guildId, discordRequest: discord }),
         );
         if (!(await access.allowed())) return { status: "forbidden" };
         if (resolved.unresolvedUsers)
@@ -342,19 +340,27 @@ export function createSettleUpHandler(
             detail:
               "Ask the requester to confirm each identity using the listed active, unlinked names. If the list is empty or unavailable, ask for the exact Settle Up name. Draft the transaction only after they choose. A one-time selection does not create a permanent link.",
           };
-        const { groupHash, toolHash, args, previewArgs, usedBindings } =
-          resolved;
-        const details = JSON.stringify(previewArgs, null, 2).replaceAll(
-          "`",
-          "\\u0060",
+        const {
+          args,
+          previewArgs,
+          usedBindings,
+          suggestedBindings,
+          groupCurrency,
+        } = resolved;
+        const summary = formatSettleUpPreview(
+          raw.action,
+          previewArgs,
+          groupCurrency,
         );
-        const preview = [
-          `**Settle Up · ${writeLabels[raw.action]}**`,
-          "請檢查下列資料，確認後才會送出。",
-          "```json",
-          details,
-          "```",
-        ].join("\n");
+        if (!summary)
+          return {
+            status: "invalid_arguments",
+            detail:
+              "Could not show all transaction details for confirmation. Check the action fields and use verified Settle Up member names.",
+          };
+        const preview = suggestedBindings.size
+          ? `${summary}\n\n請一併核對建議的成員對應。本次選擇只用於這筆交易。`
+          : summary;
         if (preview.length > 1700)
           return {
             status: "invalid_arguments",
@@ -369,11 +375,12 @@ export function createSettleUpHandler(
         const draft: Draft = {
           context: scope,
           settingsHash,
-          groupHash,
+          groupHash: digest(group),
           toolHash,
           action: raw.action,
           args,
           usedBindings,
+          suggestedBindings,
           preview,
           state: "posting",
           expires: Date.now() + 15 * 60_000,
@@ -496,12 +503,19 @@ export async function handleSettleUpConfirmation(
               return "群組或工具資料已變更，請重新建立草稿。";
             if (!(await access.allowed()))
               return "此操作的權限已失效，未送出。";
-            if (draft.usedBindings.size) {
+            if (draft.usedBindings.size || draft.suggestedBindings.size) {
               const bindings = readSettleUpMemberMap(settings);
-              for (const [userId, memberId] of draft.usedBindings) {
-                if (bindings[userId] !== memberId)
-                  return "Discord 成員的分帳對應已變更，請重新建立草稿。";
-              }
+              const linked = new Set(Object.values(bindings));
+              if (
+                [...draft.usedBindings].some(
+                  ([userId, memberId]) => bindings[userId] !== memberId,
+                ) ||
+                [...draft.suggestedBindings].some(
+                  ([userId, memberId]) =>
+                    bindings[userId] || linked.has(memberId),
+                )
+              )
+                return "Discord 成員的分帳對應已變更，請重新建立草稿。";
             }
             dispatched = true;
             await callSettleUpTool(client, tool, settings.groupId, draft.args);

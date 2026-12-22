@@ -8,6 +8,12 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import {
+  memberNames,
+  normalizeMemberName,
+  type GuildMemberResolver,
+} from "../chatbot-context";
+import { CHATBOT_CONTEXT_LIMITS } from "../context-limits";
 import type { SettleUpWriteTool } from "./client";
 import type { SettleUpMcpSettings } from "./settings";
 
@@ -22,6 +28,7 @@ const memberMap = z.object({
 });
 const groupSchema = z.object({
   id: z.string(),
+  currency: z.string().optional(),
   myMemberId: z.string().optional(),
   members: z.array(
     z.object({ id: memberId, name: z.string(), active: z.boolean() }),
@@ -127,62 +134,147 @@ export function listUnlinkedSettleUpMembers(
   return unlinkedMembers(group, readSettleUpMemberMap(settings));
 }
 
-export function resolveSettleUpWriteMembers(
+async function suggestMembers(
+  group: Group,
+  bindings: Record<string, string>,
+  userIds: readonly string[],
+  resolveDiscordMember: GuildMemberResolver,
+) {
+  const suggestions = new Map<string, string>();
+  // Large splits still work through saved links or explicit roster selections.
+  if (
+    !userIds.length ||
+    userIds.length > CHATBOT_CONTEXT_LIMITS.maximumMemberLookups
+  )
+    return suggestions;
+  const linked = new Set(Object.values(bindings));
+  const active = group.members.filter((member) => member.active);
+  const matches = await Promise.all(
+    userIds.map(async (userId) => {
+      const discordMember = await resolveDiscordMember(userId).catch(
+        () => undefined,
+      );
+      if (!discordMember || discordMember.user?.bot) return undefined;
+      const names = new Set(
+        memberNames(discordMember).map(normalizeMemberName),
+      );
+      names.delete("");
+      const candidates = active.filter((member) =>
+        names.has(normalizeMemberName(member.name)),
+      );
+      const candidate = candidates[0];
+      if (candidates.length !== 1 || !candidate || linked.has(candidate.id))
+        return undefined;
+      return { userId, memberId: candidate.id };
+    }),
+  );
+  const counts = new Map<string, number>();
+  for (const match of matches) {
+    if (match)
+      counts.set(match.memberId, (counts.get(match.memberId) ?? 0) + 1);
+  }
+  for (const match of matches) {
+    if (match && counts.get(match.memberId) === 1)
+      suggestions.set(match.userId, match.memberId);
+  }
+  return suggestions;
+}
+
+export async function resolveSettleUpWriteMembers(
   settings: GroupSettings,
   requesterId: string,
   action: SettleUpWriteTool,
   input: Record<string, unknown>,
   groupData: unknown,
+  resolveDiscordMember: GuildMemberResolver,
 ) {
   const args = { ...input };
   const previewArgs = { ...input };
   const usedBindings = new Map<string, string>();
+  const suggestedBindings = new Map<string, string>();
   const unresolvedUsers = new Map<string, string>();
-  if (action === "add_member") return { args, previewArgs, usedBindings };
   const group = parseGroup(settings, groupData);
+  const groupCurrency = group?.currency;
+  if (action === "add_member")
+    return {
+      args,
+      previewArgs,
+      usedBindings,
+      suggestedBindings,
+      groupCurrency,
+    };
   const members = new Map(group?.members.map((member) => [member.id, member]));
-  let bindings: Record<string, string> | undefined;
+  const payerField = action === "add_expense" ? "paidBy" : "from";
+  const fields = action === "add_expense" ? [payerField] : [payerField, "to"];
+  const shares =
+    action === "add_expense" && Array.isArray(input.split)
+      ? (input.split as unknown[])
+      : [];
+  const shareMemberId = (share: unknown) =>
+    share && typeof share === "object" && "memberId" in share
+      ? share.memberId
+      : undefined;
+  const discordReference = (value: unknown) =>
+    value === "requester"
+      ? requesterId
+      : typeof value === "string"
+        ? mentionedUserId(value)
+        : undefined;
+  const references = new Set(
+    [...fields.map((field) => input[field]), ...shares.map(shareMemberId)]
+      .map(discordReference)
+      .filter((userId): userId is string => Boolean(userId)),
+  );
+  if (references.size && !group)
+    throw new Error("Could not verify the Settle Up roster.");
+  const bindings = references.size ? readSettleUpMemberMap(settings) : {};
+  const suggestions = group
+    ? await suggestMembers(
+        group,
+        bindings,
+        [...references].filter((userId) => !bindings[userId]),
+        resolveDiscordMember,
+      )
+    : undefined;
   const resolve = (value: unknown) => {
-    const userId =
-      value === "requester"
-        ? requesterId
-        : typeof value === "string"
-          ? mentionedUserId(value)
-          : undefined;
+    const userId = discordReference(value);
     let id = value;
+    let suggested = false;
     if (userId) {
-      bindings ??= readSettleUpMemberMap(settings);
       id = bindings[userId];
-      if (!group) throw new Error("Could not verify the Settle Up roster.");
+      const suggestion = suggestions?.get(userId);
       if (typeof id === "string" && members.get(id)?.active)
         usedBindings.set(userId, id);
-      else
+      else if (suggestion) {
+        id = suggestion;
+        suggested = true;
+        suggestedBindings.set(userId, suggestion);
+      } else
         unresolvedUsers.set(
           userId,
           userId === requesterId ? "requester" : `<@${userId}>`,
         );
     }
     const name = typeof id === "string" ? members.get(id)?.name : undefined;
-    return { id, label: name ? `${name} (${id})` : id };
+    return {
+      id,
+      label: suggested ? `${name}（建議對應）` : name,
+    };
   };
-  const payerField = action === "add_expense" ? "paidBy" : "from";
-  for (const field of action === "add_expense"
-    ? [payerField]
-    : [payerField, "to"]) {
+  for (const field of fields) {
     if (Object.hasOwn(input, field)) {
       const member = resolve(input[field]);
       args[field] = member.id;
       previewArgs[field] = member.label;
-    } else if (field === payerField && group?.myMemberId) {
+    } else if (field === payerField) {
       // Make the official MCP default visible while preserving its argument semantics.
-      const name = members.get(group.myMemberId)?.name;
-      previewArgs[field] = name
-        ? `${name} (${group.myMemberId})`
-        : group.myMemberId;
+      previewArgs[field] =
+        (group?.myMemberId && members.get(group.myMemberId)?.name) ||
+        "Settle Up 連線帳戶";
     }
   }
   if (action === "add_expense" && Array.isArray(input.split)) {
-    const shares = input.split.map((share: unknown) => {
+    const resolved = shares.map((share) => {
       if (!share || typeof share !== "object" || !("memberId" in share))
         return { args: share, preview: share };
       const member = resolve(share.memberId);
@@ -191,13 +283,13 @@ export function resolveSettleUpWriteMembers(
         preview: { ...share, memberId: member.label },
       };
     });
-    args.split = shares.map((share) => share.args);
-    previewArgs.split = shares.map((share) => share.preview);
+    args.split = resolved.map((share) => share.args);
+    previewArgs.split = resolved.map((share) => share.preview);
   }
-  if (unresolvedUsers.size && group && bindings)
+  if (unresolvedUsers.size && group)
     return {
       unresolvedUsers: [...unresolvedUsers.values()],
       unlinkedMembers: unlinkedMembers(group, bindings),
     };
-  return { args, previewArgs, usedBindings };
+  return { args, previewArgs, usedBindings, suggestedBindings, groupCurrency };
 }
