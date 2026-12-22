@@ -27,6 +27,7 @@ against Discord. Changes apply immediately and persist across restarts.
 | `trip_planner`        | Guild, channel   |
 | `ccxp_meetings`       | Guild            |
 | `calendar`            | Guild            |
+| `settle_up_mcp`       | Guild            |
 | `mail`                | Guild, channel   |
 | `drive`               | Guild            |
 

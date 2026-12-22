@@ -14,6 +14,7 @@ Start with:
 Use these guides to configure and manage your instance:
 
 - [T3 coding setup](t3-coding.md)
+- [Settle Up MCP setup](settle-up-mcp.md)
 - [Architecture](architecture.md)
 - [Configuration](configuration.md)
 - [Security](security.md)

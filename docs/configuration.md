@@ -280,6 +280,11 @@ tool callers supply only a prompt, request-local media IDs, and image options.
 See [image generation and emoji edits](workers.md#image-generation-and-emoji-edits)
 for formats, delivery, and limits.
 
+## Settle Up MCP
+
+Settle Up uses a dedicated OAuth grant in the bot core. Configure its environment,
+one group, and the Discord guilds that may see that group. See [Settle Up MCP setup](settle-up-mcp.md).
+
 ## T3 coding
 
 | Name                              | Purpose                                                                       |

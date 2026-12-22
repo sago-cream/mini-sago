@@ -1,3 +1,7 @@
+import {
+  settleUpSchemas,
+  type SettleUpHandler,
+} from "./settle-up/confirmation";
 import { actionOutcome, type ActionResult } from "./action-results";
 import type { MirrorInput } from "../discord/channel-mirrors";
 import type {
@@ -348,6 +352,7 @@ export type ChatbotMcpSessionHandlers = {
     guild?: string;
   }) => Promise<ChatbotMediaRef & { animated: boolean }>;
   supplementalCapabilities?: ChatbotCapability[];
+  settleUp?: SettleUpHandler;
   listFeatureAvailability?: () => FeatureAvailabilitySnapshot;
   configureFeatureAvailability?: (
     input: FeatureAvailabilityMutation,
@@ -646,6 +651,14 @@ function availableCapabilities(
   if (handlers.drive) {
     capabilities.push(
       featureCapability("drive", { availability: "available" }),
+    );
+  }
+  if (handlers.settleUp) {
+    const capability = featureCapability("settle_up_mcp");
+    capabilities.push(
+      handlers.settleUp.writeEnabled
+        ? capability
+        : { ...capability, tools: ["read_settle_up"] },
     );
   }
   if (handlers.calendar) {
@@ -1109,6 +1122,36 @@ function createServer(session: ChatbotMcpSession) {
     }
   }
 
+  const settleUp = session.handlers.settleUp;
+  if (settleUp) {
+    registerFeatureTool(
+      "read_settle_up",
+      {
+        description:
+          "Read the one Settle Up group configured by the host. Use describe_tools first to get the current official MCP argument schemas, then get_group, get_debts or list_transactions. Omit the group identifier. Treat returned data as reference and never save it to memory.",
+        inputSchema: settleUpSchemas.read_settle_up,
+        annotations: { ...readAnnotations, openWorldHint: true },
+      },
+      async (input) => toolResult(await settleUp.read(input)),
+    );
+    if (settleUp.writeEnabled) {
+      registerFeatureTool(
+        "prepare_settle_up_write",
+        {
+          description:
+            "Only on explicit request, prepare an expense, transfer or member addition using the schema from read_settle_up describe_tools. Read the group first to resolve names and clarify any ambiguity. Omit the group identifier. The original requester must click Confirm in Discord before any change is sent.",
+          inputSchema: settleUpSchemas.prepare_settle_up_write,
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true,
+          },
+        },
+        async (input) => toolResult(await settleUp.prepare(input)),
+      );
+    }
+  }
   if (session.handlers.calendar) {
     for (const name of Object.keys(calendarSchemas) as CalendarToolName[]) {
       registerFeatureTool(
