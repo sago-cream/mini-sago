@@ -733,6 +733,18 @@ someone has not voted. Results reflect a live poll and may change between calls.
 This read-only tool does not send notifications; explicit notification requests
 use `mention_members`.
 
+### Holodori approval buttons
+
+The Holodori monitor can send refill approvals and event team forms to the
+Sago Lab Holodori channel (1584891012839641249). Only the configured bot owner
+can act. The bot needs View Channel, Send Messages and Read Message History.
+After deploying the gateway, enable `discordButtons` in the monitor's private
+`service.json`. Leave it disabled to use dashboard links only.
+
+The gateway marks the original alert as pending. The monitor verifies the
+offer and applies changes at a safe boundary. Check the dashboard if the
+message stays pending. No monitor credentials belong in MiniSago.
+
 ### Holodori event deadline reminders
 
 While `x_posts_hololive_dreams` uses daily digest delivery, newly collected posts

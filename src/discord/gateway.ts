@@ -1,3 +1,4 @@
+import { handleHolodori } from "./holodori";
 import { ActiveTurns } from "../chatbot/active-turn";
 import { ChannelMirrors, registerMirrors } from "./channel-mirrors";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
@@ -572,6 +573,14 @@ class InstagramGatewayClient implements VoiceGateway {
     interaction: DiscordApplicationCommandInteraction,
   ) {
     try {
+      if (
+        await handleHolodori(
+          interaction,
+          this.config.chatbotAccess.ownerUserId,
+          this.discordRequest,
+        )
+      )
+        return;
       if (
         await handleDeveloperInteraction(
           interaction,
