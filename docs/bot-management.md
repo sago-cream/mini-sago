@@ -105,6 +105,16 @@ routes commands away from MiniSago's Gateway handler; the manual install sync
 clears it when that change is intended. See
 [Discord's application-command documentation](https://docs.discord.com/developers/interactions/application-commands).
 
+## Looking up subscription channels
+
+The owner can ask “列出範例伺服器的公開文字頻道” or name a channel directly.
+`list_guild_channels` accepts an exact server name or ID in `guild`, an optional
+exact `channel` name or ID, and `offset` for the next page of 40. It verifies
+membership and lists public text and announcement channels visible to both
+the requester and MiniSago. It omits restricted and age-restricted rooms.
+Duplicate names require clarification. Lookup reads no messages, posts nothing
+and requires no new credentials or configuration.
+
 ## FX Lab shared room
 
 The owner can subscribe or unsubscribe exact public text channels using the

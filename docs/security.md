@@ -89,7 +89,7 @@ expression permissions. Editing an image or adding a copy never authorizes
 deleting the original sticker.
 
 FX Lab is off by default and uses an owner-only subscription tool, explicit
-cross-server acknowledgement and a bot-posted notice on subscription. Every relay verifies
+cross-server acknowledgement and origin labels on mirrored messages. Every relay verifies
 the source and destination are unrestricted public guild text channels;
 bot/webhook messages, DMs and forwarded snapshots are skipped, mentions are
 suppressed, and attachment files are not copied. The dedicated webhook must

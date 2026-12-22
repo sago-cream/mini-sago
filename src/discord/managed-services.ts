@@ -1,3 +1,4 @@
+import { listGuildChannels } from "./api/guild-channels";
 import { Cron } from "croner";
 import { z } from "zod";
 import {
@@ -189,8 +190,14 @@ export class ManagedServices {
   handlers(
     resolveGuild: (channelId: string) => Promise<string>,
     request?: import("./api/request").DiscordRequest,
+    identity?: { requesterUserId: string; botUserId: string },
   ) {
     return {
+      listChannels: async (input: Parameters<typeof listGuildChannels>[2]) => {
+        if (!request || !identity)
+          throw new ServiceInputError("無法確認頻道權限。");
+        return listGuildChannels(request, identity, input);
+      },
       read: ({ service, include = ["subscriptions"] }: ReadInput) => {
         const listing = formatManagedServices(this.store.list());
         return {
@@ -250,7 +257,7 @@ export class ManagedServices {
         if (action === "subscribe") {
           const guildId = await resolveGuild(channelId!);
           if (service === "fx_lab") {
-            if (!request)
+            if (!request || !identity)
               throw new ServiceInputError("Discord verification required.");
             const { prepareFxLabSubscription } =
               await import("./fx-lab/channel");
@@ -260,6 +267,23 @@ export class ManagedServices {
               this.store.destinations(service),
               acknowledgeCrossServerVisibility,
             );
+            // Subscribing is silent. Check delivery permissions without a probe post.
+            const lookup = await listGuildChannels(request, identity, {
+              guild: guildId,
+              channel: channelId!,
+            });
+            const room =
+              lookup.status === "complete"
+                ? lookup.channels.find((c) => c.channelId === channelId)
+                : undefined;
+            if (
+              !room?.canSend ||
+              !room.canManageWebhooks ||
+              room.kind !== "text"
+            )
+              throw new ServiceInputError(
+                "請確認你和 MiniSago 都能查看該公開文字頻道，且 MiniSago 能發送訊息與管理 Webhook。",
+              );
           }
           await this.store.configure({
             service,
