@@ -68,6 +68,7 @@ describe("feature availability", () => {
       "ambient_reactions",
       "trip_planner",
       "ccxp_meetings",
+      "settle_up_mcp",
       "calendar",
       "mail",
       "drive",

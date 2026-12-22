@@ -5,6 +5,7 @@ import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
 import { createFeatureAccess } from "./feature-access";
 import { getGuildMemoryStore } from "../chatbot/guild-memory";
+import { handleSettleUpConfirmation } from "../chatbot/settle-up/confirmation";
 import { routeWithJev } from "../chatbot/jev-routing";
 import {
   handleCalendarConfirmation,
@@ -590,6 +591,8 @@ class InstagramGatewayClient implements VoiceGateway {
       )
         return;
       if (await this.mirrors.handle(interaction)) return;
+      if (await handleSettleUpConfirmation(interaction, this.discordRequest))
+        return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;
     } catch {

@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { createGoogleDriveClient } from "./drive/google-drive";
 import { resolveDriveRequester } from "./drive/drive-discord-access";
 import { createGoogleCalendarClient } from "./calendar/google-calendar";
+import { createSettleUpHandler } from "./settle-up/confirmation";
 import { createGoogleMailClient } from "./mail/google-mail";
 import type { ChatbotAccessConfig } from "./access";
 import { type WorkflowLease } from "./bridge";
@@ -398,6 +399,15 @@ export async function prepareChatSession({
     fetch,
     featureAvailability,
   );
+  const settleUp =
+    invocation?.visibility === "private"
+      ? undefined
+      : createSettleUpHandler(
+          process.env,
+          featureContext,
+          discordRequest,
+          featureAvailability,
+        );
   const drive = createGoogleDriveClient(
     process.env,
     {
@@ -480,6 +490,7 @@ export async function prepareChatSession({
         }
       : {}),
     ...(drive ? { drive } : {}),
+    ...(settleUp ? { settleUp } : {}),
     ...(mail ? { mail } : {}),
     ...(quietTracker
       ? {
