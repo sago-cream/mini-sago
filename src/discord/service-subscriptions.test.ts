@@ -77,6 +77,40 @@ describe("service subscriptions", () => {
     );
   });
 
+  test("FX Lab migrates disabled and permits only one channel per guild", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "minisago-services-"));
+    const filePath = join(directory, "subscriptions.json");
+    const legacy = defaultServiceSubscriptions({});
+    delete (legacy.services as Partial<typeof legacy.services>).fx_lab;
+    await writeFile(filePath, JSON.stringify(legacy));
+    const store = new ServiceSubscriptionStore(filePath, {});
+    expect(store.destinations("fx_lab")).toEqual([]);
+    const input = {
+      service: "fx_lab" as const,
+      action: "subscribe" as const,
+      guildId: "123456789012345678",
+      channelId: "223456789012345678",
+    };
+    await store.configure(input);
+    await store.configure(input);
+    await expect(
+      store.configure({ ...input, channelId: "323456789012345678" }),
+    ).rejects.toThrow("每個伺服器限一個頻道");
+    expect(
+      new ServiceSubscriptionStore(filePath, {}).destinations("fx_lab"),
+    ).toEqual([{ guildId: input.guildId, channelId: input.channelId }]);
+    expect(
+      formatManagedServices(store.list(), {}).services.find(
+        (item) => item.id === "fx_lab",
+      )?.enabled,
+    ).toBe(false);
+    expect(
+      formatManagedServices(store.list(), {
+        MINISAGO_FX_LAB_ENABLED: "true",
+      }).services.find((item) => item.id === "fx_lab")?.enabled,
+    ).toBe(true);
+  });
+
   test("formats destinations as clickable Discord channels", () => {
     const listing = formatManagedServices(
       defaultServiceSubscriptions({

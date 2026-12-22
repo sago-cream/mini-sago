@@ -995,7 +995,7 @@ function createServer(session: ChatbotMcpSession) {
       "configure_managed_service",
       {
         description:
-          "Only on explicit owner request. Subscribe/unsubscribe require an exact channelId. update_config takes only config: Gamer checkTimes (1–24 unique HH:MM), TOEFL dailyTime (HH:MM), or X checkIntervalMs (10000–86400000). enable, disable and run_now take no extra arguments. run_now checks immediately, respecting delivery deadlines and deduplication. Never retry uncertain writes.",
+          "Only on explicit owner request. Subscribe/unsubscribe require an exact channelId. update_config takes only config: Gamer checkTimes (1–24 unique HH:MM), TOEFL dailyTime (HH:MM), or X checkIntervalMs (10000–86400000). enable, disable and run_now take no extra arguments. run_now checks immediately, respecting delivery deadlines and deduplication. Never retry uncertain writes. FX Lab shares text, names and avatars across servers. Pass acknowledgeCrossServerVisibility=true only with explicit owner approval for this room.",
         inputSchema: writeServiceSchema,
         annotations: {
           readOnlyHint: false,

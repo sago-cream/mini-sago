@@ -11,6 +11,7 @@ export const MANAGED_SERVICE_DEFINITIONS = {
   x_posts_thsottiaux: "@thsottiaux X subscription",
   x_posts_hololive_dreams: "@hololive_dreams X subscription",
   toefl_vocab: "Daily TOEFL vocabulary",
+  fx_lab: "FX Lab（cTrader 外匯模擬帳戶與跨服討論）",
 } as const;
 
 export type ManagedServiceId = keyof typeof MANAGED_SERVICE_DEFINITIONS;
@@ -44,6 +45,8 @@ export type ManagedServiceListing = {
   services: Array<{
     id: ManagedServiceId;
     name: string;
+    enabled?: boolean;
+    practiceEnabled?: boolean;
     destinations: Array<
       ServiceDestination & {
         channelMention: string;
@@ -101,6 +104,7 @@ export function defaultServiceSubscriptions(
       x_posts_hololive_dreams: [
         { guildId: TARGET_GUILD_ID, channelId: HOLOLIVE_DREAMS_CHANNEL_ID },
       ],
+      fx_lab: [],
       toefl_vocab:
         toeflChannelId && DISCORD_SNOWFLAKE.test(toeflChannelId)
           ? [{ guildId, channelId: toeflChannelId }]
@@ -138,6 +142,15 @@ function assertSnapshot(
         `Service subscriptions have invalid ${service} destinations.`,
       );
     }
+    if (
+      service === "fx_lab" &&
+      (destinations.length > 10 ||
+        new Set(destinations.map((d) => d.guildId)).size !==
+          destinations.length ||
+        new Set(destinations.map((d) => d.channelId)).size !==
+          destinations.length)
+    )
+      throw new Error("FX Lab 每個伺服器限一個頻道，最多可加入十個伺服器。");
     snapshot.services[service] = destinations;
   }
   return snapshot as ServiceSubscriptionSnapshot;
@@ -162,6 +175,13 @@ export function formatManagedServices(
         id === "x_posts_primary"
           ? `@${environment.X_POST_HANDLE?.trim() || "thsottiaux"} X subscription (primary)`
           : name,
+      ...(id === "fx_lab"
+        ? {
+            enabled: environment.MINISAGO_FX_LAB_ENABLED === "true",
+            practiceEnabled:
+              environment.MINISAGO_FX_LAB_PRACTICE_ENABLED === "true",
+          }
+        : {}),
       destinations: snapshot.services[id].map((destination) => ({
         ...destination,
         channelMention: `<#${destination.channelId}>`,
@@ -230,6 +250,14 @@ export class ServiceSubscriptionStore {
         (destination) => destination.channelId !== input.channelId,
       );
       if (input.action === "subscribe") {
+        if (
+          input.service === "fx_lab" &&
+          (destinations.length >= 10 ||
+            destinations.some((d) => d.guildId === input.guildId))
+        )
+          throw new Error(
+            "FX Lab 每個伺服器限一個頻道，最多可加入十個伺服器。請先取消訂閱舊頻道。",
+          );
         destinations.push({
           guildId: input.guildId,
           channelId: input.channelId,

@@ -21,41 +21,45 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 
 ## Hosted service
 
-| Name                                   | Required  | Purpose                                                              |
-| -------------------------------------- | --------- | -------------------------------------------------------------------- |
-| `DISCORD_APPLICATION_ID`               | Yes       | Discord application ID                                               |
-| `DISCORD_CUSTOM_STATUS`                | No        | Initial text when no saved status exists                             |
-| `MINISAGO_DEVELOPER_THREADS_PATH`      | No        | Persistent development-thread recovery metadata                      |
-| `MINISAGO_BOT_STATUS_FILE`             | No        | Persistent bot status; `/app/state/bot-status.json`                  |
-| `DISCORD_BOT_TOKEN`                    | Yes       | Discord REST and Gateway authentication                              |
-| `DISCORD_GUILD_ID`                     | No        | Guild for configured-guild features; defaults to WM31                |
-| `DISCORD_GATEWAY_DISABLED`             | No        | Use `true` for HTTP-only instances                                   |
-| `MINISAGO_CHATBOT_OWNER_USER_ID`       | Yes       | Sole owner of privileged routing and mutations                       |
-| `MINISAGO_CHATBOT_GUILD_IDS`           | No        | Comma-separated guilds whose members may use chat                    |
-| `MINISAGO_CHATBOT_CHANNEL_IDS`         | No        | Comma-separated channel exceptions                                   |
-| `MINISAGO_CHATBOT_ROLE_IDS`            | No        | Comma-separated roles that may mention the chatbot                   |
-| `MINISAGO_AMBIENT_REACTIONS_ENABLED`   | No        | Enable occasional ambient reactions                                  |
-| `MINISAGO_AMBIENT_ATTENTION_CHANCE`    | No        | Chance from 0 to 1 that a burst schedules evaluation                 |
-| `MINISAGO_AMBIENT_MAX_CHECKS_PER_HOUR` | No        | Hourly ambient model-call ceiling; defaults to 4                     |
-| `MINISAGO_REMINDER_STATE_FILE`         | No        | Persistent reminder state                                            |
-| `MINISAGO_GUILD_MEMORY_DIRECTORY`      | No        | Per-server Markdown memory and local Git history                     |
-| `MINISAGO_FEATURE_AVAILABILITY_FILE`   | No        | Persistent guild and channel feature policy                          |
-| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement            |
-| `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                 |
-| `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                 |
-| `MINISAGO_MAC_BRIDGE_SECRET`           | Chatbot   | Authenticate the fixed Mac worker profile                            |
-| `MINISAGO_WORKER_BRIDGE_SECRET`        | Chatbot   | Authenticate the fixed Oracle worker profile                         |
-| `GITHUB_WEBHOOK_SECRET`                | PR bridge | Verify GitHub's `X-Hub-Signature-256`                                |
-| `GITHUB_PR_THREAD_CHANNEL_ID`          | No        | Discord destination for PR review threads                            |
-| `GITHUB_PR_THREAD_STATE_FILE`          | No        | Persistent PR-to-thread mapping                                      |
-| `TOEFL_VOCAB_CHANNEL_ID`               | No        | Vocabulary destination; blank disables posting                       |
-| `TOEFL_VOCAB_TIME`                     | No        | Local `HH:MM` posting time                                           |
-| `TOEFL_VOCAB_TIMEZONE`                 | No        | IANA timezone for vocabulary posting                                 |
-| `TOEFL_VOCAB_STATE_FILE`               | No        | Persistent daily-send state                                          |
-| `GAMER_FORUM_*`                        | No        | Forum source, destination, schedule, reader, and state               |
-| `LINK_READER_BASE_URL`                 | No        | Public page and Threads search reader (default `https://r.jina.ai/`) |
-| `THREADS_SEARCH_READER_BASE_URL`       | No        | Legacy fallback when `LINK_READER_BASE_URL` is unset                 |
-| `X_POST_*`                             | No        | X feed source, destination, polling interval, and state              |
+| Name                                   | Required  | Purpose                                                                |
+| -------------------------------------- | --------- | ---------------------------------------------------------------------- |
+| `DISCORD_APPLICATION_ID`               | Yes       | Discord application ID                                                 |
+| `DISCORD_CUSTOM_STATUS`                | No        | Initial text when no saved status exists                               |
+| `MINISAGO_DEVELOPER_THREADS_PATH`      | No        | Persistent development-thread recovery metadata                        |
+| `MINISAGO_BOT_STATUS_FILE`             | No        | Persistent bot status; `/app/state/bot-status.json`                    |
+| `DISCORD_BOT_TOKEN`                    | Yes       | Discord REST and Gateway authentication                                |
+| `DISCORD_GUILD_ID`                     | No        | Guild for configured-guild features; defaults to WM31                  |
+| `DISCORD_GATEWAY_DISABLED`             | No        | Use `true` for HTTP-only instances                                     |
+| `MINISAGO_CHATBOT_OWNER_USER_ID`       | Yes       | Sole owner of privileged routing and mutations                         |
+| `MINISAGO_CHATBOT_GUILD_IDS`           | No        | Comma-separated guilds whose members may use chat                      |
+| `MINISAGO_CHATBOT_CHANNEL_IDS`         | No        | Comma-separated channel exceptions                                     |
+| `MINISAGO_CHATBOT_ROLE_IDS`            | No        | Comma-separated roles that may mention the chatbot                     |
+| `MINISAGO_AMBIENT_REACTIONS_ENABLED`   | No        | Enable occasional ambient reactions                                    |
+| `MINISAGO_AMBIENT_ATTENTION_CHANCE`    | No        | Chance from 0 to 1 that a burst schedules evaluation                   |
+| `MINISAGO_AMBIENT_MAX_CHECKS_PER_HOUR` | No        | Hourly ambient model-call ceiling; defaults to 4                       |
+| `MINISAGO_REMINDER_STATE_FILE`         | No        | Persistent reminder state                                              |
+| `MINISAGO_GUILD_MEMORY_DIRECTORY`      | No        | Per-server Markdown memory and local Git history                       |
+| `MINISAGO_FEATURE_AVAILABILITY_FILE`   | No        | Persistent guild and channel feature policy                            |
+| `MINISAGO_FX_LAB_ENABLED`              | No        | Enable paper FX Lab and relay (default false; [setup](fx-lab.md))      |
+| `MINISAGO_FX_LAB_PATH`                 | No        | Persistent FX Lab SQLite journal and delivery state                    |
+| `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable minute monitoring and bounded intraday demo decisions           |
+| `MINISAGO_FX_LAB_CTRADER_*`            | FX Lab    | Demo identity, CLI socket or Open API credentials ([setup](fx-lab.md)) |
+| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement              |
+| `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                   |
+| `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                   |
+| `MINISAGO_MAC_BRIDGE_SECRET`           | Chatbot   | Authenticate the fixed Mac worker profile                              |
+| `MINISAGO_WORKER_BRIDGE_SECRET`        | Chatbot   | Authenticate the fixed Oracle worker profile                           |
+| `GITHUB_WEBHOOK_SECRET`                | PR bridge | Verify GitHub's `X-Hub-Signature-256`                                  |
+| `GITHUB_PR_THREAD_CHANNEL_ID`          | No        | Discord destination for PR review threads                              |
+| `GITHUB_PR_THREAD_STATE_FILE`          | No        | Persistent PR-to-thread mapping                                        |
+| `TOEFL_VOCAB_CHANNEL_ID`               | No        | Vocabulary destination; blank disables posting                         |
+| `TOEFL_VOCAB_TIME`                     | No        | Local `HH:MM` posting time                                             |
+| `TOEFL_VOCAB_TIMEZONE`                 | No        | IANA timezone for vocabulary posting                                   |
+| `TOEFL_VOCAB_STATE_FILE`               | No        | Persistent daily-send state                                            |
+| `GAMER_FORUM_*`                        | No        | Forum source, destination, schedule, reader, and state                 |
+| `LINK_READER_BASE_URL`                 | No        | Public page and Threads search reader (default `https://r.jina.ai/`)   |
+| `THREADS_SEARCH_READER_BASE_URL`       | No        | Legacy fallback when `LINK_READER_BASE_URL` is unset                   |
+| `X_POST_*`                             | No        | X feed source, destination, polling interval, and state                |
 
 Custom status initially defaults to `mini.sagocream.com`. Once a status is saved,
 it takes precedence over the environment default and survives restarts.

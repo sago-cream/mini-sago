@@ -18,6 +18,7 @@ export const readServiceSchema = {
 };
 export const writeServiceSchema = {
   service,
+  acknowledgeCrossServerVisibility: z.boolean().optional(),
   action: z.enum([
     "subscribe",
     "unsubscribe",
@@ -53,6 +54,7 @@ const feed = z.strictObject({
   checkIntervalMs: z.number().int().min(10000).max(86400000),
 });
 const schemas = {
+  fx_lab: z.strictObject({}),
   gamer_forum: forum,
   toefl_vocab: vocab,
   x_posts_primary: feed,
@@ -184,7 +186,10 @@ export class ManagedServices {
     return () => job.stop();
   }
 
-  handlers(resolveGuild: (channelId: string) => Promise<string>) {
+  handlers(
+    resolveGuild: (channelId: string) => Promise<string>,
+    request?: import("./api/request").DiscordRequest,
+  ) {
     return {
       read: ({ service, include = ["subscriptions"] }: ReadInput) => {
         const listing = formatManagedServices(this.store.list());
@@ -227,7 +232,13 @@ export class ManagedServices {
             }),
         };
       },
-      configure: async ({ service, action, channelId, config }: WriteInput) => {
+      configure: async ({
+        service,
+        action,
+        channelId,
+        config,
+        acknowledgeCrossServerVisibility,
+      }: WriteInput) => {
         const subscription = action === "subscribe" || action === "unsubscribe";
         if (
           subscription !== !!channelId ||
@@ -238,6 +249,18 @@ export class ManagedServices {
           );
         if (action === "subscribe") {
           const guildId = await resolveGuild(channelId!);
+          if (service === "fx_lab") {
+            if (!request)
+              throw new ServiceInputError("Discord verification required.");
+            const { prepareFxLabSubscription } =
+              await import("./fx-lab/channel");
+            await prepareFxLabSubscription(
+              request,
+              { guildId, channelId: channelId! },
+              this.store.destinations(service),
+              acknowledgeCrossServerVisibility,
+            );
+          }
           await this.store.configure({
             service,
             action,

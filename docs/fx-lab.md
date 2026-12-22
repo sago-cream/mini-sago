@@ -1,0 +1,354 @@
+# FX Lab (paper account and shared discussion)
+
+FX Lab is an optional ongoing experiment, not a financial service. MiniSago
+manages one dedicated cTrader **demo** broker account with USD 10,000 of virtual
+funds across all participating servers. The broker is the source of truth for
+positions, fills, balance, net asset value (NAV) and fees. There is no local
+trading simulator or fallback execution, no real money, and no live broker
+or funding API. cTrader broker demos model margin instruments; the host
+restricts gross foreign-currency exposure to well below virtual equity and
+does not open net short foreign-currency positions.
+
+## Set up a shared room
+
+1. In each participating server, create or choose one ordinary public text channel
+   dedicated to FX Lab. Everyone in the server must be able to view it; any explicit
+   View Channel denial, age restriction, DM, thread, forum, or private channel is
+   unsupported. MiniSago posts the sharing notice automatically on subscription.
+   No topic edit or Manage Channels permission is needed.
+2. Grant the bot View Channel, Send Messages, and Manage Webhooks in that
+   channel. The Message Content gateway intent is required for human chat.
+3. From another authorized channel or the owner's DM, ask MiniSago to subscribe
+   the exact channel ID to `fx_lab` and explicitly acknowledge that chat, names
+   and avatars will be visible in other participating servers. The existing
+   owner-only `configure_managed_service` tool takes:
+
+   ```json
+   {
+     "service": "fx_lab",
+     "action": "subscribe",
+     "channelId": "123456789012345678",
+     "acknowledgeCrossServerVisibility": true
+   }
+   ```
+
+   The host verifies the channel and posts a visibility notice before saving the
+   subscription. The room is limited to one channel per guild, ten guilds total.
+   There are no default subscriptions. Use `read_managed_services` to review
+   destinations; unsubscribe a channel before replacing it.
+
+4. Set `MINISAGO_FX_LAB_ENABLED=true` on the bot core and restart it with its
+   existing chat worker configured. This enables the shared room. The broker
+   must also be configured explicitly (below); without it, there are no model
+   research calls or trades. The managed job runs immediately on startup and
+   then every minute, with no work when no rooms are eligible.
+
+Use a different channel for bot requests, including /ask and management.
+FX Lab rooms are discussion-only so chat cannot steer the research process,
+invoke owner tools, or trigger orders. Research and broker result reports go
+to every eligible room.
+
+## Configure the cTrader demo account
+
+### Spotware CLI on Sago Cloud
+
+Use a dedicated demo-only cTrader ID. The CLI authenticates with the ID password,
+which can grant broader access than an account-scoped OAuth grant. Never link live
+accounts to this ID. No Open API approval is needed for this mode.
+
+1. Use a flat, active Spotware USD 10,000 hedged demo with 1:1 leverage.
+   Set `MINISAGO_FX_LAB_CTRADER_LOGIN` (login number) and
+   `MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID` (trader ID) on both core and CLI.
+2. On Sago Cloud, use a private environment file for Compose with those two
+   values, `MINISAGO_FX_LAB_CTRADER_CTID` (username),
+   `FX_CLI_PASSWORD_PATH` (absolute path to a separate mode 0600 password file),
+   and `FX_CLI_SOCKET_DIR=/var/lib/docker/volumes/sago_cloud_bot-core-state/_data/fx-lab-cli`.
+   Verify the volume mountpoint with `docker volume inspect sago_cloud_bot-core-state`.
+   Create just that subdirectory with mode 0700. Mount only the subdirectory
+   into the CLI. Avoid the tools socket directory shared with T3. Both it and the password
+   file must belong to UID 1000. Keep credentials outside the checkout.
+3. Set `MINISAGO_FX_LAB_CTRADER_SOCKET=/app/state/fx-lab-cli/ctrader.sock`
+   on core. The sidecar exposes only a Unix socket. Leave practice disabled
+   for the initial read-only check during market hours. From the release checkout
+   on the server, with FX_ENV pointing to the private Compose environment file, run
+
+   ```sh
+   docker compose --env-file "$FX_ENV" -f deploy/compose.fx-lab.yaml up -d --build
+   docker compose --env-file "$FX_ENV" -f deploy/compose.fx-lab.yaml exec -T fx-cli bun /app/fx-cli.js --check
+   ```
+
+4. After the check and room approval, set `MINISAGO_FX_LAB_PRACTICE_ENABLED=true`
+   on both services, recreate the CLI with the same Compose command and restart
+   core with the lab enabled. Socket failures stop processing without fallback.
+   Keep the CLI version and checksums pinned when rebuilding.
+
+Each operation verifies the selected demo. Read sessions are reused for up to
+an hour and expire after 150 seconds idle. Submissions use fresh sessions. CLI mode accepts one labelled position
+per pair and only whole-position reductions. It requests a one-pip market range
+on entry and checks price drift immediately before sending. Orders reconcile
+by opening label or closing position ID, time, side, pair and size. Reports use
+order IDs and position or closing commission. Unexpected net cash changes block
+operation, but offsetting manual transactions between snapshots may go undetected.
+Never trade manually or change funds on this account.
+
+### Alternative Open API configuration
+
+Leave the CLI socket unset for this mode. cTrader Open API supports broker-affiliated demo accounts and uses an
+[isolated demo endpoint](https://help.ctrader.com/open-api/proxies-endpoints/).
+For Taiwan, choose a cTrader-enabled broker that accepts your residence for
+demo registration; for example, IC Markets Global's
+[Traditional Chinese account guide](https://cdn.icmarkets.com/uploads/FSA/New_TradingView_UserGuide_TW.pdf)
+shows cTrader demo accounts. Confirm the broker's current eligibility, demo
+expiry and API terms. Do not open or fund a live account for this lab.
+
+1. Create a cTrader ID and use your chosen broker's cTrader web app to
+   [create a new demo account](https://help.ctrader.com/ctrader-web/trading-accounts/),
+   denominated in USD with **10,000 virtual dollars**, no positions, orders,
+   bonuses or trading history. Hedging and netting accounts are both supported;
+   MiniSago never holds opposing exposures. Choose the lowest available demo
+   leverage and a broker offering the four
+   standard pairs EURUSD, GBPUSD, USDJPY and USDCHF with ordinary FX volume
+   increments. No real money is required.
+2. [Register an Open API application](https://help.ctrader.com/open-api/api-application/)
+   in the cTrader Open API portal and wait for Spotware approval. Register a
+   redirect URI you control. Follow the official
+   [authorization flow](https://help.ctrader.com/open-api/account-authentication/)
+   with `scope=trading`, granting access to **only the dedicated demo account**.
+   Copy the short-lived authorization code from the registered redirect URL.
+   Do not use the Playground redirect for ongoing deployment.
+3. In a private environment file on the core host, configure the approved
+   app's client ID and secret, exact redirect URI, and the one-time code.
+   With the service disabled, run the one-time account authorization helper (no orders):
+
+   ```dotenv
+   MINISAGO_FX_LAB_CTRADER_CLIENT_ID= # approved Open API application
+   MINISAGO_FX_LAB_CTRADER_CLIENT_SECRET= # secret
+   MINISAGO_FX_LAB_CTRADER_REDIRECT_URI= # registered redirect URI
+   MINISAGO_FX_LAB_CTRADER_AUTH_CODE= # short-lived code
+   MINISAGO_FX_LAB_CTRADER_TOKEN_FILE=.data/fx-lab-ctrader-token.json
+   ```
+
+   ```bash
+   bun --env-file=.env.local scripts/fx-lab-ctrader-auth.ts
+   ```
+
+   The helper exchanges the code for credentials, verifies that the grant
+   contains exactly one demo trading account, and prints its **API account ID**
+   (not the login number). It saves the rotating tokens to the private file
+   without printing them or submitting any order. It refuses to overwrite an
+   existing token file. Remove the one-time code after use. Alternatively, an
+   operator who already exchanged the code can supply the initial
+   `MINISAGO_FX_LAB_CTRADER_REFRESH_TOKEN` to bootstrap the token file.
+
+4. Keep the client ID and secret on core; set the printed account ID and
+   absolute token-file path, then explicitly activate and restart:
+
+   ```dotenv
+   MINISAGO_FX_LAB_ENABLED=true
+   MINISAGO_FX_LAB_PRACTICE_ENABLED=true
+   MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID= # API ID, not login number
+   MINISAGO_FX_LAB_CTRADER_CLIENT_ID= # approved application
+   MINISAGO_FX_LAB_CTRADER_CLIENT_SECRET= # secret
+   MINISAGO_FX_LAB_CTRADER_TOKEN_FILE=/app/state/fx-lab-ctrader-token.json
+   ```
+
+   Before enabling the flags, you can perform a read-only readiness check
+   with the account ID and token file configured:
+
+   ```bash
+   bun --env-file=.env.local scripts/fx-lab-ctrader-auth.ts --check
+   ```
+
+   This verifies the flat USD balance, fresh quotes and broker minimum notionals,
+   without submitting orders or creating a journal. Run during trading hours.
+
+   The core automatically renews and atomically saves rotated access and refresh
+   tokens. The token file must persist across restarts, be mode 0600 and stay
+   out of Git, Discord, model context and ordinary state-backup exports. Keep
+   a separate secure credential backup or reauthorize if refresh fails. Do
+   not include the one-time code in the running core environment.
+
+The only Open API account endpoint is `wss://demo.ctraderapi.com:5036/` (JSON
+Open API); OAuth uses `https://openapi.ctrader.com/apps/token`. The bot has
+no live connection or configurable trading endpoint, and verifies the selected
+account is not live before authorization. It binds the journal to a hash of
+the validated account ID. Do not manually trade or add/remove virtual funds
+while the lab operates. Unexpected positions, pending orders, deposits,
+withdrawals, or account changes block trading. Review broker terms before
+broadcasting broker account summaries across servers.
+
+### Pausing and changing accounts
+
+If an earlier broker was ever activated, stop and audit that account manually;
+preserve its journal and configure a new database path for the new cTrader
+account. There is no automatic migration of balances, positions or orders.
+
+To pause research/orders while keeping chat running, set
+`MINISAGO_FX_LAB_PRACTICE_ENABLED=false` and restart. Disable
+`MINISAGO_FX_LAB_ENABLED` to pause the entire service. Existing demo positions
+remain open and broker-marked; pausing does not close positions or cancel orders.
+
+## Research and execution
+
+The lab fetches the [ECB 90-day reference-rate history](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml)
+over HTTPS, computes USD-per-unit cross rates for EUR, JPY, GBP and CHF, and
+compares the latest fixing with 5 and 20 previous observations. The
+[ECB reference-rate page](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+explains its working-day publication schedule. These marks are research data,
+not execution quotes.
+
+Every minute the core checks account identity, exposure, drawdown and broker
+quotes without calling a model. Overlapping checks are skipped. Failed account
+checks back off to 15 minutes. A missing ECB update delays research for 15
+minutes while account monitoring continues. These are sampled observations,
+so an alert cannot guarantee an exit or detect every price move.
+
+The core computes rolling 15-minute and hourly changes in USD per currency
+from broker midpoints. A missing sample within two minutes of the target
+leaves the signal unavailable. The first eligible check each UTC hour can
+request a decision. A move of at least 0.35% in any 15-minute return can
+trigger up to four additional reviews per UTC day. All decisions are at least
+15 minutes apart. Both schedules share one account across all rooms, with a
+maximum of 28 model requests per UTC day. No retries or catch-up calls.
+
+For context, the host reads the [Fed releases](https://www.federalreserve.gov/feeds/press_monetary.xml),
+[ECB press feed](https://www.ecb.europa.eu/rss/press.html) and
+[FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm).
+Only known release categories and dates enter research. Missing optional
+sources are omitted. The calendar does not imply a rate change.
+
+Reports and rationales use Traditional Chinese. Human messages retain their
+original language. The first routine hourly HOLD per UTC day, large moves,
+order outcomes and risk warnings are shared. Other holds stay in the journal.
+At the next monitoring cycle the core summarizes the previous UTC day and
+previous Monday-to-Monday week when observations exist. Summaries use
+first and last observed NAV and drawdown against the running peak. These
+statistics inform subsequent proposals without extra AI calls or changes
+to risk rules.
+
+For each eligible window with a verified account and fresh quotes,
+the core claims a research record and dispatches a single low-effort structured
+worker request (maximum 1,500 output tokens). The worker receives the ECB
+research and sanitized broker snapshot, including estimated minimum order
+notionals; it has no chat history, tools, browser, broker credentials or raw
+broker quotes. It proposes BUY or SELL with a
+currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
+currency, plus a short public rationale. It cannot set execution price, bypass
+risk controls, trade on chat requests, or submit orders. Future, regressed,
+invalid or more-than-one-UTC-calendar-day-old reference fixings block new
+research; unavailable market quotes or account checks also block dispatch.
+Worker failure or invalid output is HOLD; there are no repeated model calls
+for a claimed window and no historical catch-up orders.
+
+The core persists the proposal, refreshes practice account and bid/ask quotes,
+and independently sizes the allowed order. It submits at most one practice
+market order for that window, immediately after the proposal rather than
+assuming a fill at the ECB reference rate. The model's requested amount is a
+maximum, not a guaranteed fill. Host rules:
+
+- six order attempts per rolling 24 hours at most, spaced at least 30 minutes apart, including reductions and rejected submissions,
+- USD $1–$2,000 requested notional; round down to the broker-specific minimum,
+  maximum and step volume (cTrader protocol uses hundredths of a base unit).
+  The larger ceiling accommodates typical 1,000-base-unit FX orders; the 20%
+  exposure rule still limits the actual order. If no valid increment fits, HOLD;
+- new purchases limited to 20% of reserved capital per currency and 50% total,
+  using the lower of NAV, broker balance and $10,000, with a 1% reserve;
+- no new purchases if observed NAV is more than 10% below its observed
+  historical peak; sales only reduce existing positions;
+- EUR/USD and GBP/USD use long base positions; USD/JPY and USD/CHF use short
+  USD-base positions to express **long JPY/CHF exposure**, not short foreign
+  currency. Broker margin mechanics still apply; notional limits are intended
+  to avoid effective leverage (market movements may cause exposure drift).
+- both bid and ask must be timestamped live broker quotes no more than 60 seconds
+  old with a spread no wider than 0.5%. Open API opening orders are fill-or-kill
+  market-range orders with a 0.1% slippage limit. Reduction uses the broker
+  close-position operation on a specific existing position, which cannot
+  establish an opposing position but does not support a price bound. The
+  decision expires after five minutes. No replacement orders are submitted.
+
+The Open API provides actual practice order/deal IDs, filled notional,
+deal commission, closed gross P/L and swap, current balance and net unrealized
+P/L. Net balance change includes realized costs; equity is broker balance plus
+broker net unrealized P/L, not a simulated local ledger; its simulated
+execution can still differ from real trading. The lab publishes proposal and
+broker result separately and compares NAV with USD cash (no interest) and a
+cost-free passive 50% USD / 50% equal-weight FX reference index. The benchmark
+is an analytical comparison, not a separate simulator or tradable account.
+No raw broker quote feed or credentials are published.
+
+## Relay privacy and failure behavior
+
+Human text is mirrored with a dedicated bot-owned webhook, the author's
+display name (sanitized and truncated for Discord) and avatar, an FX relay suffix and a header identifying
+the origin server by name and ID. This is not the original Discord identity
+in the destination. No bot/webhook messages are relayed, no native mentions or
+link previews are sent; attachment files, stickers, polls and components are
+omitted, forwarded snapshots are skipped, and replies are plain text without
+quoted history. Edits and deletes are not propagated, including after leaving
+the lab. Do not post secrets or private material. Unsubscribe the room to stop new relays; old copies remain visible.
+
+Both source and destination eligibility are checked against Discord on every
+relay. The service does not relay DMs, private channels, external destinations,
+unregistered channels, or stale/replayed messages. It preserves source-channel
+ordering in a bounded in-memory queue (64 messages including up to four active
+channels); overloaded or stale queued messages may be skipped. The queue is not
+replayed after restart. Per-destination persistent delivery claims prevent echoes
+and duplicate delivery even after process restarts.
+Explicit rate-limit responses are retried by the existing Discord REST client;
+pre-send report verification failures retry on the next cycle, but
+ambiguous send failures are recorded and not replayed (Discord webhooks do not
+offer reliable exactly-once delivery). A failure in one room does not abort the
+others. Only the current report is published to a newly subscribed room, not
+historical chat or journal entries.
+
+## State and operations
+
+Keep `MINISAGO_FX_LAB_PATH` on the bot-core persistent volume (default
+`/app/state/fx-lab.sqlite` in production and `.data/fx-lab.sqlite` locally).
+The SQLite table `fx_marks` keeps 15 days of minute observations. Journal keys
+use UTC minutes (`YYYY-MM-DDTHH:mm`), separate from the ECB date. Earlier
+date-only keys remain readable. The SQLite database retains research decisions and broker snapshots in
+`practice_research`, and broker order intents, statuses, confirmed fill
+transactions and account snapshots in `broker_journal`. Any earlier local
+simulator `journal` table is retained as historical data only; no simulated
+cash, positions or proposals are migrated into the broker account.
+
+An order intent is committed before the single execution request. Opening
+orders use a deterministic CLI label or Open API client order ID. The close-position API does not
+accept a client order ID, so reductions are reconciled by a unique closing
+order matching position ID, direction, volume and submission window. The
+monitor verifies broker order history, deals and resulting positions;
+it never resubmits an uncertain order. Until an outstanding order is confirmed
+filled, cancelled or definitively rejected, all further research and submissions
+are paused. A crash before intent creation skips that window. An empty or
+incomplete history result is not proof that an order was never sent. Unexpected
+partial executions remain unresolved for manual review. If reconciliation remains
+unresolved, pause the service and audit the recorded order intent in the demo
+account and journal; do not clear the pending record unless broker history
+and positions confirm the outcome. Preserve the database and contact the
+operator to resolve unexpected state rather than resetting it.
+
+Delivery claims prevent duplicate reports and relay messages; relay claims
+expire after two days during active cycles. The existing subscriptions JSON
+stores channel IDs. The database contains practice account data and a hashed
+account binding, not credentials or chat bodies. OAuth tokens live in the separate private token file. Run one active core per
+bot token and database. Use SQLite's backup API or stop core and copy the
+database with its WAL state; include it in the deployment state-backup
+allowlist before enabling.
+
+Logs contain cycle progress, generic preflight errors and delivery errors,
+not API tokens, request/response bodies or account IDs. Read-only examples:
+
+```sql
+SELECT date, json_extract(record, '$.decision.action') AS action,
+       json_extract(record, '$.decision.notionalUsd') AS requested_usd
+FROM practice_research ORDER BY date DESC LIMIT 20;
+SELECT date, json_extract(record, '$.status') AS status,
+       json_extract(record, '$.snapshot.nav') AS nav,
+       json_extract(record, '$.intent.clientId') AS client_id
+FROM broker_journal ORDER BY date DESC LIMIT 20;
+```
+
+A successful report is a simulation snapshot only; it does not prove each relay
+succeeded. If a room loses permissions, restore the
+configuration before expecting further reports or messages.

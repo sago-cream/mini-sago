@@ -97,7 +97,7 @@ Instagram, X, Threads, and Facebook messages after their proxy succeeds. Embed L
 Manage Webhooks let those replacements retain the sender's display name and avatar
 while showing the improved social embed. Manage Webhooks also lets the
 [T3 relay](t3-coding.md) display the owner's name and avatar for text sent from
-T3. Thread permissions support review
+T3. Each opted-in [FX Lab room](fx-lab.md) also needs Manage Webhooks for cross-server chat. Thread permissions support review
 discussions. Add Reactions supports answer and ambient reactions. Connect and
 Speak let MiniSago join a member's voice channel and answer aloud. A private,
 persistent Whisper service transcribes speech. The configured Codex worker

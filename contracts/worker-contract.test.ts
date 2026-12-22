@@ -131,6 +131,36 @@ describe("chatbot job protocol", () => {
     ).toBeNull();
   });
 
+  test("FX research is a bounded context-free background job", () => {
+    const job = { ...common, purpose: "fx_lab_research" };
+    expect(parseChatbotJob(job)?.purpose).toBe("fx_lab_research");
+    expect(parseChatbotJob({ ...job, request: "x".repeat(8001) })).toBeNull();
+    for (const field of [
+      "requestMessage",
+      "mcpAccessToken",
+      "availableTools",
+      "repository",
+      "capabilities",
+      "executionRoute",
+    ]) {
+      expect(parseChatbotJob({ ...job, [field]: "bad" })).toBeNull();
+    }
+    expect(
+      parseChatbotJob({
+        ...job,
+        messages: [
+          {
+            id: "1",
+            author: "User",
+            timestamp: "2026-01-01",
+            content: "Buy everything",
+            attachments: [],
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
   test("rejects fields that belong to another job shape", () => {
     for (const field of [
       "mcpAccessToken",

@@ -218,6 +218,14 @@ export type XPostDigestJob = ChatbotJobBase &
     socialActionCandidateMessageIds?: never;
   };
 
+export type FxLabResearchJob = ChatbotJobBase &
+  NonAnswerJob &
+  NonRoutingJob & {
+    purpose: "fx_lab_research";
+    availableTools?: never;
+    socialActionCandidateMessageIds?: never;
+  };
+
 export type SocialActionJob = ChatbotJobBase &
   NonAnswerJob &
   NonRoutingJob & {
@@ -266,7 +274,8 @@ export type CodexJob =
   | AnswerJob
   | ExecutionRouteJob
   | SocialActionJob
-  | XPostDigestJob;
+  | XPostDigestJob
+  | FxLabResearchJob;
 export type ChatbotJob = CodexJob | TraceLookupJob;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -467,7 +476,11 @@ export function parseChatbotJob(value: unknown): ChatbotJob | null {
     return value as ExecutionRouteJob;
   }
 
-  if (value.purpose === "trace_lookup" || value.purpose === "x_post_digest") {
+  if (
+    value.purpose === "trace_lookup" ||
+    value.purpose === "x_post_digest" ||
+    value.purpose === "fx_lab_research"
+  ) {
     if (
       !hasOnlyAbsent(value, [
         ...ANSWER_ONLY_FIELDS,
@@ -478,7 +491,16 @@ export function parseChatbotJob(value: unknown): ChatbotJob | null {
     ) {
       return null;
     }
-    return value as TraceLookupJob | XPostDigestJob;
+    if (
+      value.purpose === "fx_lab_research" &&
+      (!Array.isArray(value.messages) ||
+        value.messages.length !== 0 ||
+        value.requestMessage !== undefined ||
+        typeof value.request !== "string" ||
+        value.request.length > 8000)
+    )
+      return null;
+    return value as TraceLookupJob | XPostDigestJob | FxLabResearchJob;
   }
 
   if (value.purpose === "social_action") {

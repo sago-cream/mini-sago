@@ -1,3 +1,5 @@
+import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
+
 import { handleHolodori } from "./holodori";
 import { ActiveTurns } from "../chatbot/active-turn";
 import { ChannelMirrors, registerMirrors } from "./channel-mirrors";
@@ -520,6 +522,14 @@ class InstagramGatewayClient implements VoiceGateway {
       if (this.latestMessages.size > 2000)
         this.latestMessages.delete(this.latestMessages.keys().next().value!);
       if (this.mirrors.isMirrorWebhook(message.webhook_id)) return;
+      if (isFxLabChannel(message.guild_id, message.channel_id)) {
+        queueFxLabMessage(
+          message,
+          this.discordRequest,
+          this.botUserId ?? undefined,
+        );
+        return;
+      }
       void this.mirrors.forward(message);
       // A native reply relayed on behalf of a human is authored by the bot.
       // Ignore Discord's implicit reply ping, preserving explicit mentions.
@@ -573,6 +583,24 @@ class InstagramGatewayClient implements VoiceGateway {
   private async handleInteractionCreate(
     interaction: DiscordApplicationCommandInteraction,
   ) {
+    if (isFxLabChannel(interaction.guild_id, interaction.channel_id)) {
+      await this.discordRequest(
+        `/interactions/${interaction.id}/${interaction.token}/callback`,
+        {
+          method: "POST",
+          authenticated: false,
+          body: {
+            type: 4,
+            data: {
+              content: "這裡是 FX Lab 跨服討論區，請到其他頻道使用指令。",
+              flags: 64,
+              allowed_mentions: { parse: [] },
+            },
+          },
+        },
+      ).catch(() => console.warn("FX Lab interaction response failed."));
+      return;
+    }
     try {
       if (
         await handleHolodori(

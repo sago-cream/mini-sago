@@ -1,3 +1,4 @@
+import { FX_DECISION_OUTPUT_SCHEMA } from "../../../contracts/fx-lab";
 import type { CodexJob } from "../../../contracts/worker-contract";
 import {
   X_POST_DIGEST_INSTRUCTIONS,
@@ -85,6 +86,14 @@ export function buildPromptPlan(
   developerPolicy?: string,
   macFileRoots: string[] = [],
 ): PromptPlan {
+  if (job.purpose === "fx_lab_research") {
+    return promptPlan(
+      job.purpose,
+      "You are MiniSago managing an educational broker practice FX account. Write the entire public rationale in natural Traditional Chinese (Taiwan). Evaluate only supplied ECB research, broker snapshot, intraday USD returns and official release metadata. Compare 15/60 minute momentum with longer trends. Missing returns are unknown. Release dates give no policy outcome or direction. Use previousDay and previousWeek to reassess turnover, costs and conviction without changing risk rules. No real money, tools, web browsing, chat history, or external requests. Propose one hold (currency null), buy, or sell of EUR, JPY, GBP or CHF. Choose notionalUsd as an integer USD amount from 1 to 2,000 for buys and sells; for hold use 0. Choose a smaller size when confidence or available exposure is limited. Respect the supplied estimated minimum order notional per currency; if the minimum cannot fit risk limits, hold. The host independently caps or rejects the proposal using fresh demo quotes, broker volume increments and position limits after your decision. Foreign-currency exposure is long-only; broker units for inverse USD pairs represent USD base units, not foreign units. The broker applies its own spreads, financing and fees. Prefer hold when evidence is weak or contradictory. Use the provided 5- and 20-fixing price changes and balances, clearly distinguish observations from forecasts. Give a concise public decision rationale (not private reasoning), citing relevant dates and numeric changes in Traditional Chinese; do not invent news or URLs. Return only the required JSON.",
+      "Choose the next practice-account action and size, and summarize the supporting evidence.",
+      JSON.stringify({ researchAndAccount: job.request }),
+    );
+  }
   if (job.purpose === "x_post_digest") {
     return promptPlan(
       job.purpose,
@@ -118,6 +127,7 @@ export function buildPromptPlan(
 }
 
 export function outputSchemaForJob(job: CodexJob) {
+  if (job.purpose === "fx_lab_research") return FX_DECISION_OUTPUT_SCHEMA;
   if (job.purpose === "x_post_digest") return X_POST_DIGEST_OUTPUT_SCHEMA;
   if (job.purpose === "execution_route") return EXECUTION_ROUTE_OUTPUT_SCHEMA;
   if (job.purpose === "social_action") return SOCIAL_ACTION_OUTPUT_SCHEMA;

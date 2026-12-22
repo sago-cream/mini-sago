@@ -1,0 +1,24 @@
+services:
+  fx-cli:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.fx-lab
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /home/bun:uid=1000,gid=1000,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      MINISAGO_FX_LAB_CTRADER_LOGIN: ${MINISAGO_FX_LAB_CTRADER_LOGIN:?}
+      MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID: ${MINISAGO_FX_LAB_CTRADER_ACCOUNT_ID:?}
+      MINISAGO_FX_LAB_CTRADER_CTID: ${MINISAGO_FX_LAB_CTRADER_CTID:?}
+      MINISAGO_FX_LAB_CTRADER_PASSWORD_FILE: /run/secrets/ctrader.pwd
+      MINISAGO_FX_LAB_CTRADER_SOCKET: /run/fx/ctrader.sock
+      MINISAGO_FX_LAB_PRACTICE_ENABLED: ${MINISAGO_FX_LAB_PRACTICE_ENABLED:-false}
+    volumes:
+      - ${FX_CLI_PASSWORD_PATH:?}:/run/secrets/ctrader.pwd:ro
+      - ${FX_CLI_SOCKET_DIR:?}:/run/fx

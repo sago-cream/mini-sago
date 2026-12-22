@@ -1,0 +1,51 @@
+import type { FxCurrency } from "../../../contracts/fx-lab";
+import type { FxPrices } from "./rates";
+
+export type BrokerSnapshot = {
+  observedAt: string;
+  nav: number;
+  balance: number;
+  unrealizedPl: number;
+  netBalanceChange: number;
+  openSwap: number;
+  openCommission: number;
+  grossUsd: number;
+  peakNav: number;
+  // Absolute broker base units, normalized to long foreign-currency exposure.
+  units: FxPrices;
+  minNotionalUsd: FxPrices;
+};
+export type BrokerIntent = {
+  clientId: string;
+  currency: FxCurrency;
+  instrument: string;
+  symbolId: number;
+  side: 1 | 2;
+  volume: number; // cTrader hundredths of a base unit
+  positionId?: number; // only for the broker's close-position operation
+  baseSlippagePrice: number;
+  slippageInPoints: number;
+  requestedUsd: number;
+  estimatedNotionalUsd: number;
+  expectedUnits: FxPrices;
+  submittedAt: string;
+};
+export type BrokerRecord = {
+  date: string;
+  status: "hold" | "skipped" | "pending" | "filled" | "cancelled" | "rejected";
+  reason: string;
+  observedAt: string;
+  snapshot?: BrokerSnapshot;
+  intent?: BrokerIntent;
+  transactionId?: string; // broker order ID
+  fill?: {
+    time: string;
+    volume: number;
+    vwap: number;
+    usdNotional: number;
+    dealIds: string[];
+    grossProfit: number;
+    commission: number;
+    swap: number;
+  };
+};

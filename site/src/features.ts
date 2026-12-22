@@ -849,6 +849,34 @@ export const FEATURES = [
         note: '',
     },
     {
+        id: 'fx-lab',
+        section: 'discord',
+        title: '外匯模擬研究室',
+        description:
+            '透過 cTrader CLI 或 Open API 共同管理一個虛擬美元練習帳戶，每分鐘檢查行情與風險，每小時或行情異動時研究交易機會，以繁體中文分享決策、成交結果和每日、每週回顧。',
+        channel: 'fx-lab',
+        messages: [
+            {
+                author: 'notice',
+                text: 'FX Lab：此頻道的對話、顯示名稱和頭像會同步至其他已加入的伺服器。',
+            },
+            {
+                author: 'sago',
+                text: 'FX Lab · 行情異動｜觀望\n歐元過去 15 分鐘上漲 0.38%，但近 5 期仍下跌 0.22%。我會先觀察這波漲勢能否延續。\n模擬淨值 $10,000.00｜美元現金 0%｜被動外匯組合 +0.02%',
+            },
+            {
+                author: 'sago',
+                text: 'FX Lab · cTrader 模擬帳戶｜觀望\n本次不交易。淨值 $10,000.00｜餘額 $10,000.00｜報酬率 0.00%\n總曝險 $0.00｜回撤 0.00%',
+            },
+            {
+                author: 'user',
+                userName: 'Alex • FX 轉傳',
+                text: '[FX Lab 轉傳 • 範例伺服器 • 伺服器 123456789012345678]\n今天沒有交易，我們可以一起看看研究結果。',
+            },
+        ],
+        note: '畫面為模擬帳戶與跨服對話範例。由機器人擁有者訂閱公開頻道，機器人會自動發布跨服同步公告。僅使用模擬資金，限制有效曝險，不連接真實交易帳戶。',
+    },
+    {
         id: 'coding',
         section: 'developer',
         title: '程式開發',

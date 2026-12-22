@@ -672,7 +672,7 @@ export async function prepareChatSession({
                 "Service destinations must be Discord server channels.",
               );
             return channel.guild_id;
-          }),
+          }, discordRequest),
         }
       : {}),
     ...(requesterUserId === accessConfig.ownerUserId
