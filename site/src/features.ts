@@ -571,10 +571,12 @@ export const FEATURES = [
         messages: [
             { author: 'user', text: '@迷你西米露 幫我記一筆 480 元的晚餐' },
             {
-                author: 'notice',
-                text: '**Settle Up · 新增支出**\n請檢查下列資料，確認後才會送出。',
+                author: 'sago',
+                heading: 'Settle Up · 新增支出',
+                text: '請檢查下列資料，確認後才會送出。\n用途：晚餐\n金額：480 TWD',
                 confirmation: { confirmLabel: '確認送出', cancelLabel: '取消' },
             },
+            { author: 'sago', text: 'Settle Up 已完成。', replaces: 1 },
         ],
         note: '僅原本提出請求的人可以確認送出。',
     },
