@@ -11,7 +11,7 @@ export const MANAGED_SERVICE_DEFINITIONS = {
   x_posts_thsottiaux: "@thsottiaux X subscription",
   x_posts_hololive_dreams: "@hololive_dreams X subscription",
   toefl_vocab: "Daily TOEFL vocabulary",
-  fx_lab: "FX Lab (cTrader demo account and cross-server chat)",
+  fx_lab: "FX Lab（cTrader 外匯模擬帳戶與跨服討論）",
 } as const;
 
 export type ManagedServiceId = keyof typeof MANAGED_SERVICE_DEFINITIONS;
@@ -150,9 +150,7 @@ function assertSnapshot(
         new Set(destinations.map((d) => d.channelId)).size !==
           destinations.length)
     )
-      throw new Error(
-        "FX Lab supports one channel per guild, up to ten guilds.",
-      );
+      throw new Error("FX Lab 每個伺服器限一個頻道，最多可加入十個伺服器。");
     snapshot.services[service] = destinations;
   }
   return snapshot as ServiceSubscriptionSnapshot;
@@ -258,7 +256,7 @@ export class ServiceSubscriptionStore {
             destinations.some((d) => d.guildId === input.guildId))
         )
           throw new Error(
-            "FX Lab supports one channel per guild, up to ten guilds. Unsubscribe the old channel first.",
+            "FX Lab 每個伺服器限一個頻道，最多可加入十個伺服器。請先取消訂閱舊頻道。",
           );
         destinations.push({
           guildId: input.guildId,

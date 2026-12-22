@@ -217,8 +217,8 @@ The Gateway also handles improved Instagram, X, Threads, and Facebook embeds, qu
 nudges, voice, and optional ambient reactions. Ambient messages are buffered;
 a delayed evaluation may add one validated reaction and never an unsolicited
 reply. Monitors and webhooks use persistent state to avoid duplicate delivery.
-FX Lab uses a single hourly core job and an isolated, owner-bound research
-worker purpose (one small structured proposal per ECB fixing). The core
+FX Lab uses one non-overlapping minute monitor and an isolated, owner-bound research
+worker purpose (one hourly proposal and up to four move-triggered reviews per UTC day). The core
 persists the research journal before dispatch, then sizes and submits a bounded demo order
 through a private Spotware CLI socket or the cTrader Open API demo endpoint. Broker-confirmed account state is authoritative;
 no local portfolio or live-trading endpoint exists. Order intent is durable before

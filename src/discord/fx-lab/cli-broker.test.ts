@@ -1,3 +1,4 @@
+import { FxLabStore } from "./store";
 import { expect, test } from "bun:test";
 import { verifyDemo, fingerprint } from "./cli-session";
 import { readMarket } from "./cli-market";
@@ -204,4 +205,45 @@ test("uncertain orders remain unresolved until uniquely and fully confirmed", as
     intent,
   );
   expect(result?.fill?.commission).toBe(-1);
+});
+
+test("intraday labels and rolling order limits survive a UTC day boundary", async () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const start = Date.parse("2026-12-22T23:00:00Z");
+    const attempt = (minutes: number) => {
+      const submittedAt = new Date(start + minutes * 60000).toISOString();
+      const date = submittedAt.slice(0, 16);
+      const orderIntent = {
+        ...intent,
+        submittedAt,
+        clientId:
+          "fxlab-" + fingerprint(id).slice(0, 12) + "-" + date.replace(":", ""),
+      };
+      const parsed = cliRequest.parse({
+        op: "submit",
+        intent: orderIntent,
+        peak: 10000,
+        balance: 10000,
+      });
+      expect(parsed.op).toBe("submit");
+      const record = {
+        date,
+        observedAt: submittedAt,
+        intent: orderIntent,
+        reason: "test",
+      };
+      const ok = store.claimBroker({ ...record, status: "pending" });
+      if (ok) store.resolveBroker({ ...record, status: "rejected" });
+      return ok;
+    };
+    expect(attempt(0)).toBe(true);
+    expect(attempt(29)).toBe(false);
+    for (let i = 1; i < 6; i++) expect(attempt(i * 30)).toBe(true);
+    expect(attempt(180)).toBe(false);
+    expect(attempt(1440)).toBe(true);
+    await market([{ ...position, label: intent.clientId + "T1200" }]);
+  } finally {
+    store.close();
+  }
 });

@@ -1,3 +1,4 @@
+import { cycleKey, type Mark } from "./intraday";
 import { createHash } from "node:crypto";
 import {
   FX_CURRENCIES,
@@ -558,7 +559,7 @@ export function planPracticeOrder(
   );
   if (buy && slippageInPoints < 1) return;
   return {
-    clientId: `fxlab-${fingerprint.slice(0, 12)}-${record.research.fixing.date}`,
+    clientId: `fxlab-${fingerprint.slice(0, 12)}-${cycleKey(record).replace(":", "")}`,
     currency: c,
     instrument: pair.instrument,
     symbolId: symbol.id,
@@ -626,10 +627,10 @@ export class PracticeAccount {
         status: order.status,
         reason:
           order.status === "filled"
-            ? "cTrader confirmed the practice fill."
+            ? "券商已確認模擬成交。"
             : order.status === "rejected"
-              ? "cTrader confirmed order rejection."
-              : "cTrader confirmed order cancellation or expiry.",
+              ? "券商已拒絕這筆模擬訂單。"
+              : "券商已確認訂單取消或失效。",
       };
       this.store.resolveBroker(resolved);
       return resolved;
@@ -639,12 +640,15 @@ export class PracticeAccount {
     }
   }
   async prepare(): Promise<BrokerSnapshot> {
+    return (await this.observe()).account;
+  }
+  async observe(): Promise<{ account: BrokerSnapshot; mark: Mark }> {
     this.checkBinding();
     if (this.store.pendingBrokerRecord())
       throw new Error("Unresolved practice order.");
     const previous =
       this.store.latestBrokerSnapshot() ?? this.store.latest()?.account;
-    const { snapshot } = await this.client.snapshot(previous, this.now);
+    const { snapshot, market } = await this.client.snapshot(previous, this.now);
     if (!previous) {
       if (
         Math.abs(snapshot.balance - INITIAL_USD) > 0.01 ||
@@ -661,22 +665,36 @@ export class PracticeAccount {
       );
     if (this.store.brokerBinding() !== this.client.fingerprint)
       throw new Error("Unbound practice account.");
-    return snapshot;
+    const at = +this.now();
+    snapshot.peakNav = Math.max(
+      snapshot.peakNav,
+      this.store.markBefore(at)?.peak ?? INITIAL_USD,
+    );
+    const prices = currencyMap((c) => {
+      const mid = (market[c].bid + market[c].ask) / 2;
+      return FX_PAIRS[c].direction === 1 ? mid : 1 / mid;
+    });
+    return {
+      account: snapshot,
+      mark: {
+        at,
+        prices,
+        nav: snapshot.nav,
+        peak: snapshot.peakNav,
+        gross: snapshot.grossUsd,
+      },
+    };
   }
   async execute(
     record: FxJournal,
     canSubmit: () => boolean,
   ): Promise<BrokerRecord> {
-    const date = record.research.fixing.date,
+    const date = cycleKey(record),
       observedAt = this.now().toISOString();
     const existing = this.store.brokerRecord(date);
     if (existing) return existing;
     const persisted = this.store.latest();
-    if (
-      !persisted ||
-      persisted.pending ||
-      persisted.research.fixing.date !== date
-    )
+    if (!persisted || persisted.pending || cycleKey(persisted) !== date)
       throw new Error("No finalized current research decision.");
     record = persisted;
     const skip = (
@@ -695,7 +713,7 @@ export class PracticeAccount {
       return this.store.brokerRecord(date) ?? result;
     };
     if (this.store.pendingBrokerRecord())
-      return skip("Unresolved prior practice order; no new order.");
+      return skip("前一筆訂單尚未確認，暫停下單。");
     let state: DemoMarketState, intent: BrokerIntent | undefined;
     try {
       this.checkBinding();
@@ -703,9 +721,7 @@ export class PracticeAccount {
         throw new Error("Unbound practice account.");
       state = await this.client.snapshot(record.account, this.now);
       if (!sameUnits(state.snapshot.units, record.account.units))
-        return skip(
-          "Practice positions changed since research; manual review required.",
-        );
+        return skip("研究後持倉發生變化，請人工核對。");
       intent = planPracticeOrder(
         record,
         state,
@@ -715,37 +731,35 @@ export class PracticeAccount {
       if (!intent)
         return skip(
           record.decision.action === "hold"
-            ? "No trade proposed."
-            : "Broker minimum volume, holdings or risk limit.",
+            ? "本次不交易。"
+            : "未符合最小交易量、持倉或風控限制。",
           state.snapshot,
           "hold",
         );
     } catch {
-      return skip(
-        "Practice account validation or fresh pricing unavailable; no order sent.",
-      );
+      return skip("帳戶或即時報價無法驗證，未下單。");
     }
-    if (!canSubmit())
-      return skip("Lab inactive before submission; no order.", state.snapshot);
+    if (!canSubmit()) return skip("服務已停用，本次未下單。", state.snapshot);
     const submissionTime = this.now();
     const age = submissionTime.getTime() - Date.parse(record.decidedAt ?? "");
     const fixingAge =
-      Date.parse(submissionTime.toISOString().slice(0, 10)) - Date.parse(date);
+      Date.parse(submissionTime.toISOString().slice(0, 10)) -
+      Date.parse(record.research.fixing.date);
     if (
       !Number.isFinite(age) ||
       age < 0 ||
       age > 5 * 60_000 ||
+      (record.signals &&
+        submissionTime.getTime() - Date.parse(record.observedAt) >
+          5 * 60_000) ||
       fixingAge < 0 ||
       fixingAge > DAY_MS
     )
-      return skip(
-        "Research decision expired before submission; no order.",
-        state.snapshot,
-      );
+      return skip("決策已過期，本次未下單。", state.snapshot);
     const pending: BrokerRecord = {
       date,
       status: "pending",
-      reason: "Practice order outcome unconfirmed; no replay.",
+      reason: "成交狀態尚待確認，不會重複下單。",
       observedAt,
       snapshot: state.snapshot,
       intent,
@@ -753,7 +767,7 @@ export class PracticeAccount {
     if (!this.store.claimBroker(pending))
       return (
         this.store.brokerRecord(date) ??
-        skip("Order already claimed or prior order unresolved.")
+        skip("已達交易頻率上限或有待確認訂單，不重複下單。")
       );
     try {
       await this.client.submit(intent);
@@ -770,7 +784,7 @@ export class PracticeAccount {
               ...pending,
               snapshot,
               status: "rejected",
-              reason: "Order rejected before execution.",
+              reason: "成交前未通過檢查，訂單已拒絕。",
             };
             this.store.resolveBroker(rejected);
             return rejected;
@@ -785,29 +799,38 @@ export class PracticeAccount {
 }
 
 export function formatPracticeReport(record: BrokerRecord) {
-  const snapshot = record.snapshot;
+  const s = record.snapshot,
+    i = record.intent,
+    f = record.fill;
+  const status = {
+    filled: "已成交",
+    hold: "觀望",
+    skipped: "未送單",
+    pending: "待確認",
+    cancelled: "已取消",
+    rejected: "已拒絕",
+  }[record.status];
   return [
-    `**FX Lab · cTrader demo · ${record.date}**`,
-    `**${record.status.toUpperCase()}** — ${record.reason}`,
-    ...(record.intent
+    `**FX Lab · cTrader 模擬帳戶｜${status}**　${record.reason}`,
+    ...(i
       ? [
-          `Order: ${record.intent.currency}, requested $${record.intent.requestedUsd.toFixed(2)} USD; sized $${record.intent.estimatedNotionalUsd.toFixed(2)} (estimate), ${record.intent.volume / 100} broker base units.`,
+          `${i.positionId ? "減碼" : "買入"} ${i.currency}｜提議上限 $${i.requestedUsd}，預估 $${i.estimatedNotionalUsd.toFixed(2)}，基礎貨幣 ${i.volume / 100} 單位`,
         ]
       : []),
-    ...(record.fill
+    ...(f
       ? [
-          `Confirmed fill: ${record.fill.time} · USD $${record.fill.usdNotional.toFixed(2)} notional · ${record.fill.dealIds.length ? "deal" : "position"} commission $${record.fill.commission.toFixed(2)} · closed gross P/L $${record.fill.grossProfit.toFixed(2)} · closed swap $${record.fill.swap.toFixed(2)}.`,
+          `${f.time} 成交 $${f.usdNotional.toFixed(2)}｜${f.dealIds.length ? "成交" : "部位"}佣金 $${f.commission.toFixed(2)}｜平倉毛損益 $${f.grossProfit.toFixed(2)}｜隔夜利息 $${f.swap.toFixed(2)}`,
         ]
       : []),
-    ...(snapshot
+    ...(s
       ? [
-          `Snapshot ${snapshot.observedAt}${record.status === "pending" ? " (before unconfirmed order)" : ""}`,
-          `Demo equity $${snapshot.nav.toFixed(2)} · balance $${snapshot.balance.toFixed(2)} · return ${((snapshot.nav / INITIAL_USD - 1) * 100).toFixed(2)}%`,
-          `Net unrealized P/L $${snapshot.unrealizedPl.toFixed(2)} · net balance change $${snapshot.netBalanceChange.toFixed(2)} · open swap $${snapshot.openSwap.toFixed(2)} · open commission $${snapshot.openCommission.toFixed(2)}`,
-          `Gross exposure $${snapshot.grossUsd.toFixed(2)} · drawdown ${((snapshot.nav / snapshot.peakNav - 1) * 100).toFixed(2)}%.`,
-          `Positions (base units): ${FX_CURRENCIES.map((c) => `${FX_PAIRS[c].instrument} ${snapshot.units[c] * FX_PAIRS[c].direction}`).join(" · ")}`,
+          `${s.observedAt}${record.status === "pending" ? "（下單前）" : ""}`,
+          `淨值 $${s.nav.toFixed(2)}｜餘額 $${s.balance.toFixed(2)}｜報酬率 ${((s.nav / INITIAL_USD - 1) * 100).toFixed(2)}%`,
+          `未實現淨損益 $${s.unrealizedPl.toFixed(2)}｜餘額變化 $${s.netBalanceChange.toFixed(2)}｜持倉利息 $${s.openSwap.toFixed(2)}｜持倉佣金 $${s.openCommission.toFixed(2)}`,
+          `總曝險 $${s.grossUsd.toFixed(2)}｜回撤 ${((1 - s.nav / s.peakNav) * 100).toFixed(2)}%`,
+          `持倉（基礎貨幣單位）｜${FX_CURRENCIES.map((c) => FX_PAIRS[c].instrument + " " + s.units[c] * FX_PAIRS[c].direction).join(" · ")}`,
         ]
       : []),
-    "Demo account only; no real funds. ECB is a research source, not the execution price.",
+    "僅使用模擬資金，金額以美元計。",
   ].join("\n");
 }

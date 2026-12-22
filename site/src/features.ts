@@ -853,7 +853,7 @@ export const FEATURES = [
         section: 'discord',
         title: '外匯模擬研究室',
         description:
-            '透過 cTrader CLI 或 Open API 共同管理一個虛擬美元練習帳戶，定期根據 ECB 匯率研究，自主決定交易金額，並公布券商確認的交易結果、持倉、費用與基準比較。',
+            '透過 cTrader CLI 或 Open API 共同管理一個虛擬美元練習帳戶，每分鐘檢查行情與風險，每小時或行情異動時研究交易機會，以繁體中文分享決策、成交結果和每日、每週回顧。',
         channel: 'fx-lab',
         messages: [
             {
@@ -862,19 +862,19 @@ export const FEATURES = [
             },
             {
                 author: 'sago',
-                text: 'FX Lab · cTrader demo · ECB research 2026-12-09\nPre-decision broker NAV $10,000.00 (+0.00%)\nBenchmarks: USD cash $10,000 (0%); passive reference basket $10,000.00 (+0.00%)\nResearch (USD per unit; change vs 2026-12-02 / 2026-11-11)\nEUR: 1.08800 · +0.22% / -2.22%\nProposal: HOLD\nProposal rationale: Research worker offline; no order.',
+                text: 'FX Lab · 行情異動｜觀望\n歐元過去 15 分鐘上漲 0.38%，但近 5 期仍下跌 0.22%。我會先觀察這波漲勢能否延續。\n模擬淨值 $10,000.00｜美元現金 0%｜被動外匯組合 +0.02%',
             },
             {
                 author: 'sago',
-                text: 'FX Lab · cTrader demo · 2026-12-09\nHOLD — No trade proposed.\nDemo equity $10,000.00 · balance $10,000.00 · return 0.00%\nGross exposure $0.00 · drawdown 0.00%.',
+                text: 'FX Lab · cTrader 模擬帳戶｜觀望\n本次不交易。淨值 $10,000.00｜餘額 $10,000.00｜報酬率 0.00%\n總曝險 $0.00｜回撤 0.00%',
             },
             {
                 author: 'user',
-                userName: 'Alex • FX relay',
-                text: '[FX Lab relay • Example Server • server 123456789012345678]\n今天沒有交易，我們可以一起看看研究結果。',
+                userName: 'Alex • FX 轉傳',
+                text: '[FX Lab 轉傳 • 範例伺服器 • 伺服器 123456789012345678]\n今天沒有交易，我們可以一起看看研究結果。',
             },
         ],
-        note: '畫面為模擬帳戶與跨服對話範例。需由管理者設定公開頻道與跨服同步公告、Bot 擁有者訂閱並由營運者啟用。僅透過券商練習 API 操作虛擬資金，限制有效曝險，不連接真實交易帳戶。',
+        note: '畫面為模擬帳戶與跨服對話範例。由機器人擁有者訂閱公開頻道，機器人會自動發布跨服同步公告。僅使用模擬資金，限制有效曝險，不連接真實交易帳戶。',
     },
     {
         id: 'coding',

@@ -1,3 +1,4 @@
+import type { Signals } from "./intraday";
 import type { FxDecision } from "../../../contracts/fx-lab";
 import { FX_CURRENCIES } from "../../../contracts/fx-lab";
 import type { BrokerSnapshot } from "./broker-types";
@@ -12,6 +13,7 @@ export const hold = (rationale: string): FxDecision => ({
 });
 export type FxJournal = {
   version: 2;
+  signals?: Signals;
   research: ReturnType<typeof researchRates>;
   observedAt: string;
   account: BrokerSnapshot;
@@ -48,7 +50,7 @@ export function researchAccount(
     account,
     baseline,
     benchmark,
-    decision: hold("Decision interrupted or unavailable; no order."),
+    decision: hold("研究中斷或暫時無法取得結果，本次不下單。"),
     pending: true,
   };
 }

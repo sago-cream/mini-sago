@@ -1,3 +1,11 @@
+import {
+  cycleKey,
+  drawdown,
+  MINUTE,
+  type Mark,
+  type Signals,
+  type Review,
+} from "./intraday";
 import { getServiceSubscriptionStore } from "../service-subscriptions";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import { Database } from "bun:sqlite";
@@ -33,6 +41,7 @@ export class FxLabStore {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS fx_marks (at INTEGER PRIMARY KEY, record TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS practice_research (date TEXT PRIMARY KEY, record TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_binding (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_journal (date TEXT PRIMARY KEY, record TEXT NOT NULL);
@@ -56,16 +65,96 @@ export class FxLabStore {
     record.decision = fxDecisionSchema.parse(record.decision);
     return record;
   }
-  begin(history: FxFixing[], now: Date, account: BrokerSnapshot) {
+  mark(mark: Mark) {
+    this.db.run("INSERT OR IGNORE INTO fx_marks VALUES (?,?)", [
+      mark.at,
+      JSON.stringify(mark),
+    ]);
+    this.db.run("DELETE FROM fx_marks WHERE at < ?", [mark.at - 15 * 86400000]);
+  }
+  markBefore(at: number): Mark | undefined {
+    const row = this.db
+      .query<
+        { record: string },
+        [number]
+      >("SELECT record FROM fx_marks WHERE at<=? ORDER BY at DESC LIMIT 1")
+      .get(at);
+    return row ? JSON.parse(row.record) : undefined;
+  }
+  moveCount(day: string) {
+    return this.db
+      .query<
+        { n: number },
+        [string]
+      >("SELECT count(*) n FROM practice_research WHERE date LIKE ? AND json_extract(record,'$.signals.trigger')='move'")
+      .get(day + "%")!.n;
+  }
+  private reviews = new Map<string, Review | undefined>();
+  review(from: string, until: string): Review | undefined {
+    const key = from + "/" + until;
+    if (this.reviews.has(key)) return this.reviews.get(key);
+    const result = this.summarize(from, until);
+    if (this.reviews.size >= 4) this.reviews.clear();
+    this.reviews.set(key, result);
+    return result;
+  }
+  private summarize(from: string, until: string): Review | undefined {
+    const marks = this.db
+      .query<{ record: string }, [number, number]>(
+        "SELECT record FROM fx_marks WHERE at>=? AND at<? ORDER BY at",
+      )
+      .all(Date.parse(from), Date.parse(until))
+      .map((row) => JSON.parse(row.record) as Mark);
+    if (!marks.length) return;
+    const rows = this.db
+      .query<
+        { status: string },
+        [string, string]
+      >("SELECT json_extract(record,'$.status') status FROM broker_journal WHERE date>=? AND date<?")
+      .all(from, until);
+    return {
+      from,
+      until,
+      startNav: marks[0]!.nav,
+      endNav: marks.at(-1)!.nav,
+      decisions: rows.length,
+      holds: rows.filter((r) => r.status === "hold").length,
+      fills: rows.filter((r) => r.status === "filled").length,
+      worstDrawdownPct: Math.max(...marks.map(drawdown)),
+    };
+  }
+  begin(
+    history: FxFixing[],
+    now: Date,
+    account: BrokerSnapshot,
+    signals?: Signals,
+  ) {
     return this.db
       .transaction(() => {
         validateFreshFixing(history[0]!, now);
         const previous = this.latest();
-        if (previous && previous.research.fixing.date >= history[0]!.date)
+        const key = signals?.key ?? history[0]!.date;
+        if (
+          previous &&
+          (cycleKey(previous) >= key ||
+            previous.research.fixing.date > history[0]!.date)
+        )
+          return;
+        if (
+          signals &&
+          (key !== now.toISOString().slice(0, 16) ||
+            (previous &&
+              (+now - Date.parse(previous.observedAt) < 15 * MINUTE ||
+                (signals.trigger === "hourly" &&
+                  previous.observedAt.slice(0, 13) === key.slice(0, 13)))) ||
+            (signals.trigger === "move" &&
+              this.moveCount(key.slice(0, 10)) >= 4))
+        )
           return undefined;
         const record = researchAccount(previous, history, now, account);
+        record.signals = signals;
         this.db.run("INSERT INTO practice_research VALUES (?, ?)", [
-          history[0]!.date,
+          key,
           JSON.stringify(record),
         ]);
         return record;
@@ -76,8 +165,7 @@ export class FxLabStore {
     return this.db
       .transaction(() => {
         const record = this.latest();
-        if (!record?.pending || record.research.fixing.date !== date)
-          return undefined;
+        if (!record?.pending || cycleKey(record) !== date) return undefined;
         record.decision = fxDecisionSchema.parse(decision);
         record.decidedAt = now.toISOString();
         record.pending = false;
@@ -136,6 +224,21 @@ export class FxLabStore {
       .transaction(() => {
         if (record.status === "pending" && this.pendingBrokerRecord())
           return false;
+        if (record.status === "pending" && record.intent) {
+          const at = Date.parse(record.intent.submittedAt);
+          const recent = this.db
+            .query<
+              { submitted: string },
+              [string]
+            >("SELECT json_extract(record,'$.intent.submittedAt') submitted FROM broker_journal WHERE date>=? AND json_extract(record,'$.intent') IS NOT NULL")
+            .all(new Date(at - 86400000).toISOString().slice(0, 10));
+          if (
+            recent.some((r) => at - Date.parse(r.submitted) < 30 * MINUTE) ||
+            recent.filter((r) => at - Date.parse(r.submitted) < 86400000)
+              .length >= 6
+          )
+            return false;
+        }
         return (
           this.db.run("INSERT OR IGNORE INTO broker_journal VALUES (?, ?)", [
             record.date,

@@ -656,6 +656,7 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       expect(body.max_output_tokens).toBe(1500);
       expect(body.reasoning.effort).toBe("low");
       expect(body.instructions).toContain("broker practice FX account");
+      expect(body.instructions).toContain("Traditional Chinese");
       expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(2000);
       expect(JSON.stringify(body.input)).toContain("2026-06-25");
       return streamResponse(answer(JSON.stringify(decision)));
@@ -681,6 +682,18 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
     runCodexJob({ ...job, requesterUserId: "community-user" }, options),
   ).rejects.toThrow("background");
   expect(calls).toBe(1);
+  let failed = 0;
+  const unavailable = new OpenAI({
+    apiKey: "test-key",
+    fetch: async () => {
+      failed++;
+      return new Response("unavailable", { status: 503 });
+    },
+  });
+  await expect(
+    runCodexJob(job, { ...options, chatClient: unavailable }),
+  ).rejects.toThrow();
+  expect(failed).toBe(1);
 });
 
 test("discovers servers concurrently and publishes complete tool sets in configured order", async () => {

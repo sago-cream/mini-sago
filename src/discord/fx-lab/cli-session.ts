@@ -50,13 +50,7 @@ export function verifyDemo(result: unknown, id: CliIdentity) {
     throw Error("Demo identity mismatch");
 }
 export type CliCommand = (line: string) => Promise<unknown>;
-// Each operation gets a short-lived CLI process. Verify the selected account
-// before accepting any commands, including on retries and reconciliation.
-export async function session<T>(
-  id: CliIdentity,
-  run: (command: CliCommand) => Promise<T>,
-  label?: string,
-) {
+function openSession(id: CliIdentity, label?: string) {
   const ctid = process.env.MINISAGO_FX_LAB_CTRADER_CTID;
   const file = process.env.MINISAGO_FX_LAB_CTRADER_PASSWORD_FILE;
   if (!ctid || !file || !statSync(file).isFile() || statSync(file).mode & 0o077)
@@ -81,7 +75,7 @@ export async function session<T>(
       },
     },
   );
-  const timer = setTimeout(() => child.kill("SIGKILL"), 55000);
+
   const lines = createInterface({ input: child.stdout })[
     Symbol.asyncIterator
   ]();
@@ -111,13 +105,58 @@ export async function session<T>(
       if (part === "}") return JSON.parse(json);
     }
   };
+  return {
+    command,
+    login: id.login,
+    traderId: id.traderId,
+    started: Date.now(),
+    alive: () => !failed && child.exitCode === null && !child.killed,
+    stop: () => {
+      child.stdin.end();
+      child.kill("SIGKILL");
+    },
+  };
+}
+
+// The Unix service serializes operations. Reuse only a read-only snapshot
+// session. Order commands always start in a fresh independently checked process.
+let reader: ReturnType<typeof openSession> | undefined;
+let idle: ReturnType<typeof setTimeout> | undefined;
+export async function session<T>(
+  id: CliIdentity,
+  run: (command: CliCommand) => Promise<T>,
+  label?: string,
+  reuse = false,
+) {
+  clearTimeout(idle);
+  if (
+    reader &&
+    (!reuse ||
+      !reader.alive() ||
+      reader.login !== id.login ||
+      reader.traderId !== id.traderId ||
+      Date.now() - reader.started >= 3600000)
+  ) {
+    reader.stop();
+    reader = undefined;
+  }
+  const cli = reader ?? openSession(id, label);
+  reader = undefined;
+  const timer = setTimeout(cli.stop, 55000);
   try {
-    verifyDemo(await command("accounts"), id);
-    return await run(command);
+    verifyDemo(await cli.command("accounts"), id);
+    const result = await run(cli.command);
+    if (reuse && cli.alive()) {
+      reader = cli;
+      idle = setTimeout(() => {
+        cli.stop();
+        reader = undefined;
+      }, 150000);
+    }
+    return result;
   } finally {
     clearTimeout(timer);
-    child.stdin.end();
-    child.kill("SIGKILL");
+    if (!reader) cli.stop();
   }
 }
 

@@ -40,8 +40,8 @@ does not open net short foreign-currency positions.
 4. Set `MINISAGO_FX_LAB_ENABLED=true` on the bot core and restart it with its
    existing chat worker configured. This enables the shared room. The broker
    must also be configured explicitly (below); without it, there are no model
-   research calls or trades. The hourly cycle runs immediately on startup and
-   then hourly, with no work when no rooms are eligible.
+   research calls or trades. The managed job runs immediately on startup and
+   then every minute, with no work when no rooms are eligible.
 
 Use a different channel for bot requests, including /ask and management.
 FX Lab rooms are discussion-only so chat cannot steer the research process,
@@ -82,7 +82,8 @@ accounts to this ID. No Open API approval is needed for this mode.
    core with the lab enabled. Socket failures stop processing without fallback.
    Keep the CLI version and checksums pinned when rebuilding.
 
-Each session verifies the selected demo. CLI mode accepts one labelled position
+Each operation verifies the selected demo. Read sessions are reused for up to
+an hour and expire after 150 seconds idle. Submissions use fresh sessions. CLI mode accepts one labelled position
 per pair and only whole-position reductions. It requests a one-pip market range
 on entry and checks price drift immediately before sending. Orders reconcile
 by opening label or closing position ID, time, side, pair and size. Reports use
@@ -196,7 +197,36 @@ compares the latest fixing with 5 and 20 previous observations. The
 explains its working-day publication schedule. These marks are research data,
 not execution quotes.
 
-For each new fixing with a verified broker account and fresh market quotes,
+Every minute the core checks account identity, exposure, drawdown and broker
+quotes without calling a model. Overlapping checks are skipped. Failed account
+checks back off to 15 minutes. A missing ECB update delays research for 15
+minutes while account monitoring continues. These are sampled observations,
+so an alert cannot guarantee an exit or detect every price move.
+
+The core computes rolling 15-minute and hourly changes in USD per currency
+from broker midpoints. A missing sample within two minutes of the target
+leaves the signal unavailable. The first eligible check each UTC hour can
+request a decision. A move of at least 0.35% in any 15-minute return can
+trigger up to four additional reviews per UTC day. All decisions are at least
+15 minutes apart. Both schedules share one account across all rooms, with a
+maximum of 28 model requests per UTC day. No retries or catch-up calls.
+
+For context, the host reads the [Fed releases](https://www.federalreserve.gov/feeds/press_monetary.xml),
+[ECB press feed](https://www.ecb.europa.eu/rss/press.html) and
+[FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm).
+Only known release categories and dates enter research. Missing optional
+sources are omitted. The calendar does not imply a rate change.
+
+Reports and rationales use Traditional Chinese. Human messages retain their
+original language. The first routine hourly HOLD per UTC day, large moves,
+order outcomes and risk warnings are shared. Other holds stay in the journal.
+At the next monitoring cycle the core summarizes the previous UTC day and
+previous Monday-to-Monday week when observations exist. Summaries use
+first and last observed NAV and drawdown against the running peak. These
+statistics inform subsequent proposals without extra AI calls or changes
+to risk rules.
+
+For each eligible window with a verified account and fresh quotes,
 the core claims a research record and dispatches a single low-effort structured
 worker request (maximum 1,500 output tokens). The worker receives the ECB
 research and sanitized broker snapshot, including estimated minimum order
@@ -208,14 +238,15 @@ risk controls, trade on chat requests, or submit orders. Future, regressed,
 invalid or more-than-one-UTC-calendar-day-old reference fixings block new
 research; unavailable market quotes or account checks also block dispatch.
 Worker failure or invalid output is HOLD; there are no repeated model calls
-for a claimed fixing and no historical catch-up orders.
+for a claimed window and no historical catch-up orders.
 
 The core persists the proposal, refreshes practice account and bid/ask quotes,
 and independently sizes the allowed order. It submits at most one practice
-market order for that fixing, immediately after the proposal rather than
+market order for that window, immediately after the proposal rather than
 assuming a fill at the ECB reference rate. The model's requested amount is a
 maximum, not a guaranteed fill. Host rules:
 
+- six order attempts per rolling 24 hours at most, spaced at least 30 minutes apart, including reductions and rejected submissions,
 - USD $1–$2,000 requested notional; round down to the broker-specific minimum,
   maximum and step volume (cTrader protocol uses hundredths of a base unit).
   The larger ceiling accommodates typical 1,000-base-unit FX orders; the 20%
@@ -264,7 +295,7 @@ channels); overloaded or stale queued messages may be skipped. The queue is not
 replayed after restart. Per-destination persistent delivery claims prevent echoes
 and duplicate delivery even after process restarts.
 Explicit rate-limit responses are retried by the existing Discord REST client;
-pre-send report verification failures retry on the next hourly cycle, but
+pre-send report verification failures retry on the next cycle, but
 ambiguous send failures are recorded and not replayed (Discord webhooks do not
 offer reliable exactly-once delivery). A failure in one room does not abort the
 others. Only the current report is published to a newly subscribed room, not
@@ -274,7 +305,9 @@ historical chat or journal entries.
 
 Keep `MINISAGO_FX_LAB_PATH` on the bot-core persistent volume (default
 `/app/state/fx-lab.sqlite` in production and `.data/fx-lab.sqlite` locally).
-The SQLite database retains research decisions and broker snapshots in
+The SQLite table `fx_marks` keeps 15 days of minute observations. Journal keys
+use UTC minutes (`YYYY-MM-DDTHH:mm`), separate from the ECB date. Earlier
+date-only keys remain readable. The SQLite database retains research decisions and broker snapshots in
 `practice_research`, and broker order intents, statuses, confirmed fill
 transactions and account snapshots in `broker_journal`. Any earlier local
 simulator `journal` table is retained as historical data only; no simulated
@@ -284,10 +317,10 @@ An order intent is committed before the single execution request. Opening
 orders use a deterministic CLI label or Open API client order ID. The close-position API does not
 accept a client order ID, so reductions are reconciled by a unique closing
 order matching position ID, direction, volume and submission window. The
-hourly cycle verifies broker order history, deals and resulting positions;
+monitor verifies broker order history, deals and resulting positions;
 it never resubmits an uncertain order. Until an outstanding order is confirmed
 filled, cancelled or definitively rejected, all further research and submissions
-are paused. A crash before intent creation skips that fixing. An empty or
+are paused. A crash before intent creation skips that window. An empty or
 incomplete history result is not proof that an order was never sent. Unexpected
 partial executions remain unresolved for manual review. If reconciliation remains
 unresolved, pause the service and audit the recorded order intent in the demo

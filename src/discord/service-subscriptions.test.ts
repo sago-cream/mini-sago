@@ -95,7 +95,7 @@ describe("service subscriptions", () => {
     await store.configure(input);
     await expect(
       store.configure({ ...input, channelId: "323456789012345678" }),
-    ).rejects.toThrow("one channel per guild");
+    ).rejects.toThrow("每個伺服器限一個頻道");
     expect(
       new ServiceSubscriptionStore(filePath, {}).destinations("fx_lab"),
     ).toEqual([{ guildId: input.guildId, channelId: input.channelId }]);

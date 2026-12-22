@@ -461,7 +461,9 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
       localTools,
       webSearch:
         job.purpose !== "x_post_digest" && job.purpose !== "fx_lab_research",
-      ...(job.purpose === "fx_lab_research" ? { maxOutputTokens: 1500 } : {}),
+      ...(job.purpose === "fx_lab_research"
+        ? { maxOutputTokens: 1500, singleAttempt: true }
+        : {}),
       onTextDelta:
         job.purpose === "answer" && job.streamReply
           ? (delta) => replyParser.push(delta)

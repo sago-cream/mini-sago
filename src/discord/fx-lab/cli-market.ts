@@ -46,7 +46,7 @@ const positionSchema = z.object({
   volume: integer,
   tradeSide: z.string(),
   openTime: z.iso.datetime({ offset: true }),
-  label: z.string().regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}$/),
+  label: z.string().regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}(?:T\d{4})?$/),
   commission: z.number(),
   swap: z.number(),
   stopLoss: z.null(),

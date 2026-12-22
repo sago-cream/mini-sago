@@ -44,7 +44,7 @@ const buy: FxDecision = {
   action: "buy",
   currency: "EUR",
   notionalUsd: 1800,
-  rationale: "Test decision",
+  rationale: "測試決策",
 };
 const market = (time: Date): DemoMarketState["market"] => {
   const common = {
@@ -476,7 +476,7 @@ describe("cTrader demo-only FX Lab", () => {
         timeInForce: 4,
         label: "minisago-fx-lab",
       });
-      const result = store.brokerRecord("2026-06-25")!;
+      const result = store.brokerRecord("2026-06-25T17:00")!;
       expect(result.status).toBe("filled");
       expect(result.fill).toMatchObject({
         volume: 100_000,
@@ -487,7 +487,7 @@ describe("cTrader demo-only FX Lab", () => {
       expect(result.snapshot?.units.EUR).toBe(1000);
       expect(store.latest()?.decision.notionalUsd).toBe(1800);
       expect(messages).toHaveLength(2);
-      expect(messages.join("\n")).toContain("FILLED");
+      expect(messages.join("\n")).toContain("已成交");
       expect(messages.join("\n")).not.toContain(config.clientSecret);
     } finally {
       broker.close();
@@ -622,7 +622,7 @@ describe("cTrader demo-only FX Lab", () => {
       const expired = store.finish("2026-06-25", buy, clock())!;
       time = new Date("2026-06-25T17:06:00Z");
       expect((await broker.execute(expired, () => true)).reason).toContain(
-        "expired",
+        "已過期",
       );
       expect(fixture.requests.filter((r) => r.type === 2106)).toHaveLength(0);
       time = new Date("2026-06-26T17:00:00Z");

@@ -47,6 +47,7 @@ type ChatOptions = {
   localTools?: ChatLocalTool[];
   webSearch?: boolean;
   maxOutputTokens?: number;
+  singleAttempt?: boolean;
 
   onInputTokens?: (tokens: number) => void;
   onTextDelta?: (delta: string) => void;
@@ -124,7 +125,11 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
       });
     }
     const input: ResponseInput = [{ role: "user", content }];
-    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    for (
+      let round = 0;
+      round < (options.singleAttempt ? 1 : MAX_TOOL_ROUNDS);
+      round++
+    ) {
       options.signal?.throwIfAborted();
       const stream = openai.responses.stream(
         {
@@ -152,7 +157,10 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
             },
           },
         },
-        { signal: options.signal },
+        {
+          signal: options.signal,
+          ...(options.singleAttempt ? { maxRetries: 0 } : {}),
+        },
       );
       stream.on("response.output_text.delta", (event) =>
         options.onTextDelta?.(event.delta),

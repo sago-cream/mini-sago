@@ -24,7 +24,9 @@ const integer = z.number().int().safe().positive();
 const amount = z.number().finite();
 const units = z.record(z.enum(FX_CURRENCIES), amount.nonnegative());
 const intentSchema = z.object({
-  clientId: z.string().regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}$/),
+  clientId: z
+    .string()
+    .regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}(?:T\d{4})?$/),
   currency: z.enum(FX_CURRENCIES),
   side: z.union([z.literal(1), z.literal(2)]),
   instrument: z.string(),
@@ -238,7 +240,7 @@ export async function lookup(
 
 export async function operate(id: CliIdentity, request: CliRequest) {
   if (request.op === "snapshot")
-    return session(id, (cmd) => readMarket(cmd, id));
+    return session(id, (cmd) => readMarket(cmd, id), undefined, true);
   const intent = request.intent;
   if (
     !intent.clientId.startsWith("fxlab-" + fingerprint(id).slice(0, 12) + "-")

@@ -96,7 +96,7 @@ suppressed, and attachment files are not copied. The dedicated webhook must
 belong to the bot. Display names and avatars are shared with origin labels;
 the copied messages remain in Discord if the original is edited or deleted.
 The lab database keeps only delivery IDs/status, not chat text or webhook
-tokens. The isolated research job receives public numeric rate observations
+tokens. The isolated research job receives numeric rate changes, allowlisted release categories, dates, performance summaries
 and sanitized practice account snapshots, never messages, credentials or privileged tools.
 The Spotware CLI service holds a private demo-only ID password and verifies the selected demo before each operation. Only core should access its private Unix socket. Never link a live account to this ID. In Open API mode the core holds cTrader app credentials and rotating tokens in a private
 file separate from the journal. OAuth uses the fixed HTTPS token endpoint without

@@ -592,8 +592,7 @@ class InstagramGatewayClient implements VoiceGateway {
           body: {
             type: 4,
             data: {
-              content:
-                "FX Lab is a shared discussion room. Use another channel for commands.",
+              content: "這裡是 FX Lab 跨服討論區，請到其他頻道使用指令。",
               flags: 64,
               allowed_mentions: { parse: [] },
             },

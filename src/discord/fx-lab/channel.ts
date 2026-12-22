@@ -14,7 +14,7 @@ import { getSocialProxyIdentity } from "../social/social-proxy";
 const VIEW_CHANNEL = 1n << 10n;
 const WEBHOOK_NAME = "MiniSago FX Lab relay";
 export const FX_LAB_NOTICE =
-  "**FX Lab • Shared cross-server room**\nThis channel is for a fictional USD paper account. When FX Lab is enabled, human messages, display names and avatars are copied to every opted-in server. Do not share private information here. Attachments, forwarded messages and edits/deletions are not copied; removing the original does not remove copies. No real trading or chat-controlled orders. Use another channel for bot commands.";
+  "**FX Lab｜跨伺服器公開討論區**\n這裡使用模擬美元帳戶。啟用後，訊息、顯示名稱和頭像會同步到所有參與的伺服器，請勿分享個資或機密。附件、轉傳、編輯和刪除不會同步，刪除原文也不會移除副本。聊天不會觸發交易，請在其他頻道使用機器人指令。";
 const safeMentions = { parse: [] as string[], replied_user: false };
 export function isFxLabChannel(guildId?: string, channelId?: string) {
   return Boolean(
@@ -44,9 +44,7 @@ export async function verifyPublicChannel(
     channel.nsfw ||
     !Array.isArray(channel.permission_overwrites)
   )
-    throw new Error(
-      "FX Lab requires a public, non-age-restricted guild text channel.",
-    );
+    throw new Error("FX Lab 需要公開且未設年齡限制的伺服器文字頻道。");
   const roles = await request<DiscordPermissionRole[]>(
     `/guilds/${destination.guildId}/roles`,
   );
@@ -63,7 +61,7 @@ export async function verifyPublicChannel(
       Boolean(BigInt(overwrite.deny) & VIEW_CHANNEL),
     )
   )
-    throw new Error("FX Lab does not relay to or from restricted channels.");
+    throw new Error("FX Lab 不會在限制存取的頻道轉傳訊息。");
 }
 
 export async function announceFxLab(
@@ -84,9 +82,7 @@ export async function prepareFxLabSubscription(
   acknowledged?: boolean,
 ) {
   if (acknowledged !== true)
-    throw new Error(
-      "FX Lab mirrors messages, names and avatars across servers. Explicit owner acknowledgement is required.",
-    );
+    throw new Error("FX Lab 會跨服同步訊息、名稱及頭像，須由擁有者明確同意。");
   if (
     destinations.some(
       (d) =>
@@ -94,15 +90,13 @@ export async function prepareFxLabSubscription(
         d.channelId !== destination.channelId,
     )
   )
-    throw new Error(
-      "Unsubscribe the existing FX Lab channel in that server first.",
-    );
+    throw new Error("請先取消訂閱該伺服器原有的 FX Lab 頻道。");
   if (destinations.some((d) => d.channelId === destination.channelId)) {
     await verifyPublicChannel(request, destination);
     return;
   }
   if (destinations.length >= 10)
-    throw new Error("FX Lab supports at most ten servers.");
+    throw new Error("FX Lab 最多可加入十個伺服器。");
   await announceFxLab(request, destination);
 }
 
@@ -151,19 +145,19 @@ export function relayPayload(message: RelayMessage, guildName: string) {
   const source = plain(guildName)
     .replace(/[\\`*_~\[\]]/g, " ")
     .slice(0, 60);
-  const header = `[FX Lab relay • ${source} • server ${message.guild_id}]\n`;
+  const header = `[FX Lab 轉傳 • ${source} • 伺服器 ${message.guild_id}]\n`;
   const omitted =
     message.attachments?.length ||
     message.sticker_items?.length ||
     message.components?.length ||
     message.poll
-      ? "\n[Non-text content omitted]"
+      ? "\n[已略過非文字內容]"
       : "";
   const content = (message.content ?? "")
     .replace(/<(@[!&]?|#)(\d+)>/g, "[$1$2]")
     .replace(/@(everyone|here)/gi, "＠$1");
   return {
-    username: `${name.slice(0, 68) || "Member"} • FX relay`,
+    username: `${name.slice(0, 68) || "成員"} • FX 轉傳`,
     avatar_url: identity.avatarUrl,
     content:
       header +
