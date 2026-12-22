@@ -197,8 +197,19 @@ export const FEATURE_DEFINITIONS = {
       id: "settle_up_mcp",
       category: "system",
       description:
-        "Read the shared Settle Up group on explicit request. When enabled, prepare a requested expense, transfer or member addition for the Discord requester to confirm. Use the official MCP tool schema, resolve ambiguous names, and keep group data out of memory. A preview has no effect until confirmed.",
+        "Read the shared Settle Up group on explicit request. When writes are enabled, use requester for first-person references and Discord mentions for linked payers, transfer parties and split members. Resolve names against the group roster. A preview has no effect until confirmed. Keep group data out of memory.",
       tools: ["read_settle_up", "prepare_settle_up_write"],
+    },
+  },
+  settle_up_member_map: {
+    description:
+      "Manage verified Discord-to-Settle Up member links in the configured group on explicit request from the bot owner.",
+    access: "owner",
+    registrationFeature: "settle_up_mcp",
+    capability: {
+      id: "settle_up_member_map",
+      category: "system",
+      tools: ["configure_settle_up_member_map"],
     },
   },
   calendar: {

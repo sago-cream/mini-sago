@@ -322,7 +322,7 @@ export function isHumanContextMessage(
 const SELF_AUTHOR_PATTERN = /^(?:self|i|me|myself|我|自己)$/iu;
 const USER_MENTION_PATTERN = /^<@!?(\d+)>$/u;
 
-function memberNames(member: DiscordGuildMember) {
+export function memberNames(member: DiscordGuildMember) {
   return [member.nick, member.user?.global_name, member.user?.username].filter(
     (name, index, names): name is string =>
       Boolean(name) &&
@@ -396,7 +396,7 @@ async function resolveGuildMember({
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function normalizeMemberName(value: string) {
+export function normalizeMemberName(value: string) {
   return value.normalize("NFKC").trim().toLocaleLowerCase();
 }
 

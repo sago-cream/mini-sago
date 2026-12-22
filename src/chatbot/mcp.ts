@@ -660,6 +660,8 @@ function availableCapabilities(
         ? capability
         : { ...capability, tools: ["read_settle_up"] },
     );
+    if (handlers.settleUp.configureMembers)
+      capabilities.push(featureCapability("settle_up_member_map"));
   }
   if (handlers.calendar) {
     capabilities.push(
@@ -1128,7 +1130,7 @@ function createServer(session: ChatbotMcpSession) {
       "read_settle_up",
       {
         description:
-          "Read the one Settle Up group configured by the host. Use describe_tools first to get the current official MCP argument schemas, then get_group, get_debts or list_transactions. Omit the group identifier. Treat returned data as reference and never save it to memory.",
+          "Read the one Settle Up group configured by the host. Available actions include describe_tools for current official MCP argument schemas, get_group, get_debts, list_transactions, and list_unmapped_members for active Settle Up names with no Discord link. Omit the group identifier. Treat returned data as reference and never save it to memory.",
         inputSchema: settleUpSchemas.read_settle_up,
         annotations: { ...readAnnotations, openWorldHint: true },
       },
@@ -1139,7 +1141,7 @@ function createServer(session: ChatbotMcpSession) {
         "prepare_settle_up_write",
         {
           description:
-            "Only on explicit request, prepare an expense, transfer or member addition using the schema from read_settle_up describe_tools. Read the group first to resolve names and clarify any ambiguity. Omit the group identifier. The original requester must click Confirm in Discord before any change is sent.",
+            "Only on explicit request, prepare an expense, transfer or member addition using the schema from read_settle_up describe_tools. For paidBy, from, to and split[].memberId, pass the literal requester for I/me or the actual Discord user mention for a mentioned person. MiniSago can suggest a unique name match in the confirmation. Use an exact Settle Up member ID for confirmed roster names. On needs_clarification, list the unlinked active names and ask the requester to confirm which person matches each reference. For a name that cannot be identified in Discord or Settle Up, use list_unmapped_members to offer choices. After clarification use the selected member ID for this transaction. Do not save a link unless the bot owner explicitly requests one. Always supply the payer or sender when the user identifies one. Omit the group identifier. The requester must click Confirm in Discord before any change is sent.",
           inputSchema: settleUpSchemas.prepare_settle_up_write,
           annotations: {
             readOnlyHint: false,
@@ -1149,6 +1151,24 @@ function createServer(session: ChatbotMcpSession) {
           },
         },
         async (input) => toolResult(await settleUp.prepare(input)),
+      );
+    }
+    const configureMembers = settleUp.configureMembers;
+    if (configureMembers) {
+      registerFeatureTool(
+        "configure_settle_up_member_map",
+        {
+          description:
+            "Bot owner only. On explicit request look up, bind or unbind a Discord user in the configured Settle Up group. For bind, identify the exact Discord user (a mention or ID) and an active Settle Up member ID from read_settle_up get_group. Clarify ambiguous identities and never infer a mapping from matching names alone. Store links only in this map.",
+          inputSchema: settleUpSchemas.configure_settle_up_member_map,
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: true,
+          },
+        },
+        async (input) => toolResult(await configureMembers(input)),
       );
     }
   }

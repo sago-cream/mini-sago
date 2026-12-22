@@ -38,10 +38,37 @@ actions and their previews in the requesting channel.
    Ask MiniSago in a registered guild to show the group's balances before
    enabling writes.
 
+## Link Discord and Settle Up members
+
+In a registered guild, the bot owner can say “Link @Mei to the Settle Up
+member Mei Lin,” or ask MiniSago to look up or unlink an existing match. Use the
+exact Settle Up name when names are similar. To correct a link, unlink it and
+then bind the correct member. MiniSago verifies the Discord account belongs to
+the requesting guild and the Settle Up member is active before saving a link.
+
+Links apply to the configured group across its registered guilds. MiniSago
+stores them on the core host in a private file whose name appends
+`.<group-id>.members.json` to the OAuth grant path. Include it in private core
+state backups to preserve the links across deployments.
+
+Ask “I paid NT$480 for dinner, split it between me and @Mei.” For an unlinked
+Discord user, MiniSago can suggest a unique exact match between their Discord
+names and an active, unlinked Settle Up name. The preview shows a concise
+summary with names, amounts and split details. Click **確認送出** to accept
+any suggested match and send the transaction together.
+
+If a match is ambiguous or missing, MiniSago lists the active, unlinked
+Settle Up names and asks who the requester meant before preparing the draft.
+Selections and suggestions apply to that transaction. The bot owner can
+explicitly save a link for future requests.
+
+## Confirm changes
+
 The host binds every call to the configured group. The bot does not enumerate
 other groups or make Settle Up available in DMs, voice, or private `/ask`
 sessions. Write requests expire after 15 minutes. Before sending the request,
-the host checks the requester, guild policy, group binding and tool schema again.
+the host checks the requester, guild policy, group binding, tool schema, and
+any member links used by the draft again.
 If delivery is uncertain, check Settle Up directly before trying again.
 
 To revoke access, disconnect MiniSago under **Connected apps** in Settle Up.
