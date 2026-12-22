@@ -17,7 +17,7 @@ import { formatFxReport, runFxCycle } from "./job";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import type { FxJournal } from "./account";
 import {
-  FX_LAB_TOPIC,
+  FX_LAB_NOTICE,
   FxRelayQueue,
   canRelay,
   prepareFxLabSubscription,
@@ -362,8 +362,7 @@ describe("FX Lab Discord relay", () => {
     expect(order).toEqual(["first", "other", "second"]);
   });
 
-  test("requires topic, text channel and unrestricted @everyone access", async () => {
-    let topic = FX_LAB_TOPIC;
+  test("accepts a public text channel without a topic and rejects restricted access", async () => {
     let deny = "0";
     const request = (async (path: string) =>
       path.includes("/roles")
@@ -372,15 +371,11 @@ describe("FX Lab Discord relay", () => {
             id: target.channelId,
             guild_id: target.guildId,
             type: 0,
-            topic,
             permission_overwrites: [
               { id: target.guildId, type: 0, deny, allow: "0" },
             ],
           }) as DiscordRequest;
     await verifyPublicChannel(request, target);
-    topic = "";
-    await expect(verifyPublicChannel(request, target)).rejects.toThrow("topic");
-    topic = FX_LAB_TOPIC;
     deny = "1024";
     await expect(verifyPublicChannel(request, target)).rejects.toThrow(
       "restricted",
@@ -398,6 +393,7 @@ describe("FX Lab Discord relay", () => {
       if (path.endsWith("/messages")) {
         notices++;
         expect(options?.body).toMatchObject({
+          content: FX_LAB_NOTICE,
           allowed_mentions: { parse: [] },
         });
         return {};
@@ -408,7 +404,6 @@ describe("FX Lab Discord relay", () => {
             id: target.channelId,
             guild_id: target.guildId,
             type: 0,
-            topic: FX_LAB_TOPIC,
             permission_overwrites: [],
           };
     }) as DiscordRequest;
@@ -474,7 +469,6 @@ describe("FX Lab Discord relay", () => {
         id: destination.channelId,
         guild_id: destination.guildId,
         type: 0,
-        topic: FX_LAB_TOPIC,
         permission_overwrites: [],
       };
     }) as DiscordRequest;

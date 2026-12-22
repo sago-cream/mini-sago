@@ -14,10 +14,8 @@ does not open net short foreign-currency positions.
 1. In each participating server, create or choose one ordinary public text channel
    dedicated to FX Lab. Everyone in the server must be able to view it; any explicit
    View Channel denial, age restriction, DM, thread, forum, or private channel is
-   unsupported. Local server admins must set this exact text somewhere in its topic:
-
-   `FX Lab: messages, names and avatars are shared across participating servers.`
-
+   unsupported. MiniSago posts the sharing notice automatically on subscription.
+   No topic edit or Manage Channels permission is needed.
 2. Grant the bot View Channel, Send Messages, and Manage Webhooks in that
    channel. The Message Content gateway intent is required for human chat.
 3. From another authorized channel or the owner's DM, ask MiniSago to subscribe
@@ -256,8 +254,7 @@ in the destination. No bot/webhook messages are relayed, no native mentions or
 link previews are sent; attachment files, stickers, polls and components are
 omitted, forwarded snapshots are skipped, and replies are plain text without
 quoted history. Edits and deletes are not propagated, including after leaving
-the lab. Do not post secrets or private material. Unsubscribe or remove the
-topic notice to stop new relays; old copies remain visible.
+the lab. Do not post secrets or private material. Unsubscribe the room to stop new relays; old copies remain visible.
 
 Both source and destination eligibility are checked against Discord on every
 relay. The service does not relay DMs, private channels, external destinations,
@@ -320,5 +317,5 @@ FROM broker_journal ORDER BY date DESC LIMIT 20;
 ```
 
 A successful report is a simulation snapshot only; it does not prove each relay
-succeeded. If a room loses permissions or its topic notice, restore the
+succeeded. If a room loses permissions, restore the
 configuration before expecting further reports or messages.

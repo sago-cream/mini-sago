@@ -13,8 +13,6 @@ import { getSocialProxyIdentity } from "../social/social-proxy";
 
 const VIEW_CHANNEL = 1n << 10n;
 const WEBHOOK_NAME = "MiniSago FX Lab relay";
-export const FX_LAB_TOPIC =
-  "FX Lab: messages, names and avatars are shared across participating servers.";
 export const FX_LAB_NOTICE =
   "**FX Lab • Shared cross-server room**\nThis channel is for a fictional USD paper account. When FX Lab is enabled, human messages, display names and avatars are copied to every opted-in server. Do not share private information here. Attachments, forwarded messages and edits/deletions are not copied; removing the original does not remove copies. No real trading or chat-controlled orders. Use another channel for bot commands.";
 const safeMentions = { parse: [] as string[], replied_user: false };
@@ -37,7 +35,6 @@ export async function verifyPublicChannel(
     guild_id?: string;
     type: number;
     nsfw?: boolean;
-    topic?: string | null;
     permission_overwrites?: DiscordPermissionOverwrite[];
   }>(`/channels/${destination.channelId}`);
   if (
@@ -49,10 +46,6 @@ export async function verifyPublicChannel(
   )
     throw new Error(
       "FX Lab requires a public, non-age-restricted guild text channel.",
-    );
-  if (!channel.topic?.includes(FX_LAB_TOPIC))
-    throw new Error(
-      "FX Lab requires this channel topic notice: " + FX_LAB_TOPIC,
     );
   const roles = await request<DiscordPermissionRole[]>(
     `/guilds/${destination.guildId}/roles`,
