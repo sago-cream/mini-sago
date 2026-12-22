@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import type { DiscordRequest } from "../../discord/api/request";
+import { FeatureAvailabilityStore } from "../../discord/feature-availability";
 import {
   createSettleUpHandler,
   handleSettleUpConfirmation,
@@ -85,7 +86,7 @@ test("binds the official MCP calls to one group and sends a write once after req
     }
     return { id: "456" } as T;
   };
-  const access = { isEnabled: () => true };
+  const access = new FeatureAvailabilityStore(join(root, "features.json"), env);
   const context = {
     guildId,
     channelId,
@@ -94,15 +95,29 @@ test("binds the official MCP calls to one group and sends a write once after req
   };
 
   try {
-    expect(
+    const otherGuild = "123456789012345679";
+    const otherHandler = () =>
       createSettleUpHandler(
         env,
-        { ...context, guildId: "other" },
+        { ...context, guildId: otherGuild },
         discord,
         access,
         request,
-      ),
-    ).toBeUndefined();
+      );
+    const registration = {
+      feature: "settle_up_mcp",
+      scope: "guild",
+      targetId: otherGuild,
+    } as const;
+    expect(otherHandler()).toBeUndefined();
+    await access.configure({ ...registration, action: "enable" });
+    const registeredHandler = otherHandler()!;
+    expect(registeredHandler).toBeDefined();
+    await access.configure({ ...registration, action: "disable" });
+    expect(await registeredHandler.read({ action: "get_group" })).toEqual({
+      status: "forbidden",
+    });
+    expect(otherHandler()).toBeUndefined();
     const handler = createSettleUpHandler(
       env,
       context,

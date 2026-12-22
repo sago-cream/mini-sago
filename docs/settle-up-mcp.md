@@ -18,7 +18,7 @@ actions and their previews in the requesting channel.
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MINISAGO_SETTLE_UP_MCP_ENVIRONMENT`      | `live` (default) or `sandbox`. The sandbox needs a separate account and group.                                                                        |
 | `MINISAGO_SETTLE_UP_GROUP_ID`             | Single group ID assigned by the operator. Required to enable Discord tools.                                                                           |
-| `MINISAGO_SETTLE_UP_GUILD_IDS`            | Comma-separated Discord guild IDs. Required, even if a guild's feature policy is enabled.                                                             |
+| `MINISAGO_SETTLE_UP_GUILD_IDS`            | Optional comma-separated guild IDs for the initial feature registrations.                                                                             |
 | `MINISAGO_SETTLE_UP_MCP_WRITE_ENABLED`    | Defaults to `false`. Set to `true` before authorizing if the bot should prepare writes.                                                               |
 | `MINISAGO_SETTLE_UP_MCP_CREDENTIALS_PATH` | Private grant file. Defaults to `/app/state/settle-up/<environment>-oauth.json` in production and `.data/settle-up/<environment>-oauth.json` locally. |
 
@@ -32,10 +32,11 @@ actions and their previews in the requesting channel.
    configured group if one is set. Keep the mode-0600 file in core-only state
    and run a single core process per grant because Settle Up rotates refresh
    tokens. Keep the file out of Git, Discord, worker environments, and logs.
-4. Start or restart the core with the same environment and grant file. Check
-   `/features` for `settle_up_mcp` and enable it for the configured guild if an
-   existing policy has it disabled. Ask MiniSago in that guild to show the
-   group's balances before enabling writes.
+4. Start or restart the core with the same environment and grant file. Use
+   `configure_feature_availability` for `settle_up_mcp` to register or revoke a
+   guild. The seed list only sets the initial policy; saved decisions persist.
+   Ask MiniSago in a registered guild to show the group's balances before
+   enabling writes.
 
 The host binds every call to the configured group. The bot does not enumerate
 other groups or make Settle Up available in DMs, voice, or private `/ask`

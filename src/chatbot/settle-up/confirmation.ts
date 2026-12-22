@@ -19,7 +19,7 @@ import {
   withSettleUpMcp,
   type SettleUpWriteTool,
 } from "./client";
-import { settleUpGuildIds, settleUpMcpSettings } from "./settings";
+import { settleUpMcpSettings } from "./settings";
 
 export const settleUpSchemas = {
   read_settle_up: z
@@ -102,10 +102,9 @@ function confirmationMessage(content: string, id?: string) {
   };
 }
 
-function availableSettings(env: NodeJS.ProcessEnv, guildId: string) {
+function availableSettings(env: NodeJS.ProcessEnv) {
   const settings = settleUpMcpSettings(env);
-  if (!settings?.groupId || !settleUpGuildIds(env).includes(guildId))
-    return undefined;
+  if (!settings?.groupId) return undefined;
   try {
     if (settleUpOAuth(settings).tokens())
       return { ...settings, groupId: settings.groupId };
@@ -124,9 +123,10 @@ export function createSettleUpHandler(
 ) {
   const { guildId, channelId, requesterId, messageId } = context;
   if (!guildId || !channelId || !requesterId || !messageId) return undefined;
-  const settings = availableSettings(env, guildId);
   const access = createFeatureAccess("settle_up_mcp", context, availability);
-  if (!settings || !access.available()) return undefined;
+  if (!access.available()) return undefined;
+  const settings = availableSettings(env);
+  if (!settings) return undefined;
   const scope = { ...context, guildId, channelId, requesterId, messageId };
 
   return {
@@ -340,7 +340,7 @@ export async function handleSettleUpConfirmation(
   if (match[1] === "confirm") {
     result = "無法驗證 Settle Up 的群組或權限，未送出。";
     const { guildId, requesterId } = draft.context;
-    const settings = availableSettings(env, guildId);
+    const settings = availableSettings(env);
     const access = createFeatureAccess(
       "settle_up_mcp",
       {
