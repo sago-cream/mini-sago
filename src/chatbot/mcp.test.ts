@@ -391,6 +391,7 @@ describe("MiniSago MCP server", () => {
           ccxp_meetings: policy,
           settle_up_mcp: policy,
           mail: policy,
+          split: policy,
           calendar: policy,
           drive: policy,
         },
@@ -2436,4 +2437,49 @@ test("action fallback distinguishes confirmed, partial and ambiguous operations"
   expect(summary).toContain("已完成：建立提醒");
   expect(summary).toContain("部分完成，請先查核再重試：通知成員");
   expect(summary).toContain("結果尚未確認，請先查核再重試：發送訊息");
+});
+
+test("split exposes seven tools and rejects model-supplied Discord identity", async () => {
+  const { loadSplit } = await import("./split/split");
+  const bridge = loadSplit({
+    SPLIT_API_BASE_URL: "http://127.0.0.1:1",
+    SPLIT_API_KEY: crypto.randomUUID(),
+  })!;
+  const split = bridge.bind(
+    {
+      userId: "111111111111111111",
+      eventId: "222222222222222222",
+      guildId: "g",
+      channelId: "c",
+      allowed: async () => true,
+    },
+    async () => {
+      throw Error();
+    },
+  );
+  const session = registerChatbotMcpSession({ ...handlers(), split });
+  const client = await connect(session.token);
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  for (const name of [
+    "listGroups",
+    "listMembers",
+    "listExpenses",
+    "getBalances",
+    "createExpense",
+    "deleteExpense",
+    "createSettlement",
+  ])
+    expect(names).toContain(name);
+  expect(names).not.toContain("confirm");
+  expect(names).not.toContain("cancel");
+  expect(
+    (
+      await client.callTool({
+        name: "listGroups",
+        arguments: { userId: "999" },
+      })
+    ).isError,
+  ).toBe(true);
+  await client.close();
+  session.revoke();
 });

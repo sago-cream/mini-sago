@@ -1,3 +1,4 @@
+import splitTools from "../chatbot/split/tools.json";
 import { THREADS_SEARCH_INSTRUCTIONS } from "../../contracts/link-reading";
 import type { ChatbotCapability } from "../../contracts/worker-contract";
 import type { FeaturePolicy, FeatureScope } from "./feature-availability";
@@ -210,6 +211,36 @@ export const FEATURE_DEFINITIONS = {
       id: "settle_up_member_map",
       category: "system",
       tools: ["configure_settle_up_member_map"],
+    },
+  },
+  split: {
+    description: "JC Money expense sharing in approved Discord channels.",
+    access: "registered",
+    requires: [
+      "JC Money integration files, SPLIT_API_BASE_URL and SPLIT_API_KEY.",
+    ],
+    registration: {
+      scopes: ["channel"],
+      dm: "none",
+      voice: false,
+      allowDefaultEnabled: false,
+      initialPolicy: () => ({
+        defaultEnabled: false,
+        rules: [
+          {
+            scope: "channel" as const,
+            targetId: "1584446409782988910",
+            enabled: true,
+          },
+        ],
+      }),
+    },
+    capability: {
+      id: "split",
+      category: "system",
+      description:
+        "Use JC Money only on explicit requests in approved channels. Responses and drafts are visible to the channel. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory.",
+      tools: splitTools.map((tool) => tool.name),
     },
   },
   calendar: {

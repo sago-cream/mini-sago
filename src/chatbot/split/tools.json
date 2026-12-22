@@ -1,0 +1,313 @@
+[
+  {
+    "name": "listGroups",
+    "description": "列出操作者加入的分帳群組\n其他操作都需要 groupId，請先呼叫這個操作取得。只會回傳操作者是成員的群組。",
+    "method": "GET",
+    "path": "/api/groups",
+    "confirm": false,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    }
+  },
+  {
+    "name": "listMembers",
+    "description": "列出群組成員\n用來把「小美」這類稱呼對應到成員 id。記帳與還款請使用這裡的 `id`。`actorId` 是使用者本人。\n若有同名或不確定的成員，請先向使用者確認，不要猜測。",
+    "method": "GET",
+    "path": "/api/members",
+    "confirm": false,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groupId"],
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "群組 id，取自 listGroups"
+        }
+      }
+    }
+  },
+  {
+    "name": "listExpenses",
+    "description": "查詢支出明細\n依日期由新到舊排列，金額為原幣。刪除前可用來找出支出的 id。",
+    "method": "GET",
+    "path": "/api/expenses",
+    "confirm": false,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groupId"],
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "群組 id，取自 listGroups"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50,
+          "description": "每次筆數"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "略過的筆數"
+        }
+      }
+    }
+  },
+  {
+    "name": "createExpense",
+    "description": "新增一筆支出\n預設由操作者付款，全員均分。\n- 只由部分成員均分：填 `participantIds`。\n- 每人金額不同：填 `shares`，合計必須等於 `amount`。兩者只能擇一。\n\n均分除不盡時，餘下的每一分依群組成員順序各分配一分，合計一定等於總金額。\n呼叫後不會立即寫入，系統會先請使用者按按鈕確認。在確認成功前，不可說已完成。",
+    "method": "POST",
+    "path": "/api/expenses",
+    "confirm": true,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groupId", "title", "amount"],
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "取自 listGroups"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "項目名稱，不可換行"
+        },
+        "amount": {
+          "type": "string",
+          "description": "正數金額，整數最多 10 位，小數最多 2 位，不加千分位逗號",
+          "pattern": "^[0-9]{1,10}(\\.[0-9]{1,2})?$",
+          "examples": ["900", "99.50"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "省略時使用群組幣別",
+          "enum": [
+            "NTD",
+            "USD",
+            "JPY",
+            "EUR",
+            "CNY",
+            "HKD",
+            "KRW",
+            "GBP",
+            "AUD",
+            "CAD",
+            "SGD",
+            "THB",
+            "VND",
+            "MYR",
+            "PHP",
+            "IDR",
+            "MOP",
+            "NZD",
+            "CHF",
+            "INR",
+            "AED",
+            "BRL",
+            "CZK",
+            "DKK",
+            "HUF",
+            "MXN",
+            "NOK",
+            "PLN",
+            "SAR",
+            "SEK",
+            "TRY",
+            "ZAR"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "省略時為台北時間的今天"
+        },
+        "payerId": {
+          "type": "string",
+          "description": "付款人，省略時為操作者",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "均分的成員，省略時為全員。不可與 shares 併用，成員不可重複",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "description": "成員 id，取自 listMembers。Discord 成員為 Discord User ID，訪客以 guest 開頭",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "shares": {
+          "type": "array",
+          "description": "每人的金額，合計必須等於 amount。不可與 participantIds 併用，成員不可重複",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["memberId", "amount"],
+            "properties": {
+              "memberId": {
+                "type": "string",
+                "description": "成員 id，取自 listMembers。Discord 成員為 Discord User ID，訪客以 guest 開頭",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "amount": {
+                "type": "string",
+                "description": "正數金額，整數最多 10 位，小數最多 2 位，不加千分位逗號",
+                "pattern": "^[0-9]{1,10}(\\.[0-9]{1,2})?$",
+                "examples": ["900", "99.50"]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "deleteExpense",
+    "description": "刪除一筆支出\n只有付款人、記錄者或群組建立者能刪除，可先看支出的 `canDelete`。\n刪除會影響所有人的結算且無法直接復原，呼叫前請先向使用者確認項目與金額。\n呼叫後不會立即寫入，系統會先請使用者按按鈕確認。在確認成功前，不可說已完成。",
+    "method": "DELETE",
+    "path": "/api/expenses/{id}",
+    "confirm": true,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "groupId"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "支出 id，取自 listExpenses"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "群組 id，取自 listGroups"
+        }
+      }
+    }
+  },
+  {
+    "name": "getBalances",
+    "description": "查詢結算結果\n金額使用群組的結算幣別。`net` 為正代表應收，為負代表應付。`actorId` 是使用者本人，可用來回答「我欠誰多少」。`transfers` 是建議的付款方式。\n`status` 為 `pending_conversion` 時匯率尚未取得，金額欄位都是 null。這不代表已結清，請稍後再查。",
+    "method": "GET",
+    "path": "/api/balances",
+    "confirm": false,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groupId"],
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "群組 id，取自 listGroups"
+        }
+      }
+    }
+  },
+  {
+    "name": "createSettlement",
+    "description": "記錄一筆還款\n記下已經完成的還款，不會實際轉帳。只有還款雙方或群組建立者能記錄。\n金額不受限於目前欠款，請先用 getBalances 核對，避免多記。\n呼叫後不會立即寫入，系統會先請使用者按按鈕確認。在確認成功前，不可說已完成。",
+    "method": "POST",
+    "path": "/api/settlements",
+    "confirm": true,
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groupId", "fromId", "toId", "amount"],
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "取自 listGroups"
+        },
+        "fromId": {
+          "type": "string",
+          "description": "還款人，也就是付錢的人",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "toId": {
+          "type": "string",
+          "description": "收款人",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "amount": {
+          "type": "string",
+          "description": "正數金額，整數最多 10 位，小數最多 2 位，不加千分位逗號",
+          "pattern": "^[0-9]{1,10}(\\.[0-9]{1,2})?$",
+          "examples": ["900", "99.50"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "省略時使用群組幣別",
+          "enum": [
+            "NTD",
+            "USD",
+            "JPY",
+            "EUR",
+            "CNY",
+            "HKD",
+            "KRW",
+            "GBP",
+            "AUD",
+            "CAD",
+            "SGD",
+            "THB",
+            "VND",
+            "MYR",
+            "PHP",
+            "IDR",
+            "MOP",
+            "NZD",
+            "CHF",
+            "INR",
+            "AED",
+            "BRL",
+            "CZK",
+            "DKK",
+            "HUF",
+            "MXN",
+            "NOK",
+            "PLN",
+            "SAR",
+            "SEK",
+            "TRY",
+            "ZAR"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "省略時為台北時間的今天"
+        }
+      }
+    }
+  }
+]

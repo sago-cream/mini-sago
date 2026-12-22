@@ -519,6 +519,25 @@ export const FEATURES = [
         note: '檔案為示範資料；Mac 只在查找檔案時需要連線，不影響聊天與語音服務。',
     },
     {
+        id: 'split',
+        section: 'office',
+        title: '分帳與還款',
+        description: '透過 JC Money 查詢帳本、分攤支出、刪除紀錄或登記還款。',
+        channel: '旅行分帳',
+        messages: [
+            {
+                author: 'user',
+                text: '@迷你西米露 幫我記午餐 300 元，我先付，和小美平分',
+            },
+            {
+                author: 'sago',
+                text: '新增支出\n群組：旅行\n項目：午餐\n金額：NTD 300\n日期：2026-10-21\n付款人：小安（@an）\n2 人均分：小安（@an）、小美（@mei）',
+                confirmation: { confirmLabel: '確認', cancelLabel: '取消' },
+            },
+        ],
+        note: '僅限已啟用的頻道。帳本資料會顯示在頻道內，寫入前須由本人在十分鐘內確認。',
+    },
+    {
         id: 'calendar',
         section: 'office',
         title: '日曆操作',

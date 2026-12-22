@@ -1,3 +1,4 @@
+import { splitBridge } from "./split/split";
 import { ActiveTurn } from "./active-turn";
 
 import { privateContext } from "./private-context";
@@ -447,7 +448,32 @@ export async function prepareChatSession({
     fetch,
     featureAvailability,
   );
+  const splitAccess = createFeatureAccess(
+    "split",
+    featureContext,
+    featureAvailability,
+  );
   const requestMcpHandlers: ChatbotMcpSessionHandlers = {
+    ...(splitBridge &&
+    message.guild_id &&
+    !message.webhook_id &&
+    !message.author?.bot &&
+    invocation?.visibility !== "private" &&
+    !developer &&
+    splitAccess.available()
+      ? {
+          split: splitBridge.bind(
+            {
+              eventId: message.id,
+              userId: requesterUserId,
+              guildId: message.guild_id,
+              channelId: message.channel_id,
+              allowed: splitAccess.allowed,
+            },
+            discordRequest,
+          ),
+        }
+      : {}),
     ...(developer && requesterUserId === accessConfig.ownerUserId
       ? continuationHandlers
       : {}),

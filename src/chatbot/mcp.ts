@@ -1,3 +1,4 @@
+import type { SplitBridge } from "./split/split";
 import { listChannelsSchema } from "../discord/api/guild-channels";
 import {
   settleUpSchemas,
@@ -516,6 +517,7 @@ export type ChatbotMcpSessionHandlers = {
     action: "add" | "replace" | "remove";
     entryId: string;
   }>;
+  split?: ReturnType<SplitBridge["bind"]>;
   calendar?: GoogleCalendarClient;
   mail?: GoogleMailClient;
   readLink?: (input: { url: string }) => Promise<Record<string, unknown>>;
@@ -664,6 +666,10 @@ function availableCapabilities(
     if (handlers.settleUp.configureMembers)
       capabilities.push(featureCapability("settle_up_member_map"));
   }
+  if (handlers.split)
+    capabilities.push(
+      featureCapability("split", { availability: "available" }),
+    );
   if (handlers.calendar) {
     capabilities.push(
       featureCapability("calendar", { availability: "available" }),
@@ -1189,6 +1195,31 @@ function createServer(session: ChatbotMcpSession) {
           },
         },
         async (input) => toolResult(await configureMembers(input)),
+      );
+    }
+  }
+  const split = session.handlers.split;
+  if (split) {
+    for (const { name, description, inputSchema, read } of split.schemas) {
+      registerFeatureTool(
+        name,
+        {
+          description,
+          inputSchema,
+          annotations: {
+            readOnlyHint: read,
+            destructiveHint: name === "deleteExpense",
+            idempotentHint: read,
+            openWorldHint: true,
+          },
+        },
+        async (input) => {
+          try {
+            return toolResult(await split.call(name, input));
+          } catch (error) {
+            return unavailable(error);
+          }
+        },
       );
     }
   }
