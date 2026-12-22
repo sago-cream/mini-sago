@@ -202,7 +202,12 @@ describe("Mac agent bridge", () => {
         delta: "最初の文。",
       }),
     );
-    expect(deltas).toEqual(["最初の文。"]);
+    const tail = "文".repeat(2100);
+    bridge.message(
+      socket,
+      JSON.stringify({ type: "answer_delta", jobId: job.id, delta: tail }),
+    );
+    expect(deltas).toEqual(["最初の文。", tail]);
 
     bridge.message(
       socket,

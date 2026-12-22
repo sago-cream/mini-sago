@@ -1,5 +1,8 @@
+import { managedServices } from "../managed-services";
 import {
   collectEventReminders,
+  reconcileChapters,
+  eventMentionIds,
   sendDueEventReminders,
   type XEventReminder,
 } from "./x-event-reminders";
@@ -65,6 +68,8 @@ export type XPostState = {
   lastPostUrl?: string;
   lastCheckedAt?: string;
   pendingPosts?: PendingXPost[];
+  // Sorted IDs. The first is the inclusive no-replay boundary.
+  digestSeenIds?: string[];
   pendingReposts?: { post: XPost; deliveredChannelIds: string[] }[];
   digest?: XPostDigest;
   eventReminders?: XEventReminder[];
@@ -209,19 +214,34 @@ export function getXPostMonitorConfigs(
   }));
 }
 
-async function fetchLatestXPosts(feedUrl: string) {
+async function fetchLatestXPosts(feedUrl: string, timeout = 30_000) {
   const response = await fetch(feedUrl, {
     headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeout),
   });
 
   if (!response.ok) {
-    throw new Error(
-      `X feed returned ${response.status}: ${await response.text()}`,
-    );
+    await response.body?.cancel();
+    throw new Error(`X feed returned ${response.status}`);
   }
 
   return parseXPosts(await response.text());
+}
+
+export async function fetchHolodoriPosts(feedUrl: string) {
+  // The short and full feeds can fail independently. Keep both attempts
+  // within the original polling timeout so saved reminders still run.
+  try {
+    const posts = await fetchLatestXPosts(feedUrl, 15_000);
+    if (posts.length) return posts;
+  } catch (error) {
+    console.warn("Holodori short feed unavailable, trying full feed:", error);
+  }
+  const full = new URL(feedUrl);
+  full.searchParams.delete("count");
+  const posts = await fetchLatestXPosts(full.href, 15_000);
+  if (!posts.length) throw new Error("Holodori feed contained no posts.");
+  return posts;
 }
 
 async function sendXPayload(
@@ -229,6 +249,7 @@ async function sendXPayload(
   destination: ServiceDestination,
   content: string,
   suppressEmbeds = false,
+  users: string[] = [],
 ) {
   const discordRequest = createDiscordRequest(config.botToken);
   const channel = await discordRequest<DiscordChannel>(
@@ -244,8 +265,8 @@ async function sendXPayload(
   await discordRequest(`/channels/${destination.channelId}/messages`, {
     method: "POST",
     body: {
-      content,
-      allowed_mentions: { parse: [] },
+      content: [...users.map((id) => `<@${id}>`), content].join(" "),
+      allowed_mentions: users.length ? { parse: [], users } : { parse: [] },
       ...(suppressEmbeds ? { flags: 4 } : {}),
     },
   });
@@ -283,7 +304,10 @@ export async function runXPostDigestTick(
 ) {
   if (!config.digestSchedule || !destinations.length) return;
   const deps: DigestDependencies = {
-    fetchPosts: fetchLatestXPosts,
+    fetchPosts:
+      config.service === "x_posts_hololive_dreams"
+        ? fetchHolodoriPosts
+        : fetchLatestXPosts,
     readState: () => readJsonFile<XPostState>(config.stateFile, () => ({})),
     saveState: (state) => writeJsonFile(config.stateFile, state),
     summarize: summarizeXPosts,
@@ -313,11 +337,20 @@ export async function runXPostDigestTick(
     const pending = state.pendingPosts ?? [];
     const previousCount = pending.length;
     const previousId = state.lastPostId;
+    // A newer post can appear before an older one on a partial feed.
+    // Seed from the existing checkpoint to avoid replaying delivered history.
+    const recent =
+      config.service === "x_posts_hololive_dreams"
+        ? (state.digestSeenIds ?? [state.lastPostId ?? latest.id])
+        : undefined;
     if (state.lastPostId) {
-      const knownIds = new Set(pending.map(({ post }) => post.id));
+      const knownIds = new Set([
+        ...(recent ?? []),
+        ...pending.map(({ post }) => post.id),
+      ]);
       for (const post of sorted) {
         if (
-          comparePostIds(post.id, state.lastPostId) > 0 &&
+          comparePostIds(post.id, recent?.[0] ?? state.lastPostId) > 0 &&
           !knownIds.has(post.id) &&
           (!config.onlyAuthoredPosts || isXPostAuthoredBy(post, config.handle))
         ) {
@@ -325,6 +358,14 @@ export async function runXPostDigestTick(
           knownIds.add(post.id);
         }
       }
+    }
+    if (recent && pending.length > previousCount) {
+      state.digestSeenIds = [
+        ...recent,
+        ...pending.slice(previousCount).map(({ post }) => post.id),
+      ]
+        .sort(comparePostIds)
+        .slice(-101);
     }
     // Seed new installations without replaying historical feed items.
     if (!state.lastPostId || comparePostIds(latest.id, state.lastPostId) > 0) {
@@ -344,7 +385,31 @@ export async function runXPostDigestTick(
   if (config.service === "x_posts_hololive_dreams") {
     // Deadlines are independent of the daily digest cutoff. Check saved reminders
     // even during feed/worker outages, then classify each newly observed post.
-    await sendDueEventReminders(state, destinations, now, deps.send, () =>
+    const file = process.env.HOLODORI_CHAPTER_FILE;
+    if (file) {
+      try {
+        state.eventReminders = reconcileChapters(
+          state.eventReminders ?? [],
+          await Bun.file(file).json(),
+          now,
+        );
+      } catch {
+        console.warn(
+          "Cannot read Holodori chapter schedule, retaining saved reminders.",
+        );
+      }
+    }
+    const sendReminder =
+      dependencies.send ??
+      ((destination: ServiceDestination, content: string) =>
+        sendXPayload(
+          config,
+          destination,
+          content,
+          true,
+          eventMentionIds(destination.channelId),
+        ));
+    await sendDueEventReminders(state, destinations, now, sendReminder, () =>
       deps.saveState(state),
     );
     const batch = (state.pendingPosts ?? [])
@@ -592,38 +657,24 @@ export function startXPostMonitor() {
   }
 
   return configs.map((config) => {
-    let running = false;
-    let nextFeedCheckAt = 0;
-    const tick = async () => {
-      if (running) {
-        return;
-      }
-
-      running = true;
-
-      try {
+    let lastCollection = 0;
+    return managedServices().register(
+      config.service,
+      {
+        handle: config.handle,
+        checkIntervalMs: config.checkIntervalMs,
+        digestSchedule: config.digestSchedule ?? null,
+        onlyAuthoredPosts: config.onlyAuthoredPosts,
+      },
+      async ({ checkIntervalMs }, manual) => {
         const now = new Date();
-        const collect = now.getTime() >= nextFeedCheckAt;
-        if (collect) nextFeedCheckAt = now.getTime() + config.checkIntervalMs;
+        const collect =
+          manual ||
+          !config.digestSchedule ||
+          now.getTime() - lastCollection >= Number(checkIntervalMs);
+        if (collect) lastCollection = now.getTime();
         await sendXPostAlertsIfNeeded(config, now, collect);
-      } catch (error) {
-        console.error(`Failed to check @${config.handle} X posts:`, error);
-      } finally {
-        running = false;
-      }
-    };
-
-    void tick();
-    // Check digest deadlines once a minute without increasing RSS traffic.
-    const timer = setInterval(
-      () => void tick(),
-      config.digestSchedule
-        ? Math.min(60_000, config.checkIntervalMs)
-        : config.checkIntervalMs,
+      },
     );
-    console.log(
-      `X post monitor enabled for @${config.handle} every ${config.checkIntervalMs}ms.`,
-    );
-    return timer;
   });
 }

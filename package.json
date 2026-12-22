@@ -23,7 +23,8 @@
     "mac-agent:install": "bun --env-file=.env.local scripts/worker.mjs install",
     "mac-agent:status": "bun scripts/worker.mjs status",
     "mac-agent:uninstall": "bun scripts/worker.mjs uninstall",
-    "worker:update": "bun run mac-agent:install"
+    "worker:update": "bun run mac-agent:install",
+    "settle-up:login": "bun scripts/settle-up-login.ts"
   },
   "dependencies": {
     "@discordjs/voice": "0.19.2",

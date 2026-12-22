@@ -1,3 +1,5 @@
+import { MEDIA_INSTRUCTIONS, PYTHON_DESCRIPTION } from "../media/instructions";
+import { calendarSettings } from "../../../src/chatbot/calendar/calendar-settings";
 import { appendFileSync } from "node:fs";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -13,6 +15,8 @@ import type {
 import { pythonToolSchema } from "../media/python";
 
 export type PromptEvalContext = {
+  calendar?: boolean;
+  link?: { url: string; text: string };
   history?: Array<Pick<ChatbotMessage, "author" | "content">>;
   members?: Array<Pick<ChatbotMemberResult, "query" | "names" | "id">>;
   channels?: Array<{ name: string; id: string }>;
@@ -28,6 +32,27 @@ export function startPromptEvalHost(
 ) {
   const session = registerChatbotMcpSession(
     {
+      ...(context.link && {
+        readLink: async ({ url }: { url: string }) =>
+          url === context.link!.url
+            ? { status: "complete", url, text: context.link!.text }
+            : { status: "unavailable" },
+      }),
+      ...(context.calendar && {
+        calendar: {
+          config: calendarSettings({
+            DISCORD_CALENDAR_ID: "fixture@group.calendar.google.com",
+          })!,
+          call: async (name: string) =>
+            name === "create_calendar_event"
+              ? {
+                  status: "awaiting_confirmation",
+                  replyDelivered: true,
+                  calendarDraftId: "fixture",
+                }
+              : { status: "unavailable" },
+        },
+      }),
       resolveContext: async () => {
         return {
           history: {
@@ -93,6 +118,7 @@ export function startPromptEvalHost(
   );
   const server = Bun.serve({
     hostname: "127.0.0.1",
+    idleTimeout: 125,
     port: 0,
     async fetch(request) {
       const message =
@@ -107,7 +133,12 @@ export function startPromptEvalHost(
           message.params.name,
           message.params.arguments,
           Boolean(
-            result && !result.isError && (!status || status === "complete"),
+            result &&
+            !result.isError &&
+            (!status ||
+              status === "complete" ||
+              (status === "awaiting_confirmation" &&
+                result.structuredContent.replyDelivered === true)),
           ),
         );
       }
@@ -115,6 +146,7 @@ export function startPromptEvalHost(
     },
   });
   return {
+    capabilities: session.capabilities,
     url: server.url.href,
     token: session.token,
     close() {
@@ -128,15 +160,17 @@ if (import.meta.main) {
   const callLog = process.env.MINISAGO_PROMPT_EVAL_CALL_LOG;
   if (!callLog) throw new Error("MINISAGO_PROMPT_EVAL_CALL_LOG is required");
   const mediaId = process.env.MINISAGO_PROMPT_EVAL_MEDIA_ID;
-  const server = new McpServer({
-    name: "minisago-prompt-eval-media",
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: "minisago-prompt-eval-media",
+      version: "1.0.0",
+    },
+    { instructions: MEDIA_INSTRUCTIONS },
+  );
   server.registerTool(
     "run_python",
     {
-      description:
-        "Run bounded Python for request-local computation. If outputExtension is set, write one result to MINISAGO_OUTPUT_PATH and return its mediaId.",
+      description: PYTHON_DESCRIPTION,
       inputSchema: pythonToolSchema,
     },
     async (input) => {

@@ -16,6 +16,15 @@ export const ASK_COMMAND = {
   ],
 };
 
+export const MIRROR_COMMAND = {
+  name: "mirror",
+  type: 1,
+  description:
+    "Start or stop a temporary two-way channel mirror (bot owner only)",
+  options: [],
+  default_member_permissions: String(1n << 29n),
+};
+
 type Command = {
   id: string;
   name: string;
@@ -138,27 +147,31 @@ export function createDiscordCommandManagement({
           "Registration and command overrides do not prove a particular member can see or use /ask. Check their channel View Channel and Use Application Commands permissions, Server Settings > Integrations, installation authorization and MiniSago chatbot feature policy separately. Unavailable sections are unknown, not empty. Install defaults do not prove an existing guild grant. HTTP interaction delivery prevents MiniSago's Gateway handler from receiving commands.",
       };
     },
-    async sync(input: DiscordCommandsInput) {
+    async sync(input: DiscordCommandsInput & { command?: "ask" | "mirror" }) {
       const { guild, path } = await target(input);
+      const definition =
+        input.command === "mirror" ? MIRROR_COMMAND : ASK_COMMAND;
       const commands = await discordRequest<Command[]>(path);
       const existing = commands.find(
-        (command) => command.name === "ask" && command.type === 1,
+        (command) => command.name === definition.name && command.type === 1,
       );
       // Patch only the known definition: keep existing permission defaults and
       // command ID/overrides. Never bulk-overwrite other commands or scopes.
-      const { type: _type, ...patch } = ASK_COMMAND;
+      const { name, description, options } = definition;
       const command = await discordRequest<Command>(
         existing ? `${path}/${existing.id}` : path,
         {
           method: existing ? "PATCH" : "POST",
-          body: existing ? patch : ASK_COMMAND,
+          body: existing ? { name, description, options } : definition,
         },
       );
       const verification = await readSection(async () => {
         const registered = await discordRequest<Command[]>(path);
         const found = registered.find(
           (value) =>
-            value.id === command.id && value.name === "ask" && value.type === 1,
+            value.id === command.id &&
+            value.name === definition.name &&
+            value.type === 1,
         );
         if (!found)
           throw new Error("Command was not found after registration.");
@@ -171,8 +184,7 @@ export function createDiscordCommandManagement({
         guild,
         command: commandSummary(command),
         verification,
-        guidance:
-          "Discord accepted the guild /ask definition. This does not confirm client command-picker visibility or member access. Inspect registration and permissions separately; MiniSago feature policies still apply.",
+        guidance: `Discord accepted the guild /${definition.name} definition. This does not confirm client command-picker visibility or member access. Inspect registration and permissions separately; MiniSago feature policies still apply.`,
       };
     },
   };

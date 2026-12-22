@@ -626,7 +626,7 @@ export const SITE_DEMO_COPY_CASES: DemoCopyCase[] = [
     features: ["feature_availability", "managed_services"],
     tools: {
       list_feature_availability: featurePolicy(false),
-      list_managed_services: {
+      read_managed_services: {
         status: "complete",
         services: [
           {
@@ -667,7 +667,7 @@ export const SITE_DEMO_COPY_CASES: DemoCopyCase[] = [
     features: ["feature_availability", "managed_services"],
     tools: {
       list_feature_availability: featurePolicy(true),
-      list_managed_services: {
+      read_managed_services: {
         status: "complete",
         services: [
           {

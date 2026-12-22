@@ -8,6 +8,8 @@ const item = z
     position: z.number().int().nonnegative(),
     itemId: z.string(),
     sourceThreadId: z.string(),
+    createdBy: z.string().nullish(),
+    creationSource: z.string().nullish(),
     type: z.string(),
     status: z.string(),
     text: z.string().nullable(),
@@ -46,7 +48,12 @@ export type T3Attachment = {
   mimeType: string;
   sizeBytes: number;
 };
-export type T3Project = { id: string; repository: string };
+export type T3Project = {
+  id: string;
+  repository: string;
+  defaultModel?: string;
+  defaultReasoningEffort?: string;
+};
 export interface T3Connection {
   readonly url: string;
   readonly webUrl?: string;
@@ -124,6 +131,18 @@ export async function t3Projects(client: T3Connection): Promise<T3Project[]> {
     projects: z.array(
       z.object({
         id: z.string(),
+        defaultModelSelection: z
+          .object({
+            model: z.unknown(),
+            options: z
+              .union([
+                z.array(z.object({ id: z.string(), value: z.unknown() })),
+                z.record(z.string(), z.unknown()),
+              ])
+              .nullish()
+              .catch(undefined),
+          })
+          .nullish(),
         archivedAt: z.string().nullable().optional(),
         deletedAt: z.string().nullable().optional(),
         repositoryIdentity: z
@@ -153,9 +172,19 @@ export async function t3Projects(client: T3Connection): Promise<T3Project[]> {
       const match = identity.locator.remoteUrl.match(
         /(?:github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/iu,
       );
+      const options = project.defaultModelSelection?.options;
+      const effort = Array.isArray(options)
+        ? options.find((option) => option.id === "reasoningEffort")?.value
+        : options?.reasoningEffort;
       if (match)
         projects.push({
+          ...(typeof effort === "string" && effort.trim()
+            ? { defaultReasoningEffort: effort.trim() }
+            : {}),
           id: project.id,
+          ...(typeof project.defaultModelSelection?.model === "string"
+            ? { defaultModel: project.defaultModelSelection.model.trim() }
+            : {}),
           repository: `${match[1]}/${match[2]}`,
         });
     }

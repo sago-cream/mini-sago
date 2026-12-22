@@ -1,8 +1,13 @@
 import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
+
+import { handleHolodori } from "./holodori";
+import { ActiveTurns } from "../chatbot/active-turn";
+import { ChannelMirrors, registerMirrors } from "./channel-mirrors";
 import type { DiscordMessage } from "../chatbot/chatbot-context";
 import { BotManagement, registerBotManagement } from "./bot-management";
 import { createFeatureAccess } from "./feature-access";
 import { getGuildMemoryStore } from "../chatbot/guild-memory";
+import { handleSettleUpConfirmation } from "../chatbot/settle-up/confirmation";
 import { routeWithJev } from "../chatbot/jev-routing";
 import {
   handleCalendarConfirmation,
@@ -22,6 +27,7 @@ import {
 import {
   ChatbotConversationTracker,
   handleChatbotMention,
+  extractChatbotRequest,
   handleDeveloperInteraction,
 } from "../chatbot/chatbot";
 import {
@@ -99,6 +105,7 @@ type GatewayReady = {
 };
 
 type GatewayGuildCreate = {
+  name?: string;
   id: string;
   voice_states?: DiscordVoiceState[];
 };
@@ -116,7 +123,7 @@ type DiscordUser = {
   discriminator?: string;
 };
 
-type DiscordMessageCreate = {
+export type DiscordMessageCreate = {
   id: string;
   channel_id: string;
   guild_id?: string;
@@ -131,10 +138,16 @@ type DiscordMessageCreate = {
     url: string;
   }>;
   embeds?: DiscordMessage["embeds"];
-  sticker_items?: Array<{ name?: string }>;
+  sticker_items?: Array<{ name?: string; id?: string; format_type?: number }>;
+  message_reference?: { message_id?: string; type?: number };
   components?: unknown[];
   message_snapshots?: DiscordMessage["message_snapshots"];
-  poll?: unknown;
+  poll?: {
+    question?: { text?: string };
+    answers?: Array<{
+      poll_media?: { text?: string; emoji?: { name?: string } };
+    }>;
+  };
   referenced_message?: DiscordMessageCreate | null;
   mentions?: DiscordUser[];
   webhook_id?: string;
@@ -248,6 +261,7 @@ class InstagramGatewayClient implements VoiceGateway {
       : null,
   );
   private ambientReactions: AmbientReactionController;
+  private activeTurns = new ActiveTurns();
   private channelTasks = new ChannelTaskQueue();
   private conversations = new ChatbotConversationTracker();
   private latestMessages = new Map<string, string>();
@@ -275,11 +289,16 @@ class InstagramGatewayClient implements VoiceGateway {
   >();
   private socialWebhooks = new Map<string, Promise<DiscordWebhook>>();
   private stopCalendarDraftExpiry?: () => void;
+  private mirrors: ChannelMirrors;
   private discordRequest: DiscordRequest;
   private featureAvailability = getFeatureAvailabilityStore();
 
   constructor(private readonly config: InstagramGatewayConfig) {
     this.discordRequest = createDiscordRequest(config.botToken);
+    this.mirrors = new ChannelMirrors(
+      this.discordRequest,
+      config.chatbotAccess.ownerUserId,
+    );
     this.reactionBroker = new DiscordReactionBroker();
     this.ambientReactions = new AmbientReactionController({
       policy: config.ambientReactionPolicy,
@@ -309,12 +328,14 @@ class InstagramGatewayClient implements VoiceGateway {
     this.stopCalendarDraftExpiry = startCalendarDraftExpiry(
       this.discordRequest,
     );
+    registerMirrors(this.mirrors);
     registerBotManagement(this.botManagement);
     void this.openSocket(false);
   }
 
   stop() {
     this.stopCalendarDraftExpiry?.();
+    this.mirrors.reset();
     this.stopped = true;
     this.botManagement.dispose();
     this.clearHeartbeat();
@@ -322,6 +343,7 @@ class InstagramGatewayClient implements VoiceGateway {
     this.voiceChat.destroy();
     this.socket?.close(1000, "MiniSago shutdown");
     registerVoiceGateway(null);
+    registerMirrors(null);
     registerBotManagement(null);
   }
 
@@ -417,6 +439,7 @@ class InstagramGatewayClient implements VoiceGateway {
 
   private async handleDispatch(payload: GatewayPayload) {
     if (payload.t === "READY") {
+      this.mirrors.reset();
       const ready = payload.d as GatewayReady;
       this.sessionId = ready.session_id;
       this.resumeGatewayUrl = ready.resume_gateway_url ?? null;
@@ -439,6 +462,15 @@ class InstagramGatewayClient implements VoiceGateway {
       return;
     }
 
+    if (payload.t === "CHANNEL_DELETE")
+      this.mirrors.removeChannel((payload.d as { id: string }).id);
+    if (payload.t === "GUILD_DELETE") {
+      this.mirrors.removeGuild((payload.d as { id: string }).id);
+    }
+    if (payload.t === "GUILD_CREATE" || payload.t === "GUILD_UPDATE") {
+      const guild = payload.d as GatewayGuildCreate;
+      if (guild.name) this.mirrors.guilds.set(guild.id, guild.name);
+    }
     if (payload.t === "GUILD_CREATE") {
       const guild = payload.d as GatewayGuildCreate;
       this.voiceStates.replaceGuild(guild.id, guild.voice_states ?? []);
@@ -465,12 +497,65 @@ class InstagramGatewayClient implements VoiceGateway {
       return;
     }
 
+    if (payload.t === "MESSAGE_UPDATE") {
+      const update = payload.d as Partial<DiscordMessageCreate> & {
+        id: string;
+        channel_id: string;
+      };
+      void this.mirrors.relay(update.channel_id)?.update(update);
+      return;
+    }
+    if (payload.t === "MESSAGE_DELETE" || payload.t === "MESSAGE_DELETE_BULK") {
+      const event = payload.d as {
+        channel_id: string;
+        id: string;
+        ids?: string[];
+      };
+      for (const id of event.ids ?? [event.id])
+        void this.mirrors.relay(event.channel_id)?.remove(event.channel_id, id);
+      return;
+    }
     if (payload.t === "MESSAGE_CREATE") {
       const message = payload.d as DiscordMessageCreate;
       this.latestMessages.delete(message.channel_id);
       this.latestMessages.set(message.channel_id, message.id);
       if (this.latestMessages.size > 2000)
         this.latestMessages.delete(this.latestMessages.keys().next().value!);
+      if (this.mirrors.isMirrorWebhook(message.webhook_id)) return;
+      if (isFxLabChannel(message.guild_id, message.channel_id)) {
+        queueFxLabMessage(
+          message,
+          this.discordRequest,
+          this.botUserId ?? undefined,
+        );
+        return;
+      }
+      void this.mirrors.forward(message);
+      // A native reply relayed on behalf of a human is authored by the bot.
+      // Ignore Discord's implicit reply ping, preserving explicit mentions.
+      const parent = message.message_reference?.message_id;
+      if (
+        parent &&
+        this.mirrors.relay(message.channel_id)?.isHumanReply(parent)
+      ) {
+        message.mentions = message.mentions?.filter(
+          (user) => user.id !== this.botUserId,
+        );
+      }
+      if (
+        this.botUserId &&
+        (await this.activeTurns.intercept(
+          message,
+          extractChatbotRequest(
+            message,
+            this.botUserId,
+            this.config.chatbotAccess,
+          ),
+          this.config.chatbotAccess.ownerUserId,
+          this.discordRequest,
+        ))
+      )
+        return;
       const receivedSequence = this.conversations.recordMessage();
       await this.channelTasks.run(message.channel_id, () =>
         this.handleMessageCreate(message, receivedSequence),
@@ -519,6 +604,14 @@ class InstagramGatewayClient implements VoiceGateway {
     }
     try {
       if (
+        await handleHolodori(
+          interaction,
+          this.config.chatbotAccess.ownerUserId,
+          this.discordRequest,
+        )
+      )
+        return;
+      if (
         await handleDeveloperInteraction(
           interaction,
           this.config.chatbotAccess.ownerUserId,
@@ -526,11 +619,14 @@ class InstagramGatewayClient implements VoiceGateway {
         )
       )
         return;
+      if (await this.mirrors.handle(interaction)) return;
+      if (await handleSettleUpConfirmation(interaction, this.discordRequest))
+        return;
       if (await handleCalendarConfirmation(interaction, this.discordRequest))
         return;
     } catch {
       console.error(
-        `Component handling failed for interaction ${interaction.id}.`,
+        `Component or command failed for interaction ${interaction.id}.`,
       );
       return;
     }
@@ -564,6 +660,7 @@ class InstagramGatewayClient implements VoiceGateway {
       accessConfig: this.config.chatbotAccess,
       invocation: {
         request: prompt,
+        visibility: "private",
         addressingMode: "mention",
         chatOnly: true,
         recentContext: true,
@@ -728,14 +825,6 @@ class InstagramGatewayClient implements VoiceGateway {
     message: DiscordMessageCreate,
     receivedSequence: number,
   ) {
-    if (isFxLabChannel(message.guild_id, message.channel_id)) {
-      queueFxLabMessage(
-        message,
-        this.discordRequest,
-        this.botUserId ?? undefined,
-      );
-      return;
-    }
     const shouldNudgeQuickReply =
       !this.quietChannels.isPaused(message.channel_id) &&
       this.quickReplyNudges.observe(message);
@@ -768,9 +857,15 @@ class InstagramGatewayClient implements VoiceGateway {
           receivedSequence,
           featureAvailability: this.featureAvailability,
           executionOptions: {
+            activeTurns: this.activeTurns,
             nonBlockingTyping: true,
             lazyPreviousTrace: true,
             latestMessageId: () => this.latestMessages.get(message.channel_id),
+            onResponse: (sent) => {
+              void this.mirrors
+                .relay(message.channel_id)
+                ?.forward({ ...sent, guild_id: message.guild_id }, message.id);
+            },
             routeRequest: routeWithJev,
           },
         });
@@ -828,6 +923,7 @@ class InstagramGatewayClient implements VoiceGateway {
     const replacementContent = getSocialLinkReplacement(content);
 
     if (
+      !this.mirrors.relay(message.channel_id) &&
       replacementContent &&
       replacementContent.length <= MESSAGE_CONTENT_LIMIT &&
       canReplaceSocialMessage(message)

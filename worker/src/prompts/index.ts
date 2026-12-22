@@ -39,9 +39,9 @@ export { EXECUTION_ROUTE_OUTPUT_SCHEMA } from "./execution-route";
 export { SOCIAL_ACTION_OUTPUT_SCHEMA } from "./social-action";
 
 export const PROMPT_PLAN_VERSIONS = {
-  policy: 21,
+  policy: 22,
   task: 4,
-  context: 13,
+  context: 14,
 } as const;
 
 export type PromptPlan = {

@@ -14,6 +14,7 @@ Start with:
 Use these guides to configure and manage your instance:
 
 - [T3 coding setup](t3-coding.md)
+- [Settle Up MCP setup](settle-up-mcp.md)
 - [Architecture](architecture.md)
 - [Configuration](configuration.md)
 - [Security](security.md)
@@ -49,3 +50,33 @@ Before submitting code, run `bun run build`, `bun run --cwd worker build`,
 
 Link the root README's [voice credits](../README.md#voice-credits) from your
 bot's Discord profile so listeners can find the attribution.
+
+### Private questions
+
+A second `/ask` in the same channel within 90 seconds can use the same member's
+last successful private exchange. This short follow-up cache is local to the bot
+process. Public requests cannot read private exchanges or their tool diagnostics.
+Only counts, tool names, status and prompt telemetry are returned for diagnostic
+lookups. Existing unscoped traces are excluded. The worker still retains local
+job records under its normal retention policy.
+
+### Chat delivery and interruption
+
+MiniSago counts messages after paragraph and size splitting. Through 15 messages,
+delivery stays in the channel. For 16 or more in a server text or announcement
+channel, the bot posts a short explanation and opens a public thread on that
+notice. Grant Create Public Threads and Send Messages in Threads for this.
+If creation fails, it combines paragraphs in the source channel. DMs, private
+questions and existing threads keep their original audience.
+
+- The requester can say `算了` or `stop` while the bot is answering. The bot owner
+  and moderators with Manage Messages can address the bot to stop an answer.
+  This stops pending generation and future posts. Completed operations, messages
+  already in flight and independent development sessions are unaffected.
+- Anyone can address the bot with `不要洗頻` or `stop flooding` to combine remaining
+  paragraphs. Use `更正：大阪` or `correction: Osaka` while your own request is
+  running to replace a pending answer. Once a write or delivery starts, the bot
+  will not replay the request. Send a new explicit request for subsequent changes.
+- If generation fails after an action, the host reports known results. Check
+  partial or uncertain actions before repeating them. An accepted T3 request
+  keeps running even if Discord progress updates are delayed.

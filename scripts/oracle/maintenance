@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+cd "$HOME/.t3"
+case "${1:-status}" in
+  status)
+    codex --version
+    cat oracle-status.json
+    ;;
+  update-codex)
+    # Resolve the stable tag once. Keep the previous installation until the
+    # staged binary has reported the exact requested version.
+    export npm_config_registry=https://registry.npmjs.org/
+    version=$(npm view @openai/codex dist-tags.latest --fetch-retries=1)
+    echo "$version" | grep -Exq '[0-9]+\.[0-9]+\.[0-9]+' || exit 1
+    current=$(codex --version)
+    echo "Current: $current, stable: $version"
+    if [ "$current" = "codex-cli $version" ]; then exit 0; fi
+    test "$(printf '%s\n' "${current#codex-cli }" "$version" | sort -V | tail -1)" = "$version" || {
+      echo "Refusing to downgrade" >&2
+      exit 1
+    }
+    stage=$(mktemp -d "$PWD/codex-release.XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    npm install --prefix "$stage" --ignore-scripts --no-audit --no-fund --fetch-retries=1 "@openai/codex@$version"
+    binary="$stage/node_modules/.bin/codex"
+    test "$("$binary" --version)" = "codex-cli $version"
+    ln -s "$binary" "$stage/next"
+    trap - EXIT
+    previous=$(readlink codex-active || true)
+    mv -Tf "$stage/next" codex-active
+    if [ "$(codex --version)" != "codex-cli $version" ]; then
+      if [ -n "$previous" ]; then
+        ln -s "$previous" "$stage/previous"
+        mv -Tf "$stage/previous" codex-active
+      else
+        rm -f codex-active
+      fi
+      echo "CLI verification failed, restored previous selection" >&2
+      exit 1
+    fi
+    echo "Verified Codex $version for new CLI processes. Check T3 model availability separately."
+    ;;
+  reset-codex)
+    rm -f codex-active
+    codex --version
+    ;;
+  *) echo 'Expected status, update-codex or reset-codex' >&2; exit 2 ;;
+esac

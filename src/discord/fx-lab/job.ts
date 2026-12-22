@@ -1,3 +1,4 @@
+import { managedServices } from "../managed-services";
 import { ctraderDemoConfig } from "./ctrader-transport";
 import {
   CTraderDemoClient,
@@ -280,12 +281,11 @@ async function deliverReport(
 
 export function startFxLab() {
   const token = process.env.DISCORD_BOT_TOKEN?.trim();
-  if (!token || !fxLabEnabled()) return;
+  if (!token || process.env.MINISAGO_FX_LAB_ENABLED !== "true") return;
   const request = createDiscordRequest(token);
-  let running = false;
+
   const tick = async () => {
-    if (running || !fxLabEnabled()) return;
-    running = true;
+    if (!fxLabEnabled()) return;
     let broker: PracticeAccount | undefined;
     try {
       const configured = () =>
@@ -336,10 +336,12 @@ export function startFxLab() {
       console.error("FX Lab cycle failed; no further transactions this cycle.");
     } finally {
       broker?.close();
-      running = false;
     }
   };
   // No tight polling or overlapping worker jobs. A new fixing normally arrives once per business day.
-  void tick();
-  return setInterval(() => void tick(), 60 * 60_000);
+  return managedServices().register(
+    "fx_lab",
+    { checkIntervalMs: 60 * 60_000 },
+    tick,
+  );
 }

@@ -3,6 +3,7 @@ import type { ChatbotCapability } from "../../contracts/worker-contract";
 import type { FeaturePolicy, FeatureScope } from "./feature-availability";
 import { TARGET_GUILD_ID } from "./config";
 import { CALENDAR_GUILD_ID } from "../chatbot/calendar/calendar-settings";
+import { settleUpGuildIds } from "../chatbot/settle-up/settings";
 
 export const DRIVE_SERVER_CONTEXT = {
   organization: "國立清華大學學生會 (NTHUSA)",
@@ -175,6 +176,42 @@ export const FEATURE_DEFINITIONS = {
       tools: ["search_ccxp_meetings", "read_ccxp_meeting"],
     },
   },
+  settle_up_mcp: {
+    description:
+      "Read one configured Settle Up group and prepare requester-confirmed changes through the official MCP server.",
+    access: "registered",
+    requires: [
+      "A host-only Settle Up OAuth grant, group ID and explicitly allowed guild.",
+    ],
+    registration: {
+      scopes: ["guild"],
+      dm: "none",
+      voice: false,
+      allowDefaultEnabled: false,
+      initialPolicy: (environment: NodeJS.ProcessEnv): FeaturePolicy => ({
+        defaultEnabled: false,
+        rules: guildRules(settleUpGuildIds(environment)),
+      }),
+    },
+    capability: {
+      id: "settle_up_mcp",
+      category: "system",
+      description:
+        "Read the shared Settle Up group on explicit request. When writes are enabled, use requester for first-person references and Discord mentions for linked payers, transfer parties and split members. Resolve names against the group roster. A preview has no effect until confirmed. Keep group data out of memory.",
+      tools: ["read_settle_up", "prepare_settle_up_write"],
+    },
+  },
+  settle_up_member_map: {
+    description:
+      "Manage verified Discord-to-Settle Up member links in the configured group on explicit request from the bot owner.",
+    access: "owner",
+    registrationFeature: "settle_up_mcp",
+    capability: {
+      id: "settle_up_member_map",
+      category: "system",
+      tools: ["configure_settle_up_member_map"],
+    },
+  },
   calendar: {
     description:
       "Expose Calendar tools in registered guilds with optional role filters.",
@@ -263,12 +300,12 @@ export const FEATURE_DEFINITIONS = {
   },
   discord_context: {
     description:
-      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Context includes forwarded and replied-to messages, with explicit omission records for limits and unavailable replies. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
+      "Read more current-channel history and, when the request is in a server, search accessible messages or resolve member aliases, including name components in role-prefixed server nicknames from verified channel accounts. History authorId values can be resolved to current server names. Context includes forwarded and replied-to messages, with explicit omission records for limits and unavailable replies. Use inspect_models to identify the configured text chat model and reasoning effort. Inspect bounded metadata about the previous answer when explicitly asked how it was produced.",
     access: "request",
     capability: {
       id: "discord_context",
       category: "context",
-      tools: ["resolve_context"],
+      tools: ["resolve_context", "inspect_models"],
     },
   },
   reaction_lookup: {
@@ -301,9 +338,19 @@ export const FEATURE_DEFINITIONS = {
       tools: ["list_feature_availability", "configure_feature_availability"],
     },
   },
+  channel_mirroring: {
+    description:
+      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
+    access: "owner",
+    capability: {
+      id: "channel_mirroring",
+      category: "discord",
+      tools: ["mirror_channel"],
+    },
+  },
   discord_commands: {
     description:
-      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask to one guild only when explicitly requested. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
+      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select a server, channel and duration for a two-way webhook relay. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
     access: "owner",
     capability: {
       id: "discord_commands",
@@ -313,12 +360,12 @@ export const FEATURE_DEFINITIONS = {
   },
   managed_services: {
     description:
-      "List background posting services and subscribe or unsubscribe exact Discord destination channels without a deployment. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori event announcements with explicit end times schedule channel reminders one hour before ending, independently of the digest cutoff. Digest selection, schedule, and delivery mode are operator settings. FX Lab uses one dedicated cTrader USD demo account (no local simulated portfolio) with model-sized proposals, host-enforced risk checks, broker-confirmed results and cross-server human chat; explicit owner approval of cross-server visibility is required, one public text channel per server. No chat-driven trades or real money. The operator enables the service and configures a demo-only broker credentials separately; do not ask users to share credentials in Discord.",
+      "Inspect subscriptions, safe configuration, scheduler status and recent history. On explicit owner request change destinations, schedules or polling intervals, enable or disable services, or run a check now. Only subscriptions are channel-specific. All other changes affect the whole service. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori announcements with explicit event ends and configured chapter schedules trigger reminders one hour before each deadline, independently of the digest cutoff. The final chapter and matching event share a reminder. Only reminders can ping operator-configured users in the designated channel. Digest selection, digest cutoff, and delivery mode are operator settings. FX Lab uses a shared cTrader demo and mirrors human messages, names and avatars across opted-in public channels. Require explicit owner acknowledgement. Operator settings control trading. Never request credentials in Discord.",
     access: "owner",
     capability: {
       id: "managed_services",
       category: "system",
-      tools: ["list_managed_services", "configure_service_subscription"],
+      tools: ["read_managed_services", "configure_managed_service"],
     },
   },
   server_memory: {
@@ -384,7 +431,7 @@ export const FEATURE_DEFINITIONS = {
   },
   developer_thread_control: {
     description:
-      "Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files. In linked T3 sessions, use continue_in_chat to execute already authorized remaining ordinary chat work with the original requester and origin channel, including media workflows; get_chat_continuation checks response delivery.",
+      "Use inspect_models for questions about normal text chat and T3 coding models. Distinguish configured defaults from a linked thread and never guess missing models. Direct T3 web and mobile messages mirror automatically to the linked Discord thread with the owner’s server identity. Do not repost them manually. Open a linked MiniSago Discord sibling development thread with the owner’s exact explicit task using open_developer_thread, preserving the current session. End a specified development thread for an explicit owner request, stopping active coding and returning it to ordinary chat without waiting for a PR merge. Use end_developer_thread with the current thread or an exact thread ID in this server. Pausing with stop preserves automatic coding replies; ending removes the saved task association and keeps task files. In linked T3 sessions, use continue_in_chat to execute already authorized remaining ordinary chat work with the original requester and origin channel, including media workflows; get_chat_continuation checks response delivery.",
     access: "owner",
     requires: ["A development thread in the current server."],
     capability: {
@@ -453,7 +500,7 @@ export const FEATURE_DEFINITIONS = {
   },
   conversation: {
     description:
-      "Answer, explain, write, reason, and use the supplied nearby Discord conversation while matching the requester's language. Unmentioned guild messages invoke another answer only when automatic_followups is available.",
+      "Answer, explain, write, reason, and use the supplied nearby Discord conversation while matching the requester's language. The host opens a thread for public answers over 15 messages when possible. It handles stop requests and explicit in-flight corrections. Unmentioned guild messages invoke another answer only when automatic_followups is available.",
     access: "request",
     capability: { id: "conversation", category: "conversation" },
   },
@@ -513,7 +560,7 @@ export const FEATURE_DEFINITIONS = {
   },
   self_development: {
     description:
-      "Inspect or change your own behavior and implementation through the configured chatbot repository, and deploy the merged main commit when explicitly requested. T3 stays running during bot deployment; read the host deployment status and report completion or failure through the normal reply.",
+      "Inspect or change your own behavior and implementation through the configured chatbot repository, and deploy the merged main commit when explicitly requested. With Oracle maintenance installed, investigate scheduled workflow failures using service health, queues and error counts, or explicitly request a stable T3 Codex CLI upgrade. Model access is separate. T3 stays running during bot deployment; read the host deployment status and report completion or failure through the normal reply.",
     access: "owner",
     capability: { id: "self_development", category: "development" },
   },

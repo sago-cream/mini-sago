@@ -5,7 +5,10 @@ import {
 } from "../../contracts/test-fixtures/discord-context";
 import { toChatbotMessage } from "../../src/chatbot/chatbot-context";
 import { runCodexJob } from "./codex";
-import type { CodexJob } from "../../contracts/worker-contract";
+import {
+  COMMUNITY_CHATBOT_PROFILE,
+  type CodexJob,
+} from "../../contracts/worker-contract";
 import { expect, test } from "bun:test";
 import OpenAI from "openai";
 import { runOpenAIChat } from "./openai-chat";
@@ -19,8 +22,7 @@ const schema = {
 };
 const options = {
   apiKey: "test-key",
-  model: "gpt-6.1-sol",
-  reasoningEffort: "medium" as const,
+  ...COMMUNITY_CHATBOT_PROFILE,
   instructions: "Answer as MiniSago.",
   prompt: "Find the plan.",
   schema,
@@ -28,6 +30,7 @@ const options = {
 function streamResponse(output: unknown[], text?: string) {
   const response = {
     id: "resp-test",
+    usage: { input_tokens: 42 },
     object: "response",
     status: "completed",
     output,
@@ -90,6 +93,7 @@ const answer = (reply: string) => [
 test("uses API-key auth, stateless structured replies, and streamed text", async () => {
   const requests: any[] = [];
   const deltas: string[] = [];
+  const tokens: number[] = [];
   const client = new OpenAI({
     apiKey: "test-key",
     fetch: async (_url, init) => {
@@ -108,12 +112,14 @@ test("uses API-key auth, stateless structured replies, and streamed text", async
       ...options,
       client,
       webSearch: true,
+      onInputTokens: (n) => tokens.push(n),
       onTextDelta: (delta) => deltas.push(delta),
     }),
   ).toBe('{"reply":"我找到行程了"}');
+  expect(tokens).toEqual([42]);
   expect(deltas.join("")).toBe('{"reply":"我找到行程了"}');
   expect(requests[0]).toMatchObject({
-    model: "gpt-6.1-sol",
+    model: "gpt-6.3-astra",
     store: false,
     reasoning: { effort: "medium" },
     tools: [{ type: "web_search" }],
@@ -675,4 +681,97 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
     runCodexJob({ ...job, requesterUserId: "community-user" }, options),
   ).rejects.toThrow("background");
   expect(calls).toBe(1);
+});
+
+test("discovers servers concurrently and publishes complete tool sets in configured order", async () => {
+  const secondListed = Promise.withResolvers<void>();
+  const stalled = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const host = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const { id, method, params } = await request.json();
+      if (id == null) return new Response(null, { status: 202 });
+      const name = new URL(request.url).pathname.slice(1);
+      const reply = (result: unknown) =>
+        Response.json({ jsonrpc: "2.0", id, result });
+      if (method === "initialize")
+        return reply({
+          protocolVersion: params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name, version: "1" },
+          instructions: name,
+        });
+      if (name === "stalled") await stalled.promise;
+      if (name === "first") await secondListed.promise;
+      if (name === "second") secondListed.resolve();
+      if (name === "broken" && params?.cursor)
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: "page failure" },
+        });
+      if (name === "first" || name === "second") order.push(name);
+      return reply({
+        tools: [{ name: "lookup", inputSchema: { type: "object" } }],
+        ...(name === "broken" ? { nextCursor: "more" } : {}),
+      });
+    },
+  });
+  const server = (name: string, path = name) => ({
+    name,
+    url: new URL(path, host.url).href,
+  });
+  const requests: any[] = [];
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return streamResponse(answer("{}"));
+    },
+  });
+  try {
+    await runOpenAIChat({
+      ...options,
+      client,
+      servers: [
+        server("first"),
+        { ...server("broken"), optional: true },
+        server("second"),
+      ],
+    });
+    expect(order).toEqual(["second", "first"]);
+    expect(requests[0].instructions).toBe(
+      options.instructions + "\n\nfirst\n\nsecond",
+    );
+    expect(requests[0].tools.map((t: { name: string }) => t.name)).toEqual([
+      "first__lookup",
+      "second__lookup",
+    ]);
+    await expect(
+      runOpenAIChat({
+        ...options,
+        client,
+        servers: [server("first"), server("first", "second")],
+      }),
+    ).rejects.toThrow("Duplicate MCP tool name");
+    await expect(
+      runOpenAIChat({
+        ...options,
+        client,
+        servers: [
+          server("second"),
+          server("broken"),
+          { ...server("stalled"), optional: true },
+        ],
+      }),
+    ).rejects.toThrow("page failure");
+    expect(requests).toHaveLength(1);
+  } finally {
+    stalled.resolve();
+    secondListed.resolve();
+    host.stop(true);
+  }
 });

@@ -1,5 +1,9 @@
 # Configuration
 
+MiniSago sends text chat replies one paragraph at a time. Paragraphs longer
+than 2,000 characters continue in the next Discord message automatically.
+Voice replies retain their separate length limit.
+
 For optional multi-mailbox Gmail read-only access, hosted owner consent, and
 `MINISAGO_MAIL_*` host settings, see [discord-mail setup](mail.md). Mail tools are
 available in the bot owner’s private DM and explicitly registered guilds or
@@ -40,7 +44,7 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `MINISAGO_FX_LAB_PATH`                 | No        | Persistent FX Lab SQLite journal and delivery state                  |
 | `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable practice-only broker research and execution                   |
 | `MINISAGO_FX_LAB_CTRADER_*`            | FX Lab    | Demo identity, auth and private token file ([setup](fx-lab.md))      |
-| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent background-service destinations                           |
+| `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement            |
 | `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                 |
 | `MINISAGO_TRIP_WORKSPACE_TOKEN`        | No        | Dedicated token enabling guild-bound itinerary edits                 |
 | `MINISAGO_MAC_BRIDGE_SECRET`           | Chatbot   | Authenticate the fixed Mac worker profile                            |
@@ -65,10 +69,16 @@ Owner-only `inspect_discord_commands` and `sync_discord_commands` reuse
 `DISCORD_APPLICATION_ID`, `DISCORD_BOT_TOKEN`, and
 `MINISAGO_CHATBOT_OWNER_USER_ID`; no new environment variables are required.
 An omitted tool `guildId` uses the current conversation's guild, not
-`DISCORD_GUILD_ID`. Manual `sync:install` registers `/ask` only in
+`DISCORD_GUILD_ID`. Manual `sync:install` registers `/ask` and `/mirror` only in
 `DISCORD_GUILD_ID` when set and clears global commands; without it, it registers
 globally. Feature registration alone does not publish a command to Discord.
-The MCP repair tool updates only `/ask` in one explicitly targeted guild.
+The MCP repair tool updates one command per call. Its optional `command` is
+`ask` by default or `mirror`. [Channel mirroring](discord-setup.md#channel-mirroring)
+uses the same owner ID and Gateway. Sessions live in memory for 1–60 minutes
+(default 5) and require no extra environment variables. Message mappings and
+participant names live only for the session. Existing installs should grant
+Attach Files, Embed Links and Read Message History in both channels for file
+uploads, emoji previews and native replies.
 See [slash-command diagnostics](bot-management.md#slash-command-diagnostics-and-repair).
 
 See `.env.production.example` for production state paths and the complete
@@ -111,6 +121,11 @@ The X monitor keeps the configurable primary pipe and also subscribes
 stores an isolated checkpoint beside `X_POST_STATE_FILE` and validates its
 destination guild independently. The `@hololive_dreams` pipe only collects
 posts authored by that official account and ignores posts it retweets.
+If the short Holodori feed fails or returns no usable entries, the digest
+tries the full feed within the same 30-second budget. It remembers up to
+100 collected IDs above a rolling checkpoint so late entries can still reach
+their original digest window without resending posts already delivered.
+Both feeds use FxTwitter, so a shared outage can still delay collection.
 
 All services check for posts every five minutes and use instant reposts unless
 opted into daily digests. Only Holodori (`x_posts_hololive_dreams`) is opted in
@@ -158,7 +173,7 @@ the feed's latest twenty items can still be missed during extended outages.
 An ambiguous Discord timeout or a crash between sending and checkpointing can
 repeat the affected message. Instant mode pauses any queued digest; restoring
 digest mode resumes it. Back up all X state files with the other durable state.
-Chat tools continue to manage service destinations; schedule and mode are
+Chat tools can change destinations and polling intervals. Digest cutoff and mode are
 operator environment settings and require restarting the hosted service.
 
 ## Shared links and Threads search
@@ -269,6 +284,11 @@ tool callers supply only a prompt, request-local media IDs, and image options.
 See [image generation and emoji edits](workers.md#image-generation-and-emoji-edits)
 for formats, delivery, and limits.
 
+## Settle Up MCP
+
+Settle Up uses a dedicated OAuth grant in the bot core. Configure its environment,
+one group, and the Discord guilds that may see that group. See [Settle Up MCP setup](settle-up-mcp.md).
+
 ## T3 coding
 
 | Name                              | Purpose                                                                       |
@@ -284,7 +304,8 @@ models, permission modes, skills, and workspaces are configured in T3. Coding is
 owner-only. Origin guild/channel/message context is saved with the association and
 passed to T3 automatically; no additional configuration is required. Origin-channel
 announcements require Discord sending tools and credentials in the coding environment;
-the relay only delivers to the development conversation. See [T3 setup](t3-coding.md).
+the relay only delivers to the development conversation. Grant Manage Webhooks
+on the parent channel to mirror T3 input with the owner's name and avatar. See [T3 setup](t3-coding.md).
 
 ## Gamer forum notifications
 
@@ -358,16 +379,50 @@ modes; those modes cannot be made public through registration. See
 [role filters](#feature-registrations-and-role-filters) below.
 
 `developer_thread_control` is owner-only and needs no additional configuration.
+Anyone with chat access can use [model lookup](t3-coding.md#model-lookup)
+to see the configured text model and reasoning effort. Only the owner receives
+T3 details. The coding lookup uses the linked thread or the
+core host’s `MINISAGO_CHATBOT_REPOSITORY` by default. Without either, it can
+resolve a single active registered project or accept an explicit repository.
 The owner can end a current or specified development thread in the same server
 with `end dev thread` or `end_developer_thread`; this stops the T3 task, removes its saved association
 from `MINISAGO_DEVELOPER_THREADS_PATH` and returns it to normal chat rules. See
 [development workers](workers.md) for commands and pause behavior.
 
-Background subscriptions default to `.data/service-subscriptions.json`,
-initialized from Gamer Forum, X, and TOEFL destinations. Once changed, the saved
-list takes precedence. Owners can list destinations and subscribe or unsubscribe
-an exact channel through chat. Jobs read the list on every check; no deployment
-or restart is needed.
+## Managed services
+
+Both tools use the existing Discord owner check. Subscriptions target individual
+channels. The host resolves each new channel's guild through Discord. Schedule
+changes, pause/resume and immediate checks apply to the whole service across
+all subscribed guilds.
+
+`read_managed_services` accepts an optional service ID and an `include` array
+of `subscriptions` (default), `config`, `status` and `history`. History holds the last 20
+completed checks per job in memory, including sanitized errors. Restarting
+clears history. Status times refer to checks, including digest deadline checks.
+A successful check may have nothing due or individual deliveries pending retry.
+
+`configure_managed_service` requires a service ID and an action. Supply
+`channelId` for `subscribe` or `unsubscribe`. For `update_config`, supply
+one of the following `config` objects.
+
+| Service                                                            | Example                            | Limits                               |
+| ------------------------------------------------------------------ | ---------------------------------- | ------------------------------------ |
+| `gamer_forum`                                                      | `{"checkTimes":["08:30","20:30"]}` | 1–24 unique HH:MM times              |
+| `toefl_vocab`                                                      | `{"dailyTime":"09:00"}`            | HH:MM in the configured timezone     |
+| `x_posts_primary`, `x_posts_thsottiaux`, `x_posts_hololive_dreams` | `{"checkIntervalMs":300000}`       | 10,000–86,400,000 whole milliseconds |
+
+Use `enable`, `disable` or `run_now` without extra fields. Disabling stops
+future checks and leaves work in progress alone. Enabling resumes the schedule.
+Manual checks reject disabled or busy jobs and preserve delivery checkpoints,
+daily deadlines and digest cutoffs. A job disabled at deployment cannot be
+started through chat. Source URLs, credentials and state paths stay private.
+
+Destinations, schedule overrides and enablement share
+`MINISAGO_SERVICE_SUBSCRIPTIONS_FILE` (default
+`.data/service-subscriptions.json`). Existing destination files remain valid.
+Changes apply immediately and survive restart. Saved values take precedence
+over deployment defaults.
 
 TOEFL vocabulary checkpoints the daily payload and successful destinations in
 `TOEFL_VOCAB_STATE_FILE`. Failed destinations retry on later checks that day
@@ -402,7 +457,7 @@ The repository still contains these Hsi-specific defaults:
 - PR review repository and reviewer mapping for `sago-cream/health-check-system`.
 
 Feature coverage and scheduled feed destinations no longer need source changes.
-Feed sources, schedules, and checkpoint settings remain deployment
+Feed sources, timezones, digest cutoffs and checkpoint settings remain deployment
 configuration. The PR review mapping remains deployment-specific code.
 
 ## Discord member lookup
@@ -687,6 +742,18 @@ someone has not voted. Results reflect a live poll and may change between calls.
 This read-only tool does not send notifications; explicit notification requests
 use `mention_members`.
 
+### Holodori approval buttons
+
+The Holodori monitor can send refill approvals and event team forms to the
+Sago Lab Holodori channel (1584891012839641249). Only the configured bot owner
+can act. The bot needs View Channel, Send Messages and Read Message History.
+After deploying the gateway, enable `discordButtons` in the monitor's private
+`service.json`. Leave it disabled to use dashboard links only.
+
+The gateway marks the original alert as pending. The monitor verifies the
+offer and applies changes at a safe boundary. Check the dashboard if the
+message stays pending. No monitor credentials belong in MiniSago.
+
 ### Holodori event deadline reminders
 
 While `x_posts_hololive_dreams` uses daily digest delivery, newly collected posts
@@ -704,6 +771,23 @@ on failure, including during feed outages. Expired events are discarded rather
 than delivered late. A crash after sending but before checkpointing can repeat a
 reminder. State is stored in the existing Holodori X state file. Instant mode
 pauses this automation along with daily digests.
+
+#### Optional Holodori chapter schedule and mentions
+
+Set `HOLODORI_CHAPTER_FILE` to a read-only JSON file with the event `title` and
+a complete, ordered `chapters` array. Each chapter has a one-based `chapter`
+number and an `endsAt` Unix timestamp in seconds. MiniSago checks the file on
+each Holodori digest poll. A new schedule replaces future chapter deadlines.
+Saved reminders survive a missing file. A chapter discovered during its final
+hour is eligible immediately. The last chapter also marks the event ending.
+Matching X titles and deadlines share the same delivery record.
+
+Set `HOLODORI_REMINDER_MENTIONS` to `channelId,userId,userId` for up to ten
+Discord users. Only chapter and event reminders in that subscribed channel
+mention them. Leave unset to send reminders silently.
+
+The Oracle installation uses the [signed schedule receiver](../scripts/holodori/README.md).
+No dashboard login or Discord token is needed by the receiver.
 
 ### T3 chatbot tools
 

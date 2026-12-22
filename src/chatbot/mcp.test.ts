@@ -1,3 +1,4 @@
+import { mailContextDescription } from "./mail/google-mail";
 import {
   discordContextFixtures,
   forwardedFilesFixture,
@@ -142,6 +143,43 @@ async function connect(token: string) {
 }
 
 describe("MiniSago MCP server", () => {
+  test("mirror_channel validates duration and is only offered to the owner", async () => {
+    const inputs: unknown[] = [];
+    const bound = {
+      ...handlers(),
+      mirrorChannel: async (input: unknown) => {
+        inputs.push(input);
+        return { status: "started" };
+      },
+    };
+    for (const requesterId of ["owner", "member"]) {
+      const session = registerChatbotMcpSession(bound, {
+        featureAccess: (feature) =>
+          createFeatureAccess(feature, { requesterId, ownerId: "owner" }),
+      });
+      const client = await connect(session.token);
+      expect(
+        (await client.listTools()).tools.some(
+          (t) => t.name === "mirror_channel",
+        ),
+      ).toBe(requesterId === "owner");
+      expect(
+        session.capabilities.some((c) => c.id === "channel_mirroring"),
+      ).toBe(requesterId === "owner");
+      const call = (minutes?: number) =>
+        client.callTool({
+          name: "mirror_channel",
+          arguments: { action: "start", channel: "general", minutes },
+        });
+      expect((await call(61)).isError).toBe(true);
+      const result = await call();
+      if (requesterId === "owner")
+        expect(result.structuredContent).toMatchObject({ status: "started" });
+      await client.close();
+      session.revoke();
+    }
+    expect(inputs).toEqual([{ action: "start", channel: "general" }]);
+  });
   test("exposes command diagnostics and repair only to the owner and validates guild IDs", async () => {
     const calls: unknown[] = [];
     const discordCommands = {
@@ -319,6 +357,9 @@ describe("MiniSago MCP server", () => {
       ).structuredContent,
     ).toMatchObject({ status: "complete", memberIds: ["123456789012345678"] });
     expect(calls).toEqual([{ queries }]);
+    expect(session.snapshot().actions).toEqual([
+      { name: "mention_members", outcome: "confirmed" },
+    ]);
     expect(
       (
         await client.callTool({
@@ -348,6 +389,7 @@ describe("MiniSago MCP server", () => {
           ambient_reactions: policy,
           trip_planner: policy,
           ccxp_meetings: policy,
+          settle_up_mcp: policy,
           mail: policy,
           calendar: policy,
           drive: policy,
@@ -476,6 +518,47 @@ describe("MiniSago MCP server", () => {
     session.revoke();
   });
 
+  test("members cannot discover or invoke either managed service tool", async () => {
+    let invoked = false;
+    const denied = (): never => {
+      invoked = true;
+      throw new Error("unexpected invocation");
+    };
+    const session = registerChatbotMcpSession(
+      { ...handlers(), managedServices: { read: denied, configure: denied } },
+      {
+        featureAccess: (feature) =>
+          createFeatureAccess(feature, {
+            requesterId: "member",
+            ownerId: "owner",
+            guildId: "123456789012345678",
+          }),
+      },
+    );
+    const client = await connect(session.token);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(session.capabilities.some((c) => c.id === "managed_services")).toBe(
+      false,
+    );
+    for (const name of ["read_managed_services", "configure_managed_service"]) {
+      expect(names).not.toContain(name);
+      expect(
+        (
+          await client.callTool({
+            name,
+            arguments:
+              name === "read_managed_services"
+                ? { include: ["history"] }
+                : { service: "gamer_forum", action: "run_now" },
+          })
+        ).isError,
+      ).toBe(true);
+    }
+    expect(invoked).toBe(false);
+    await client.close();
+    session.revoke();
+  });
+
   test("lists and changes background service destinations", async () => {
     const configured: unknown[] = [];
     const listing = {
@@ -497,16 +580,18 @@ describe("MiniSago MCP server", () => {
     };
     const session = registerChatbotMcpSession({
       ...handlers(),
-      listManagedServices: () => listing,
-      configureServiceSubscription: async (input) => {
-        configured.push(input);
-        return listing;
+      managedServices: {
+        read: () => listing,
+        configure: async (input) => {
+          configured.push(input);
+          return { service: input.service, action: "subscribe" as const };
+        },
       },
     });
     const client = await connect(session.token);
 
     const listed = await client.callTool({
-      name: "list_managed_services",
+      name: "read_managed_services",
       arguments: {},
     });
     expect(listed.structuredContent).toMatchObject({
@@ -520,7 +605,7 @@ describe("MiniSago MCP server", () => {
     });
 
     await client.callTool({
-      name: "configure_service_subscription",
+      name: "configure_managed_service",
       arguments: {
         service: "gamer_forum",
         action: "subscribe",
@@ -528,7 +613,7 @@ describe("MiniSago MCP server", () => {
       },
     });
     await client.callTool({
-      name: "configure_service_subscription",
+      name: "configure_managed_service",
       arguments: {
         service: "fx_lab",
         action: "subscribe",
@@ -619,7 +704,10 @@ describe("MiniSago MCP server", () => {
     const client = await connect(session.token);
     const tools = await client.listTools();
 
-    expect(tools.tools.map((tool) => tool.name)).toEqual(["resolve_context"]);
+    expect(tools.tools.map((tool) => tool.name)).toEqual([
+      "resolve_context",
+      "inspect_models",
+    ]);
 
     const result = await client.callTool({
       name: "resolve_context",
@@ -771,7 +859,10 @@ describe("MiniSago MCP server", () => {
     const client = await connect(session.token);
     const tools = await client.listTools();
 
-    expect(tools.tools.map((tool) => tool.name)).toEqual(["resolve_context"]);
+    expect(tools.tools.map((tool) => tool.name)).toEqual([
+      "resolve_context",
+      "inspect_models",
+    ]);
 
     await client.close();
     session.revoke();
@@ -871,7 +962,7 @@ describe("MiniSago MCP server", () => {
       },
       {
         id: "discord_context",
-        tools: ["resolve_context"],
+        tools: ["resolve_context", "inspect_models"],
       },
       {
         id: "channel_messaging",
@@ -1655,6 +1746,11 @@ test("Mail tools are conditional, read-only, and preserve strict schemas through
     (tool) => tool.name.endsWith("_mail") || tool.name === "list_mail_accounts",
   );
   expect(tools).toHaveLength(3);
+  expect(client.getInstructions()?.split(mailContextDescription)).toHaveLength(
+    2,
+  );
+  for (const tool of tools)
+    expect(tool.description).not.toContain(mailContextDescription);
   for (const tool of tools)
     expect(tool.annotations).toMatchObject({
       readOnlyHint: true,
@@ -1682,6 +1778,25 @@ test("Mail tools are conditional, read-only, and preserve strict schemas through
   await absent.close();
   session.revoke();
   absentSession.revoke();
+});
+
+test("T3 tool listings retain the mail restrictions without initialization", async () => {
+  const session = registerChatbotMcpSession({
+    ...handlers(),
+    mail: { call: async () => ({ status: "complete" }) },
+    continueInChat: async () => ({ status: "accepted" }),
+  });
+  const client = await connect(session.token);
+  try {
+    const tools = (await client.listTools()).tools;
+    for (const name of ["list_mail_accounts", "search_mail", "read_mail"])
+      expect(tools.find((t) => t.name === name)?.description).toContain(
+        mailContextDescription,
+      );
+  } finally {
+    await client.close();
+    session.revoke();
+  }
 });
 
 test("Drive tools are conditional, read-only, and preserve strict schemas through MCP", async () => {
@@ -1985,6 +2100,7 @@ test("development thread control is owner-bound and validates exact thread targe
     registerChatbotMcpSession(
       {
         ...handlers(),
+        inspectCodingModel: async (repository) => ({ repository }),
         endDeveloperThread: async (threadId) => {
           calls.push(threadId);
           return { status: "ended", threadId: threadId ?? "current-thread" };
@@ -2015,6 +2131,26 @@ test("development thread control is owner-bound and validates exact thread targe
       (t) => t.name === "end_developer_thread",
     ),
   ).toBe(true);
+  expect(
+    (await client.listTools()).tools.find((t) => t.name === "inspect_models")
+      ?.annotations?.readOnlyHint,
+  ).toBe(true);
+  expect(
+    JSON.stringify(
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "owner/repo" },
+      }),
+    ),
+  ).toContain("owner/repo");
+  expect(
+    (
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "invalid" },
+      })
+    ).isError,
+  ).toBe(true);
   for (const args of [{}, { threadId: "123456789012345678" }]) {
     expect(
       JSON.stringify(
@@ -2034,6 +2170,21 @@ test("development thread control is owner-bound and validates exact thread targe
     ).isError,
   ).toBe(true);
   requesterId = "member";
+  const chatOnly = {
+    chat: {
+      source: "configured_text_profile",
+      model: "gpt-6.3-astra",
+      reasoningEffort: "medium",
+    },
+  };
+  expect(
+    (
+      await client.callTool({
+        name: "inspect_models",
+        arguments: { repository: "owner/repo" },
+      })
+    ).structuredContent,
+  ).toEqual(chatOnly);
   expect(
     JSON.stringify(
       await client.callTool({ name: "end_developer_thread", arguments: {} }),
@@ -2052,6 +2203,15 @@ test("development thread control is owner-bound and validates exact thread targe
       (t) => t.name === "end_developer_thread",
     ),
   ).toBe(false);
+  expect(
+    (await memberClient.listTools()).tools.find(
+      (t) => t.name === "inspect_models",
+    )?.inputSchema.properties,
+  ).toEqual({});
+  expect(
+    (await memberClient.callTool({ name: "inspect_models", arguments: {} }))
+      .structuredContent,
+  ).toEqual(chatOnly);
   await memberClient.close();
   memberSession.revoke();
 });
@@ -2223,4 +2383,16 @@ test("reaction lookup is a read-only host-bound capability with validated paging
   expect(inputs).toHaveLength(1);
   await client.close();
   session.revoke();
+});
+
+test("action fallback distinguishes confirmed, partial and ambiguous operations", async () => {
+  const { actionSummary, actionOutcome } = await import("./action-results");
+  const summary = actionSummary([
+    { name: "create_reminder", outcome: actionOutcome("complete") },
+    { name: "mention_members", outcome: actionOutcome("partial") },
+    { name: "send_channel_message", outcome: actionOutcome("unavailable") },
+  ]);
+  expect(summary).toContain("已完成：建立提醒");
+  expect(summary).toContain("部分完成，請先查核再重試：通知成員");
+  expect(summary).toContain("結果尚未確認，請先查核再重試：發送訊息");
 });

@@ -47,7 +47,7 @@ export function jevRequest(job: ExecutionRouteJob) {
           chat: "Conversation, Discord history, public web research, drafting, or host capabilities—even owner-only tools.",
           mac: "Explicitly needs filename search or file delivery from Hsi's allowlisted Mac folders. Mac app control, browser state, hardware, and command execution are unavailable; use chat to explain those limits.",
           oracle:
-            "Needs repository/developer tools: inspect code, review PRs, debug, test, build, change bot implementation, manage releases or GitHub workflows, or deploy.",
+            "Needs repository/developer tools: inspect code, review PRs, debug broken MiniSago workflows or missing scheduled summaries, update Oracle T3 Codex, test, build, change bot implementation, manage releases or GitHub workflows, or deploy.",
         },
       },
     },

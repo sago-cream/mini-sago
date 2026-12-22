@@ -1,3 +1,4 @@
+import { getServiceSubscriptionStore } from "../service-subscriptions";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
@@ -7,7 +8,10 @@ import { researchAccount, type FxJournal } from "./account";
 import { validateFreshFixing, type FxFixing } from "./rates";
 
 export function fxLabEnabled() {
-  return process.env.MINISAGO_FX_LAB_ENABLED === "true";
+  return (
+    process.env.MINISAGO_FX_LAB_ENABLED === "true" &&
+    getServiceSubscriptionStore().list().controls?.fx_lab?.enabled !== false
+  );
 }
 export function fxLabPath(env = process.env) {
   return (

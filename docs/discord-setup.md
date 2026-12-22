@@ -13,8 +13,8 @@ Configure workers separately using [Workers](workers.md).
 4. Copy `.env.example` to `.env.local` and provide the application ID, bot
    token, owner ID, and intended guild/channel access.
 5. Run `bun run sync:install` to update the application's Default Install
-   Settings and register `/ask` globally or in the configured guild. The
-   command accepts a prompt in a public channel and returns an ephemeral answer
+   Settings and register `/ask` and `/mirror` globally or in the configured guild.
+   The `/ask` command accepts a prompt in a public channel and returns an ephemeral answer
    visible only to its requester. The sync also clears any HTTP Interactions
    Endpoint URL so commands continue through MiniSago's existing Gateway
    connection. Install with the `bot` scope. Application defaults affect new
@@ -26,15 +26,62 @@ resync `/ask` in the intended guild. Enabling the MiniSago `chatbot` feature doe
 not register the command with Discord. See
 [diagnostics and repair](bot-management.md#slash-command-diagnostics-and-repair).
 
+## Channel mirroring
+
+The configured bot owner can run `/mirror` in a server text channel. The owner
+and MiniSago need View Channel, Send Messages and Manage Webhooks on both sides.
+The owner also needs Use Application Commands to open the panel. Install
+MiniSago in both servers and enable Message Content. For an existing install,
+ask Sago to sync `/mirror` to the intended server.
+
+1. In the private panel, choose a server, a different text channel and a
+   duration (5, 10, 15, 30 or 60 minutes). Check who can read each channel.
+2. Choose **Start mirror**. Both channels receive a public notice. New human
+   messages travel both ways. MiniSago answers in the original channel once
+   and shares that answer, including files, with the other channel. Check that
+   both audiences may see the answers. Other bot and webhook posts stay local.
+3. Use a normal mention, `@name` or `@123456789012345678`. Single-word names
+   match participants seen in the receiving channel during this session first,
+   then exact member search results when available. Ambiguous names stay
+   plain text. Use IDs for names with spaces. Discord requires channel access
+   to receive a notification. Role and mass mentions cannot ping.
+4. Run `/mirror` in either channel and choose **Stop mirror** to finish early.
+   Each channel can have one link. Expiry, a fresh Gateway session or a host
+   restart ends forwarding. The host attempts to delete temporary webhooks
+   when a session ends. A crash can leave unused webhooks behind.
+
+Ordinary posts retain the sender's display name and avatar. When the parent
+exists on both sides, MiniSago posts a native Discord reply with the sender's
+name in the text. An out-of-session reply shows a label without quoting
+earlier messages. Give MiniSago Read Message History for replies, Embed Links
+for custom emoji and sticker images, and Attach Files for uploads in both
+channels. Files beyond the 10 MiB combined upload budget or failed uploads
+fall back to links, which can expire. Lottie stickers link to their data.
+Forwards, polls and unsupported content use labeled previews. Polls are
+read-only and reactions stay local.
+
+While active, edits and deletions of originals update their copies. Deleting
+a copy leaves the original alone. Copies remain when the session ends. Failed
+deliveries can leave gaps. The relay retries server errors and continues with
+the next message after a failure.
+
+The owner can also ask “Mirror this channel to #lobby on Second Server” or
+“Stop mirroring here”. The `mirror_channel` MCP tool uses the current channel
+as its source. Supply `action` of `start` and a destination `channel` (ID,
+mention or exact name), optionally `server` (ID or exact name) and `minutes`
+(1–60, default 5). Ambiguous matches require clarification. Use `action` of
+`stop` from either end.
+
 ## Permissions
 
-The synchronized permission bitfield is `9124124388416`:
+The synchronized permission bitfield is `9124124421184`:
 
 - Add Reactions
 - View Channels
 - Send Messages
 - Manage Messages
 - Embed Links
+- Attach Files
 - Read Message History
 - Connect
 - Speak
@@ -48,9 +95,9 @@ The synchronized permission bitfield is `9124124388416`:
 Manage Messages pins PR review requests and lets MiniSago replace original
 Instagram, X, Threads, and Facebook messages after their proxy succeeds. Embed Links and
 Manage Webhooks let those replacements retain the sender's display name and avatar
-while showing the improved social embed. Manage Webhooks is also required in
-each explicitly opted-in [FX Lab shared room](fx-lab.md) for cross-server chat.
-Thread permissions support review
+while showing the improved social embed. Manage Webhooks also lets the
+[T3 relay](t3-coding.md) display the owner's name and avatar for text sent from
+T3. Each opted-in [FX Lab room](fx-lab.md) also needs Manage Webhooks for cross-server chat. Thread permissions support review
 discussions. Add Reactions supports answer and ambient reactions. Connect and
 Speak let MiniSago join a member's voice channel and answer aloud. A private,
 persistent Whisper service transcribes speech. The configured Codex worker

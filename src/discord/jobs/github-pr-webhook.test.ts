@@ -177,8 +177,13 @@ describe("GitHub PR webhook", () => {
       process.env.GITHUB_PR_THREAD_STATE_FILE = stateFile;
       process.env.GITHUB_PR_THREAD_CHANNEL_ID = "1521506395034226830";
 
+      let failPin = false;
       globalThis.fetch = (async (input, init) => {
         const url = String(input);
+        if (failPin && url.includes("/pins/")) {
+          failPin = false;
+          return new Response("", { status: 403 });
+        }
         calls.push({
           url,
           method: init?.method ?? "GET",
@@ -346,6 +351,14 @@ describe("GitHub PR webhook", () => {
 
         calls.length = 0;
 
+        failPin = true;
+        const failed = await handleGithubWebhookRequest(
+          webhookRequest(
+            pullRequestPayload("ready_for_review", false, 43),
+            secret,
+          ),
+        );
+        expect(failed.status).toBe(502);
         const secondReadyResponse = await handleGithubWebhookRequest(
           webhookRequest(
             pullRequestPayload("ready_for_review", false, 43),
@@ -357,6 +370,9 @@ describe("GitHub PR webhook", () => {
           result: "created",
         });
 
+        expect(calls.filter((c) => c.url.endsWith("/messages"))).toHaveLength(
+          1,
+        );
         const closedWithoutMergeResponse = await handleGithubWebhookRequest(
           webhookRequest(pullRequestPayload("closed", false, 43), secret),
         );

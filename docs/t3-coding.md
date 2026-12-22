@@ -4,6 +4,20 @@ Discord is another frontend to a normal T3 coding session. Only the configured
 MiniSago owner may start, steer, stop, or end coding sessions. Other participants'
 messages, bot messages, and webhooks never control the agent.
 
+## Model lookup
+
+Anyone with chat access can ask “Which model are you using for text chat?”
+The read-only `inspect_models` tool reports the configured model and reasoning
+effort (`gpt-6.3-astra`, medium). Voice and routing use separate profiles.
+
+Only the owner can also ask about T3 coding or specify a registered GitHub
+repository such as `owner/repo`. A linked thread reports its model from T3.
+T3 does not expose thread effort in that read. Outside the thread or for a
+different repository, the tool reports the project default and any explicit
+reasoning effort, cached for up to one minute. MiniSago uses `gpt-6.3-astra`
+with medium effort as its project default. Defaults cannot confirm past usage.
+If T3 is offline, the chat model remains available. No session is started.
+
 ## Setup
 
 1. Run a T3 environment independently of the Discord bot, with a working coding
@@ -91,6 +105,17 @@ context. Text context also accompanies answers to single native task questions;
 replies with files use T3's attachment delivery. Nearby history includes reply
 context and attachment metadata; reply to or forward a history message to send
 its files. Context limits and unavailable replies are reported to the coding agent.
+
+Text you send in the T3 web or mobile app appears in the linked Discord
+development thread under your server display name and avatar. Discord marks
+webhook posts as app messages. Mentions do not ping anyone. Messages submitted
+through Discord or other MCP tools are excluded to prevent echoes. Only use
+this link with a T3 account you control, since the relay attributes direct
+input to the Discord owner and anyone who can read the thread can see it.
+
+Grant **Manage Webhooks** on the parent channel for this presentation. If a
+webhook is unavailable, MiniSago uses a bot message with your profile in an
+embed, or a labeled owner reference if Discord cannot return your profile.
 
 Assistant messages stream into Discord by editing the same message; longer output
 is split without truncation. T3 activity uses these Discord adapters:
@@ -269,3 +294,30 @@ ended tasks or unavailable Discord fail closed. Restart the bot to reload its
 normal state; no MCP request replay occurs. Removing the socket mount or disabling
 its setting revokes the entire transport. The separate bounded deployment
 protocol remains unchanged.
+
+### Oracle maintenance
+
+With the optional helper installed, the owner can ask “Investigate why the
+Holodori daily summary didn't arrive on Oracle” or “Update Oracle T3 Codex to
+the latest stable CLI and check which models I can use.” Name the MiniSago
+project explicitly if routing is ambiguous. Use a private development thread
+for operational work. A normal request to summarize a channel stays in chat.
+
+On the Sago Cloud host, run `sudo sh scripts/oracle/install` from a trusted
+checkout. This assumes the standard container names, state paths, bundled
+Codex symlink and persistent T3 and Codex volumes. No bot environment changes
+or Docker socket mount are needed. The installer adds a Codex skill, a T3
+user script and a systemd timer. Every five minutes the host refreshes
+`~/.t3/oracle-status.json` and installs the CLI launcher on a recreated T3
+container. Check `systemctl status minisago-oracle.service` for failures.
+Inside T3, run `sh ~/.t3/maintenance status`. Null means unavailable.
+Counts cover the last 24 hours capped at 10,000 log lines per container.
+Feed failures can coexist with successful delivery from saved posts.
+
+The T3 account is trusted. Anyone with shell access there can run the helper.
+`sh ~/.t3/maintenance update-codex` stages the stable npm release and switches
+new CLI processes after version verification. Existing processes may need a
+new session. This does not change the chat worker, T3 project defaults or
+account entitlements. To restore the bundled CLI run
+`sh ~/.t3/maintenance reset-codex`. Old staged directories remain under
+`~/.t3/codex-release.*` until unused and removed by the operator.

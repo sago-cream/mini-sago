@@ -1,0 +1,166 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ManagedServices } from "./managed-services";
+import { ServiceSubscriptionStore } from "./service-subscriptions";
+
+const cleanup: Array<() => void> = [];
+afterEach(() => {
+  while (cleanup.length) cleanup.pop()!();
+});
+const service = "x_posts_primary";
+const channelId = "123456789012345678";
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const create = () =>
+    new ManagedServices(new ServiceSubscriptionStore(path, {}));
+  const runtime = create();
+  return { create, runtime, api: runtime.handlers(async () => channelId) };
+}
+
+test("subscriptions use the resolved guild and change only the selected channel", async () => {
+  const { api } = setup();
+  const before = api.read({ service }).services[0].destinations!;
+  await api.configure({ service, action: "subscribe", channelId });
+  expect(api.read({ service }).services[0].destinations).toContainEqual(
+    expect.objectContaining({ channelId, guildId: channelId }),
+  );
+  await api.configure({ service, action: "unsubscribe", channelId });
+  expect(api.read({ service }).services[0].destinations).toEqual(before);
+});
+
+test("persists independent settings and subscriptions and replaces timers", async () => {
+  const { runtime, api, create } = setup();
+  const intervals: number[] = [];
+  const register = (host: ManagedServices) =>
+    cleanup.push(
+      host.register(
+        service,
+        { checkIntervalMs: 300000, botToken: "private" },
+        async (config) => {
+          intervals.push(Number(config.checkIntervalMs));
+        },
+      ),
+    );
+  register(runtime);
+  await Promise.all([
+    api.configure({ service, action: "disable" }),
+    api.configure({
+      service,
+      action: "update_config",
+      config: { checkIntervalMs: 25000 },
+    }),
+    api.configure({ service, action: "subscribe", channelId }),
+  ]);
+  await expect(api.configure({ service, action: "run_now" })).rejects.toThrow(
+    "disabled",
+  );
+  const second = create();
+  register(second);
+  const reloaded = second.handlers(async () => channelId);
+  const read = () =>
+    reloaded.read({ service, include: ["config", "status"] }).services[0]!;
+  expect(read()).toMatchObject({
+    config: { checkIntervalMs: 25000 },
+    status: { enabled: false, nextRunAt: null },
+  });
+  expect(read()).not.toHaveProperty("destinations");
+  expect(read().config).not.toHaveProperty("botToken");
+  expect(reloaded.read({ service }).services[0].destinations).toContainEqual(
+    expect.objectContaining({ channelId }),
+  );
+  await reloaded.configure({ service, action: "enable" });
+  expect(read().status?.nextRunAt).toBeTruthy();
+  await reloaded.configure({ service, action: "run_now" });
+  expect(intervals).toEqual([300000, 25000]);
+});
+
+test("validates each schedule and refuses unregistered jobs and unrelated fields", async () => {
+  const { runtime, api } = setup();
+  await expect(api.configure({ service, action: "enable" })).rejects.toThrow(
+    "unavailable",
+  );
+  cleanup.push(
+    runtime.register(
+      "gamer_forum",
+      { checkTimes: ["12:00"], timezone: "UTC" },
+      async () => {},
+    ),
+  );
+  cleanup.push(
+    runtime.register(
+      "toefl_vocab",
+      { dailyTime: "08:00", checkIntervalMs: 60000 },
+      async () => {},
+    ),
+  );
+  cleanup.push(
+    runtime.register(service, { checkIntervalMs: 300000 }, async () => {}),
+  );
+  for (const config of [
+    { checkIntervalMs: 9999 },
+    { checkIntervalMs: 10000.5 },
+    { dailyTime: "09:00" },
+    { checkIntervalMs: 60000, botToken: "secret" },
+  ]) {
+    await expect(
+      api.configure({ service, action: "update_config", config }),
+    ).rejects.toThrow("Invalid");
+  }
+  for (const checkTimes of [[], ["00:03", "00:03"], ["25:00"]]) {
+    await expect(
+      api.configure({
+        service: "gamer_forum",
+        action: "update_config",
+        config: { checkTimes },
+      }),
+    ).rejects.toThrow("Invalid");
+  }
+  await api.configure({
+    service: "gamer_forum",
+    action: "update_config",
+    config: { checkTimes: ["15:30"] },
+  });
+  await api.configure({
+    service: "toefl_vocab",
+    action: "update_config",
+    config: { dailyTime: "09:00" },
+  });
+  expect(
+    api.read({ service: "toefl_vocab", include: ["config"] }).services[0]
+      .config,
+  ).toMatchObject({ dailyTime: "09:00" });
+  await expect(
+    api.configure({ service, action: "disable", channelId }),
+  ).rejects.toThrow("channelId");
+});
+
+test("serializes manual and scheduled checks and limits redacted history", async () => {
+  const { runtime, api } = setup();
+  const pending = Promise.withResolvers<void>();
+  let count = 0;
+  cleanup.push(
+    runtime.register(service, { checkIntervalMs: 60000 }, async () => {
+      count++;
+      if (count === 1) await pending.promise;
+      if (count === 22) throw new SyntaxError("secret");
+    }),
+  );
+  await expect(api.configure({ service, action: "run_now" })).rejects.toThrow(
+    "running",
+  );
+  pending.resolve();
+  await Bun.sleep(0);
+  for (let i = 0; i < 21; i++)
+    await api.configure({ service, action: "run_now" });
+  const result = api.read({ service, include: ["history", "status"] });
+  expect(result.services[0].history).toHaveLength(20);
+  expect(result.services[0].history?.[0]).toMatchObject({
+    trigger: "manual",
+    error: "Invalid data",
+  });
+  expect(JSON.stringify(result)).not.toContain("secret");
+});

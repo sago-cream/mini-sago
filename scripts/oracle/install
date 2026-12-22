@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+dir=/usr/local/lib/minisago-oracle
+install -d "$dir"
+install -m 644 report.py launcher queues.js "$dir/"
+t3=sago-cloud-t3-t3-1
+docker exec -i -u bun "$t3" sh -ec 'cat > "$HOME/.t3/maintenance"' < maintenance
+docker exec -i -u bun "$t3" sh -ec 'cd "$HOME/.codex/skills"; mkdir -p minisago-oracle; cat > minisago-oracle/SKILL.md' < SKILL.md
+cat > /etc/systemd/system/minisago-oracle.service <<UNIT
+[Unit]
+Description=Publish MiniSago workflow health to Oracle T3
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 $dir/report.py
+UNIT
+cat > /etc/systemd/system/minisago-oracle.timer <<'UNIT'
+[Unit]
+Description=Refresh MiniSago workflow health
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now minisago-oracle.timer
+systemctl start minisago-oracle.service
+docker exec -u bun "$t3" sh /home/bun/.t3/maintenance status

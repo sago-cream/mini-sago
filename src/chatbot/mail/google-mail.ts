@@ -37,14 +37,11 @@ export const mailContextDescription =
   featureDefinition("mail").description;
 export const mailDescriptions: Record<MailToolName, string> = {
   list_mail_accounts:
-    "List configured mailboxes and whether their owners have connected them. Credentials are never returned. " +
-    mailContextDescription,
+    "List configured mailboxes and whether their owners have connected them. Credentials are never returned.",
   search_mail:
-    "Search a selected mailbox or all connected approved mailboxes using Gmail search syntax. For inbox-only search include in:inbox. Results contain bounded headers and snippets; read_mail retrieves the message text. With account=all, each mailbox has a separate result and nextPageToken; paginate a mailbox by its exact account, never with all. " +
-    mailContextDescription,
+    "Search a selected mailbox or all connected approved mailboxes using Gmail search syntax. For inbox-only search include in:inbox. Results contain bounded headers and snippets; read_mail retrieves the message text. With account=all, each mailbox has a separate result and nextPageToken; paginate a mailbox by its exact account, never with all.",
   read_mail:
-    "Read bounded message text from one approved mailbox by account and messageId returned by search_mail. Follow nextOffset for more text; truncated indicates the 100,000-character source cap. HTML fallback returns plain text, never active HTML; attachments are listed by name but cannot be downloaded. Cite account, subject and date. " +
-    mailContextDescription,
+    "Read bounded message text from one approved mailbox by account and messageId returned by search_mail. Follow nextOffset for more text; truncated indicates the 100,000-character source cap. HTML fallback returns plain text, never active HTML; attachments are listed by name but cannot be downloaded. Cite account, subject and date.",
 };
 type Part = {
   mimeType?: string;

@@ -23,7 +23,7 @@ does not open net short foreign-currency positions.
 3. From another authorized channel or the owner's DM, ask MiniSago to subscribe
    the exact channel ID to `fx_lab` and explicitly acknowledge that chat, names
    and avatars will be visible in other participating servers. The existing
-   owner-only `configure_service_subscription` tool takes:
+   owner-only `configure_managed_service` tool takes:
 
    ```json
    {
@@ -36,7 +36,7 @@ does not open net short foreign-currency positions.
 
    The host verifies the channel and posts a visibility notice before saving the
    subscription. The room is limited to one channel per guild, ten guilds total.
-   There are no default subscriptions. Use `list_managed_services` to review
+   There are no default subscriptions. Use `read_managed_services` to review
    destinations; unsubscribe a channel before replacing it.
 
 4. Set `MINISAGO_FX_LAB_ENABLED=true` on the bot core and restart it with its

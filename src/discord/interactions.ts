@@ -23,6 +23,7 @@ export type DiscordApplicationCommandInteraction = {
   data?: {
     components?: DiscordSubmittedComponent[];
     custom_id?: string;
+    values?: string[];
     type?: number;
     name?: string;
     options?: Array<{
