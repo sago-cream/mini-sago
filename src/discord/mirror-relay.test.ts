@@ -1,3 +1,4 @@
+import { MirrorQueue } from "./mirror-delivery";
 import { test, expect, spyOn } from "bun:test";
 import type { DiscordRequest } from "./api/request";
 import { MirrorRelay } from "./mirror-relay";
@@ -262,4 +263,29 @@ test("a local deletion detaches all chunks even when an edit is already queued",
   await relay.update({ ...human, content: "replacement" });
   await relay.remove("a", human.id);
   expect(calls).toHaveLength(2);
+});
+
+test("bounds queued work and preserves ordering within each source", async () => {
+  const queue = new MirrorQueue(2, 3);
+  const order: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = queue.enqueue("source", async () => {
+    order.push("first");
+    await blocked;
+  });
+  const second = queue.enqueue("source", async () => {
+    order.push("second");
+  });
+  const other = queue.enqueue("other", async () => {
+    order.push("other");
+  });
+  expect(queue.enqueue("third", async () => {})).toBeUndefined();
+  await other;
+  expect(order).toEqual(["first", "other"]);
+  release();
+  await Promise.all([first, second]);
+  expect(order).toEqual(["first", "other", "second"]);
 });

@@ -1,10 +1,15 @@
+import {
+  MirrorQueue,
+  type MirrorHook,
+  isHumanMirrorMessage,
+  sendMirrorCopy,
+} from "./mirror-delivery";
 import type { DiscordRequest } from "./api/request";
 import type { DiscordMessageCreate as Message } from "./gateway";
 import { getSocialProxyIdentity } from "./social/social-proxy";
 import { chunks, label, mentions, render, uploads } from "./mirror-content";
 
 type Endpoint = { id: string; guild_id: string };
-type Hook = { id: string; token: string };
 type Entry = {
   message: Message;
   copies: string[];
@@ -22,31 +27,31 @@ export class MirrorRelay {
   private originals = new Map<string, Entry>();
   private copies = new Map<string, Entry>();
   private names = new Map<string, Map<string, Set<string>>>();
-  private queue = Promise.resolve();
+  private queue = new MirrorQueue(1);
   constructor(
     private request: DiscordRequest,
     private channels: Endpoint[],
-    private hooks: Map<string, Hook>,
+    private hooks: Map<string, MirrorHook>,
     private active: () => boolean,
   ) {}
 
   private enqueue(work: () => Promise<void>) {
-    this.queue = this.queue
-      .then(async () => {
-        if (this.active()) await work();
-      })
-      .catch(() => {
-        // REST errors may contain a webhook token. Never log the raw error.
-        if (this.active())
-          console.warn("Mirror delivery failed; continuing session.");
-      });
-    return this.queue;
+    return this.queue.enqueue("session", async () => {
+      if (this.active()) await work();
+    });
   }
-  private async send(path: string, options: Parameters<DiscordRequest>[1]) {
+  private async send(
+    entry: Entry,
+    id: string | undefined,
+    options: Parameters<typeof sendMirrorCopy>[2],
+  ) {
+    const target = entry.native
+      ? { channelId: entry.target.id }
+      : this.hooks.get(entry.target.id)!;
     for (let attempt = 0; ; attempt++) {
       if (!this.active()) throw Error();
       try {
-        return await this.request<{ id: string }>(path, options);
+        return await sendMirrorCopy(this.request, target, options, id);
       } catch (error) {
         // Only retry explicit transient responses. An interrupted POST may have succeeded.
         if (
@@ -82,7 +87,7 @@ export class MirrorRelay {
       if (!source || source.message.channel_id !== m.channel_id || source.bot)
         return;
     } else {
-      if (m.author.bot || ![0, 19].includes(m.type ?? 0)) return;
+      if (!isHumanMirrorMessage(m)) return;
       const names =
         this.names.get(m.channel_id) ?? new Map<string, Set<string>>();
       this.names.set(m.channel_id, names);
@@ -186,23 +191,11 @@ export class MirrorRelay {
       }
     });
   }
-  private path(entry: Entry, id?: string) {
-    if (entry.native)
-      return (
-        "/channels/" + entry.target.id + "/messages" + (id ? "/" + id : "")
-      );
-    const hook = this.hooks.get(entry.target.id)!;
-    return (
-      `/webhooks/${hook.id}/${hook.token}` +
-      (id ? "/messages/" + id : "?wait=true")
-    );
-  }
   private async trim(entry: Entry, count: number) {
     for (const id of entry.copies.splice(count)) {
       this.copies.delete(id);
-      await this.send(this.path(entry, id), {
+      await this.send(entry, id, {
         method: "DELETE",
-        authenticated: entry.native,
       }).catch(() => {
         if (this.active()) console.warn("Mirror copy deletion failed.");
       });
@@ -278,9 +271,8 @@ export class MirrorRelay {
           formData.append("files[" + i + "]", file, name);
       }
       try {
-        const sent = await this.send(this.path(entry, id), {
+        const sent = await this.send(entry, id, {
           method: id ? "PATCH" : "POST",
-          authenticated: native,
           ...(formData ? { formData } : { body }),
         });
         if (!id && sent?.id) {

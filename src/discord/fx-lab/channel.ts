@@ -1,3 +1,9 @@
+import {
+  MirrorQueue,
+  createMirrorHook,
+  isHumanMirrorMessage,
+  sendMirrorCopy,
+} from "../mirror-delivery";
 import { publicChannel } from "../api/guild-channels";
 import type { DiscordRequest } from "../api/request";
 import {
@@ -93,10 +99,7 @@ export function canRelay(message: RelayMessage, now = Date.now()) {
   const age = now - Date.parse(message.timestamp);
   return Boolean(
     message.guild_id &&
-    message.author?.id &&
-    !message.author.bot &&
-    !message.webhook_id &&
-    (message.type === undefined || message.type === 0 || message.type === 19) &&
+    isHumanMirrorMessage(message) &&
     Number.isFinite(age) &&
     age >= -60_000 &&
     age < 5 * 60_000 &&
@@ -167,11 +170,7 @@ async function getRelayWebhook(
             hook.name === WEBHOOK_NAME &&
             hook.user?.id === botId &&
             hook.token,
-        ) ??
-        (await request<Webhook>(`/channels/${channelId}/webhooks`, {
-          method: "POST",
-          body: { name: WEBHOOK_NAME },
-        }))
+        ) ?? createMirrorHook(request, channelId, WEBHOOK_NAME)
       );
     })();
     webhookFlights.set(channelId, flight);
@@ -182,42 +181,10 @@ async function getRelayWebhook(
   const hook = await flight;
   if (!hook.token || hook.channel_id !== channelId || hook.user?.id !== botId)
     throw new Error("Invalid FX Lab webhook.");
-  return hook;
+  return { id: hook.id, token: hook.token };
 }
 
-// Preserve source-channel order while bounding memory and REST concurrency.
-export class FxRelayQueue {
-  private pending: Array<{ channelId: string; work: () => Promise<void> }> = [];
-  private active = new Set<string>();
-  constructor(
-    private readonly concurrency = 4,
-    private readonly capacity = 64,
-  ) {}
-  enqueue(channelId: string, work: () => Promise<void>) {
-    if (this.pending.length + this.active.size >= this.capacity) return false;
-    this.pending.push({ channelId, work });
-    this.drain();
-    return true;
-  }
-  private drain() {
-    while (this.active.size < this.concurrency) {
-      const index = this.pending.findIndex(
-        (job) => !this.active.has(job.channelId),
-      );
-      if (index < 0) return;
-      const job = this.pending.splice(index, 1)[0]!;
-      this.active.add(job.channelId);
-      void Promise.resolve()
-        .then(job.work)
-        .catch(() => console.warn("FX Lab relay failed."))
-        .finally(() => {
-          this.active.delete(job.channelId);
-          this.drain();
-        });
-    }
-  }
-}
-const relayQueue = new FxRelayQueue();
+const relayQueue = new MirrorQueue(4, 64);
 
 export function queueFxLabMessage(
   message: RelayMessage,
@@ -316,11 +283,7 @@ export async function relayFxLabMessage(
           store.finishDelivery(key, false);
           continue;
         }
-        await request(`/webhooks/${hook.id}/${hook.token}?wait=true`, {
-          method: "POST",
-          authenticated: false,
-          body: payload,
-        });
+        await sendMirrorCopy(request, hook, { method: "POST", body: payload });
         store.finishDelivery(key, true);
       } catch {
         // Never log the webhook token, content, or Discord response body.

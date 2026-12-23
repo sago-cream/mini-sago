@@ -1,3 +1,4 @@
+import { createMirrorHook, type MirrorHook } from "./mirror-delivery";
 import type { DiscordRequest } from "./api/request";
 import {
   channelPermissions,
@@ -18,10 +19,9 @@ type Channel = {
   guild_id: string;
   permission_overwrites: DiscordPermissionOverwrite[];
 };
-type Hook = { id: string; token: string };
 type Link = {
   channels: Channel[];
-  hooks: Map<string, Hook>;
+  hooks: Map<string, MirrorHook>;
   until: number;
   timer?: ReturnType<typeof setTimeout>;
   relay?: MirrorRelay;
@@ -199,10 +199,11 @@ export class ChannelMirrors {
       for (const c of link.channels) this.links.set(c.id, link);
       try {
         for (const c of link.channels) {
-          const hook = await this.request<Hook>(`/channels/${c.id}/webhooks`, {
-            method: "POST",
-            body: { name: "MiniSago Mirror" },
-          });
+          const hook = await createMirrorHook(
+            this.request,
+            c.id,
+            "MiniSago Mirror",
+          );
           link.hooks.set(c.id, hook);
           this.recentHooks.add(hook.id);
           if (this.recentHooks.size > 256)
