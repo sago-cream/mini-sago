@@ -1,90 +1,148 @@
 import { expect, test, afterEach } from "bun:test";
 import type { DiscordRequest } from "../chatbot-context";
-import { SplitTools } from "./split-tools";
+import { SplitClient } from "./client";
 import { SplitBridge, loadSplit } from "./split";
 
 const userId = "111111111111111111",
   eventId = "222222222222222222",
   other = "333333333333333333";
 const key = crypto.randomUUID();
+const secret = crypto.randomUUID();
 const servers: ReturnType<typeof Bun.serve>[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true);
 });
 
+const text = { type: "string" };
+const remoteTools = [
+  ["listGroups", true, {}, []],
+  ["listMembers", true, { groupId: text }, ["groupId"]],
+  [
+    "listExpenses",
+    true,
+    { groupId: text, limit: { type: "integer" } },
+    ["groupId"],
+  ],
+  ["getBalances", true, { groupId: text }, ["groupId"]],
+  [
+    "createExpense",
+    false,
+    { groupId: text, title: text, amount: text },
+    ["groupId", "title", "amount"],
+  ],
+  ["deleteExpense", false, { groupId: text, id: text }, ["groupId", "id"]],
+  ["claimAccount", false, { name: text }, ["name"]],
+  // Not listed in tools.ts, so MiniSago must not offer it.
+  ["somethingNew", true, {}, []],
+] as const;
+
+// Stands in for JC Money's MCP server. Writes are only saved through confirmWrite.
 function fixture() {
-  const writes = new Map<string, unknown>();
+  const saved = new Map<string, unknown>();
   const attempts: string[] = [];
   const reads: string[] = [];
+  const prepared = new Map<string, any>();
   let member = true,
     allowed = true,
-    failures = 0;
+    failures = 0,
+    echo = false;
+  const outcome = (result: any, confirmation?: unknown) => ({
+    content: [{ type: "text", text: JSON.stringify(result) }],
+    structuredContent: result,
+    isError: Boolean(result.error),
+    ...(confirmation
+      ? { _meta: { "jc-money/confirmation": confirmation } }
+      : {}),
+  });
+  function call({ name, arguments: args, _meta }: any, user: string | null) {
+    if (user !== userId || !member)
+      return outcome({ error: { code: "forbidden", message: "" } });
+    if (echo) return outcome({ name: key });
+    if (name === "confirmWrite") {
+      const draft = prepared.get(args.token);
+      attempts.push(draft.id);
+      if (draft.name === "claimAccount" && args.answers.secret !== secret)
+        return outcome(
+          { error: { code: "wrong_secret", message: "" } },
+          { ok: false, retry: true },
+        );
+      if (!saved.has(draft.id))
+        saved.set(draft.id, {
+          name: draft.name,
+          args: draft.args,
+          answers: args.answers,
+        });
+      return outcome({ ok: true }, { ok: true, retry: false });
+    }
+    if (remoteTools.find(([tool]) => tool === name)![1]) {
+      reads.push(name);
+      return outcome(
+        name === "listGroups" ? { groups: [{ id: "g", name: "測試" }] } : {},
+      );
+    }
+    if (args.amount === "0")
+      return outcome({ error: { code: "invalid_input", message: "" } });
+    const token = "signed-" + crypto.randomUUID();
+    const summary = "摘要 " + (args.title ?? args.id ?? args.name);
+    prepared.set(token, { name, args, id: _meta["jc-money/request-id"] });
+    return outcome(
+      { status: "confirmation_required", summary },
+      {
+        token,
+        summary,
+        expiresAt: Date.now() + 600_000,
+        form:
+          name === "claimAccount"
+            ? [{ name: "secret", label: "驗證秘密", maxLength: 200 }]
+            : [],
+      },
+    );
+  }
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
-      const path = new URL(req.url).pathname;
       if (
-        req.headers.get("authorization") !== "Bearer " + key ||
-        req.headers.get("x-discord-user-id") !== userId ||
-        !member
+        new URL(req.url).pathname !== "/mcp" ||
+        req.headers.get("authorization") !== "Bearer " + key
       )
-        return Response.json({ error: { code: "forbidden" } }, { status: 403 });
-      if (req.method === "GET") {
-        reads.push(path);
-        switch (path) {
-          case "/api/groups":
-            return Response.json({
-              groups: [{ id: "g", name: "測試", currency: "NTD" }],
-            });
-          case "/api/members":
-            return Response.json({
-              actorId: "a",
-              members: [
-                { id: "a", displayName: "甲" },
-                { id: "b", displayName: "乙" },
-              ],
-            });
-          case "/api/expenses":
-            return Response.json({
-              total: 1,
-              expenses: [
-                {
-                  id: "e",
-                  canDelete: true,
-                  title: "午餐",
-                  amount: "10",
-                  currency: "NTD",
-                  date: "2026-01-01",
-                  payer: { displayName: "甲" },
-                },
-              ],
-            });
-          case "/api/balances":
-            return Response.json({ balances: [] });
-        }
-        return new Response(null, { status: 404 });
+        return Response.json({ error: { code: "forbidden" } }, { status: 401 });
+      if (req.method !== "POST") return new Response(null, { status: 405 });
+      const { id, method, params } = (await req.json()) as any;
+      if (id === undefined) return new Response(null, { status: 202 });
+      let result: unknown = {};
+      if (method === "initialize")
+        result = {
+          protocolVersion: params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "fake", version: "1" },
+        };
+      if (method === "tools/list")
+        result = {
+          tools: remoteTools.map(([name, read, properties, required]) => ({
+            name,
+            inputSchema: {
+              type: "object",
+              properties,
+              required,
+              additionalProperties: false,
+            },
+            annotations: { readOnlyHint: read },
+          })),
+        };
+      if (method === "tools/call") {
+        result = call(params, req.headers.get("x-discord-user-id"));
+        // The write was saved, but its answer is lost.
+        if (params.name === "confirmWrite" && failures-- > 0)
+          return new Response(null, { status: 500 });
       }
-      const id = req.headers.get("idempotency-key")!;
-      attempts.push(id);
-      if (!writes.has(id))
-        writes.set(id, {
-          path,
-          method: req.method,
-          body: req.method === "POST" ? await req.json() : null,
-        });
-      if (failures-- > 0)
-        return Response.json(
-          { error: { code: "internal_error" } },
-          { status: 500 },
-        );
-      return Response.json({ ok: true });
+      return Response.json({ jsonrpc: "2.0", id, result });
     },
   });
   servers.push(server);
   const baseUrl = server.url.href;
   const bridge = new SplitBridge(
-    new SplitTools({ baseUrl, apiKey: key, wait: async () => {} }),
+    new SplitClient({ baseUrl, apiKey: key, wait: async () => {} }),
   );
   const messages: any[] = [];
   const discord: DiscordRequest = async <T>(
@@ -94,8 +152,8 @@ function fixture() {
     messages.push(options?.body);
     return {} as T;
   };
-  const bind = (actor = userId) =>
-    bridge.bind(
+  const bind = async (actor = userId) =>
+    (await bridge.bind(
       {
         userId: actor,
         eventId,
@@ -104,7 +162,7 @@ function fixture() {
         allowed: async () => allowed,
       },
       discord,
-    );
+    ))!;
   const click = (
     index: number,
     button = 0,
@@ -126,28 +184,42 @@ function fixture() {
       },
       discord,
     );
+  const submit = (form: any, value: string, actor = userId) =>
+    bridge.handle(
+      {
+        type: 5,
+        id: "test",
+        token: "test",
+        application_id: "app",
+        guild_id: "guild",
+        channel_id: "channel",
+        member: { user: { id: actor } },
+        data: {
+          custom_id: form.data.custom_id,
+          components: [
+            { type: 18, component: { type: 4, custom_id: "secret", value } },
+          ],
+        },
+      },
+      discord,
+    );
   return {
     bind,
     click,
+    submit,
     messages,
-    writes,
+    writes: saved,
     attempts,
     reads,
     baseUrl,
     revoke: () => (allowed = false),
     remove: () => (member = false),
     fail: () => (failures = 3),
+    echo: () => (echo = true),
   };
 }
-const expense = {
-  groupId: "g",
-  title: "午餐",
-  amount: "10",
-  shares: [
-    { memberId: "a", amount: "4" },
-    { memberId: "b", amount: "6" },
-  ],
-};
+const expense = { groupId: "g", title: "午餐", amount: "10" };
+
 test("smoke-test runs only against a disposable loopback ledger", async () => {
   const f = fixture();
   const child = Bun.spawn(
@@ -164,61 +236,95 @@ test("smoke-test runs only against a disposable loopback ledger", async () => {
   );
   expect(await child.exited).toBe(0);
   expect(f.reads).toEqual([
-    "/api/groups",
-    "/api/members",
-    "/api/expenses",
-    "/api/balances",
+    "listGroups",
+    "listMembers",
+    "listExpenses",
+    "getBalances",
   ]);
   expect(f.writes.size).toBe(0);
 });
-test("owner-only expense, settlement and deletion use event-scoped idempotency keys", async () => {
-  const f = fixture(),
-    s = f.bind();
-  expect((await s.call("createExpense", expense)).status).toBe(
-    "confirmation_required",
+
+test("offers only the listed tools and turns off while the server is unreachable", async () => {
+  const f = fixture();
+  const { schemas } = await f.bind();
+  expect(schemas).toHaveLength(remoteTools.length - 1);
+  expect(schemas.map(({ name }) => name)).not.toContain("somethingNew");
+  expect(schemas.find(({ name }) => name === "createExpense")!.read).toBe(
+    false,
   );
-  expect(f.messages[0].content).toContain("分攤");
+  expect(schemas[0]!.inputSchema.safeParse({ userId: other }).success).toBe(
+    false,
+  );
+  const offline = new SplitBridge(
+    new SplitClient({
+      baseUrl: "http://127.0.0.1",
+      apiKey: key,
+      fetch: async () => {
+        throw Error("offline");
+      },
+    }),
+  );
+  expect(
+    await offline.bind(
+      {
+        userId,
+        eventId,
+        guildId: "guild",
+        channelId: "channel",
+        allowed: async () => true,
+      },
+      async () => {
+        throw Error();
+      },
+    ),
+  ).toBeUndefined();
+});
+
+test("owner-only expense and deletion use event-scoped request IDs", async () => {
+  const f = fixture(),
+    s = await f.bind();
+  const result = await s.call("createExpense", expense);
+  expect(result.status).toBe("confirmation_required");
+  expect(f.messages[0].content).toBe("摘要 午餐");
+  expect(JSON.stringify([result, f.messages])).not.toContain("signed-");
   await f.click(0, 0, other);
   await f.click(0, 1, other);
   await f.click(0, 0, userId, "wrong");
   expect(f.writes.size).toBe(0);
   await Promise.all([f.click(0), f.click(0)]);
   await f.click(0);
-  expect(f.attempts).toEqual(["discord-" + eventId + "-0"]);
+  expect(f.attempts).toEqual([eventId + "-0"]);
   expect([...f.writes.values()][0]).toMatchObject({
-    path: "/api/expenses",
-    body: { ...expense, payerId: "a", currency: "NTD" },
+    name: "createExpense",
+    args: expense,
   });
-  expect((await f.bind().call("createExpense", expense)).status).toBe(
+  expect((await (await f.bind()).call("createExpense", expense)).status).toBe(
     "already_submitted",
   );
-  for (const [name, args] of [
-    ["createSettlement", { groupId: "g", fromId: "b", toId: "a", amount: "6" }],
-    ["deleteExpense", { groupId: "g", id: "e" }],
-  ] as const) {
-    const i = f.messages.length;
-    await s.call(name, args);
-    await f.click(i);
-  }
-  expect([...f.writes.values()].slice(1)).toMatchObject([
-    { path: "/api/settlements", method: "POST" },
-    { path: "/api/expenses/e", method: "DELETE" },
-  ]);
+  const i = f.messages.length;
+  await s.call("deleteExpense", { groupId: "g", id: "e" });
+  await f.click(i);
+  expect(f.attempts).toEqual([eventId + "-0", eventId + "-1"]);
+  expect([...f.writes.values()][1]).toMatchObject({
+    name: "deleteExpense",
+    args: { id: "e" },
+  });
   expect(JSON.stringify(f.messages)).not.toContain(key);
 });
-test("rejects nonmembers, invalid shares, revoked access, cancellation and expired buttons", async () => {
+
+test("rejects nonmembers, invalid input, revoked access, cancellation and expired buttons", async () => {
   expect(loadSplit({})).toBeUndefined();
   const f = fixture();
   expect(
-    (await f.bind(other).call("listMembers", { groupId: "g" })).error.code,
-  ).toBe("forbidden");
+    await (await f.bind(other)).call("listMembers", { groupId: "g" }),
+  ).toMatchObject({ error: { code: "forbidden" } });
   expect(
-    (await f.bind().call("createExpense", { ...expense, amount: "20" })).error
-      .code,
-  ).toBe("invalid_input");
+    await (await f.bind()).call("createExpense", { ...expense, amount: "0" }),
+  ).toMatchObject({ error: { code: "invalid_input" } });
+  expect(f.messages).toHaveLength(0);
   for (const action of ["cancel", "expire", "revoke", "membership"]) {
     const a = fixture();
-    await a.bind().call("createExpense", expense);
+    await (await a.bind()).call("createExpense", expense);
     if (action === "cancel") await a.click(0, 1);
     if (action === "revoke") a.revoke();
     if (action === "membership") a.remove();
@@ -232,11 +338,41 @@ test("rejects nonmembers, invalid shares, revoked access, cancellation and expir
     expect(a.writes.size).toBe(0);
   }
 });
-test("lost acknowledgments and manual retry reuse the original key", async () => {
+
+test("claiming an account collects the secret in a private form for the requester only", async () => {
+  const f = fixture();
+  const call = await (await f.bind()).call("claimAccount", { name: "小安" });
+  expect(call.status).toBe("confirmation_required");
+  await f.click(0, 0, other);
+  expect(f.messages.at(-1).type).toBe(4);
+  await f.click(0);
+  const form = f.messages.at(-1);
+  expect(form).toMatchObject({
+    type: 9,
+    data: { components: [{ type: 18, component: { custom_id: "secret" } }] },
+  });
+  await f.submit(form, secret, other);
+  expect(f.attempts).toHaveLength(0);
+  await f.submit(form, "wrong");
+  expect(f.messages.at(-1).content).toContain("驗證秘密錯誤");
+  expect(f.writes.size).toBe(0);
+  await f.submit(form, secret);
+  expect(f.messages.at(-1)).toMatchObject({
+    content: "分帳操作已完成。",
+    components: [],
+  });
+  expect([...f.writes.values()]).toEqual([
+    { name: "claimAccount", args: { name: "小安" }, answers: { secret } },
+  ]);
+  expect(JSON.stringify([call, f.messages])).not.toContain(secret);
+});
+
+test("lost acknowledgments and manual retry reuse the original request", async () => {
   const f = fixture();
   f.fail();
-  await f.bind().call("createExpense", expense);
+  await (await f.bind()).call("createExpense", expense);
   await f.click(0);
+  expect(f.messages.at(-1).content).toContain("可用原按鈕重試");
   await f.click(0);
   expect(f.attempts).toHaveLength(4);
   expect(new Set(f.attempts).size).toBe(1);
@@ -245,8 +381,8 @@ test("lost acknowledgments and manual retry reuse the original key", async () =>
 
 test("event replays cannot replace a visible draft or reuse a cancelled button", async () => {
   const f = fixture();
-  const first = f.bind(),
-    second = f.bind();
+  const first = await f.bind(),
+    second = await f.bind();
   const outcomes = await Promise.all([
     first.call("createExpense", expense),
     second.call("createExpense", expense),
@@ -255,30 +391,20 @@ test("event replays cannot replace a visible draft or reuse a cancelled button",
     "already_prepared",
     "confirmation_required",
   ]);
-  expect((await f.bind().call("createExpense", expense)).status).toBe(
-    "already_prepared",
-  );
   expect(f.messages).toHaveLength(1);
   await f.click(0, 1);
   const i = f.messages.length;
-  await f.bind().call("createExpense", { ...expense, title: "晚餐" });
+  await (await f.bind()).call("createExpense", { ...expense, title: "晚餐" });
   await f.click(0);
   expect(f.writes.size).toBe(0);
   await f.click(i);
-  expect([...f.writes.values()][0]).toMatchObject({ body: { title: "晚餐" } });
+  expect([...f.writes.values()][0]).toMatchObject({ args: { title: "晚餐" } });
 });
 
-test("an upstream error cannot echo the service credential to a caller", async () => {
-  const client = new SplitTools({
-    baseUrl: "http://127.0.0.1",
-    apiKey: key,
-    fetch: async () =>
-      Response.json(
-        { error: { code: "denied", message: key } },
-        { status: 403 },
-      ),
-  });
-  const outcome = await client.session({ eventId, userId })("listGroups", {});
-  expect(outcome.result.error.code).toBe("invalid_response");
+test("a response cannot echo the service credential to a caller", async () => {
+  const f = fixture();
+  f.echo();
+  const outcome = await (await f.bind()).call("listGroups", {});
+  expect(outcome).toMatchObject({ error: { code: "invalid_response" } });
   expect(JSON.stringify(outcome)).not.toContain(key);
 });

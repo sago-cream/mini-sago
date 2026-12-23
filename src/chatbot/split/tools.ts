@@ -1,0 +1,25 @@
+// Tools that JC Money's MCP server may offer here. Descriptions and arguments come from the server.
+// A tool added there stays hidden until it is listed.
+export const splitToolNames: readonly string[] = [
+  "listGroups",
+  "createGroup",
+  "updateGroup",
+  "deleteGroup",
+  "listChannels",
+  "searchUsers",
+  "listAppGroups",
+  "linkAppGroup",
+  "listMembers",
+  "addMembers",
+  "identifyMember",
+  "removeMember",
+  "addGuest",
+  "listExpenses",
+  "createExpense",
+  "deleteExpense",
+  "updateExpense",
+  "getBalances",
+  "getAccount",
+  "registerAccount",
+  "claimAccount",
+];

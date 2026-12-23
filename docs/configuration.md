@@ -803,7 +803,8 @@ required beyond this setup and a connected normal chat worker.
 ## JC Money expense sharing
 
 Set `SPLIT_API_BASE_URL` to the HTTPS origin of JC Money and `SPLIT_API_KEY`
-to a service key in the Discord host's secret environment. Keep both out of
+to a service key in the Discord host's secret environment. The host connects to
+the MCP server at `/mcp` on that origin. Keep both out of
 worker settings. Rotate any key shared in chat. Restart the host. New and upgraded installations without a saved `split` policy
 initially register only channel `1584446409782988910`. The owner can
 [disable or re-register](feature-registration.md) channels. Saved rules take

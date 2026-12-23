@@ -1,106 +1,227 @@
 import { z } from "zod";
 import type { DiscordRequest } from "../chatbot-context";
 import type { DiscordApplicationCommandInteraction } from "../../discord/interactions";
-import { SplitTools, type Source, toolDefinitions } from "./split-tools";
-import tools from "./tools.json";
+import { SplitClient, failure, type Field } from "./client";
+import { splitToolNames } from "./tools";
 
-type Context = Source & {
+type Context = {
+  eventId: string;
+  userId: string;
   guildId: string;
   channelId: string;
   allowed: () => Promise<boolean>;
 };
 type Draft = Context & {
-  summary: string;
   id: string;
+  // Signed by JC Money. Never give it to the model or Discord.
+  confirmation: string;
+  summary: string;
+  form: Field[];
   busy: boolean;
   expires: number;
 };
+export type SplitHandlers = {
+  schemas: {
+    name: string;
+    description?: string;
+    inputSchema: z.ZodObject;
+    read: boolean;
+  }[];
+  call: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
+};
 
-const schemas = toolDefinitions.map(({ name, description, parameters }, i) => {
-  const schema = z.fromJSONSchema(parameters);
-  if (!(schema instanceof z.ZodObject))
-    throw Error("Expected split arguments object");
+// Only the requester sees this form. Its answers go straight to JC Money.
+function privateForm(token: string, fields: Field[]) {
   return {
-    name,
-    description,
-    inputSchema: schema.strict(),
-    read: !tools[i]!.confirm,
+    custom_id: `split:form:${token}`,
+    title: "JC Money",
+    components: fields.map(({ name, label, maxLength }) => ({
+      type: 18,
+      label,
+      component: {
+        type: 4,
+        custom_id: name,
+        style: 1,
+        required: true,
+        max_length: maxLength,
+      },
+    })),
   };
-});
+}
+
+function submittedAnswers(interaction: DiscordApplicationCommandInteraction) {
+  return Object.fromEntries(
+    (interaction.data?.components ?? []).flatMap(({ component }) =>
+      component?.custom_id && component.value
+        ? [[component.custom_id, component.value]]
+        : [],
+    ),
+  );
+}
 
 export class SplitBridge {
   private drafts = new Map<string, Draft>();
-  constructor(private client: SplitTools) {}
-  bind(context: Context, discord: DiscordRequest) {
-    const call = this.client.session({
-      eventId: context.eventId,
-      userId: context.userId,
-    });
+  // One entry per write of a Discord message, so handling a message again cannot show or save it twice.
+  private writes = new Map<
+    string,
+    { userId: string; submitted: boolean; expires: number }
+  >();
+  constructor(private client: SplitClient) {}
+
+  private async schemas(): Promise<SplitHandlers["schemas"]> {
+    const tools = await this.client.tools();
+    return tools
+      .filter((tool) => splitToolNames.includes(tool.name))
+      .map(({ name, description, inputSchema, annotations }) => {
+        const schema = z.fromJSONSchema(
+          inputSchema as Parameters<typeof z.fromJSONSchema>[0],
+        );
+        if (!(schema instanceof z.ZodObject))
+          throw Error("Expected split arguments object");
+        return {
+          name,
+          description,
+          inputSchema: schema.strict(),
+          read: annotations?.readOnlyHint === true,
+        };
+      });
+  }
+
+  // Undefined while JC Money is unreachable, so the rest of the chat keeps working.
+  async bind(
+    context: Context,
+    discord: DiscordRequest,
+  ): Promise<SplitHandlers | undefined> {
+    let schemas: SplitHandlers["schemas"];
+    try {
+      schemas = await this.schemas();
+    } catch {
+      console.warn(
+        "Split tools unavailable. Check the JC Money connection and its tool list.",
+      );
+      return;
+    }
+    let writes = 0;
     return {
       schemas,
-      call: async (name: string, args: Record<string, unknown>) => {
-        const { pending, result } = await call(name, args);
-        if (!pending) return result;
-        const summary = pending.summary.replace(/[\\*_`~|<>[\]#]/g, "\\$&");
-        if (
-          pending.expiresAt <= Date.now() ||
-          !pending.summary ||
-          summary.length > 1900 ||
-          !(await context.allowed())
-        ) {
-          this.client.cancel(pending.id, context.userId);
-          return { status: "cancelled" };
-        }
-        const token = crypto.randomUUID();
-        const ttl = pending.expiresAt - Date.now();
-        this.drafts.set(token, {
-          ...context,
-          summary,
-          id: pending.id,
-          busy: false,
-          expires: pending.expiresAt,
-        });
-        setTimeout(() => this.drafts.delete(token), ttl).unref();
-        try {
-          await discord(`/channels/${context.channelId}/messages`, {
-            method: "POST",
-            body: {
-              content: summary,
-              allowed_mentions: { parse: [] },
-              message_reference: { message_id: context.eventId },
-              components: [
-                {
-                  type: 1,
-                  components: ["confirm", "cancel"].map((action, i) => ({
-                    type: 2,
-                    style: i ? 2 : 1,
-                    label: i ? "取消" : "確認",
-                    custom_id: `split:${action}:${token}`,
-                  })),
-                },
-              ],
-            },
-          });
-        } catch (error) {
-          this.drafts.delete(token);
-          this.client.cancel(pending.id, context.userId);
-          throw error;
-        }
-        return result;
+      call: async (name, args) => {
+        const tool = schemas.find((schema) => schema.name === name);
+        if (!tool) return failure("unknown_tool", "沒有這個工具。");
+        if (tool.read)
+          return (await this.client.call(name, args, context.userId)).result;
+        return this.prepare(
+          name,
+          args,
+          `${context.eventId}-${writes++}`,
+          context,
+          discord,
+        );
       },
     };
+  }
+
+  private async prepare(
+    name: string,
+    args: Record<string, unknown>,
+    id: string,
+    context: Context,
+    discord: DiscordRequest,
+  ) {
+    const now = Date.now();
+    for (const [key, write] of this.writes)
+      if (write.expires <= now) this.writes.delete(key);
+    const existing = this.writes.get(id);
+    if (existing && existing.userId !== context.userId)
+      return failure("not_yours", "只有提出這項操作的人能確認或取消。");
+    if (existing)
+      return existing.submitted
+        ? {
+            status: "already_submitted",
+            message: "這則訊息的操作已送出，不會重複寫入。",
+          }
+        : {
+            status: "already_prepared",
+            message: "這則訊息的確認按鈕已經顯示，請使用者按原本的按鈕。",
+          };
+    const write = {
+      userId: context.userId,
+      submitted: false,
+      expires: now + 10 * 60_000,
+    };
+    this.writes.set(id, write);
+    let shown = false;
+    let token: string | undefined;
+    try {
+      const { result, confirmation } = await this.client.call(
+        name,
+        args,
+        context.userId,
+        id,
+      );
+      if (!confirmation) return result;
+      const summary = confirmation.summary.replace(/[\\*_`~|<>[\]#]/g, "\\$&");
+      const ttl = confirmation.expiresAt - Date.now();
+      if (
+        ttl <= 0 ||
+        !confirmation.summary ||
+        summary.length > 1900 ||
+        !(await context.allowed())
+      )
+        return { status: "cancelled" };
+      token = crypto.randomUUID();
+      write.expires = confirmation.expiresAt;
+      this.drafts.set(token, {
+        ...context,
+        id,
+        confirmation: confirmation.token,
+        summary,
+        form: confirmation.form,
+        busy: false,
+        expires: confirmation.expiresAt,
+      });
+      const expired = token;
+      setTimeout(() => this.drafts.delete(expired), ttl).unref();
+      await discord(`/channels/${context.channelId}/messages`, {
+        method: "POST",
+        body: {
+          content: summary,
+          allowed_mentions: { parse: [] },
+          message_reference: { message_id: context.eventId },
+          components: [
+            {
+              type: 1,
+              components: ["confirm", "cancel"].map((action, i) => ({
+                type: 2,
+                style: i ? 2 : 1,
+                label: i ? "取消" : "確認",
+                custom_id: `split:${action}:${token}`,
+              })),
+            },
+          ],
+        },
+      });
+      shown = true;
+      return result;
+    } finally {
+      if (!shown) {
+        this.writes.delete(id);
+        if (token) this.drafts.delete(token);
+      }
+    }
   }
 
   async handle(
     interaction: DiscordApplicationCommandInteraction,
     discord: DiscordRequest,
   ) {
-    const match =
-      interaction.type === 3 &&
-      /^split:(confirm|cancel):([a-f0-9-]{36})$/.exec(
-        interaction.data?.custom_id ?? "",
-      );
-    if (!match) return false;
+    const match = /^split:(confirm|cancel|form):([a-f0-9-]{36})$/.exec(
+      interaction.data?.custom_id ?? "",
+    );
+    if (!match || interaction.type !== (match[1] === "form" ? 5 : 3))
+      return false;
     const [, action, token] = match;
     const draft = this.drafts.get(token);
     const user = interaction.member?.user?.id;
@@ -127,26 +248,48 @@ export class SplitBridge {
       });
       return true;
     }
+    if (action === "confirm" && draft.form.length) {
+      // Discord only accepts a form as the first response.
+      await callback({ type: 9, data: privateForm(token, draft.form) });
+      return true;
+    }
     draft.busy = true;
     let content = "操作結果不明，請先查帳，勿重複送出。";
     let retry = false;
     try {
       await callback({ type: 6 });
       if (action === "cancel") {
-        content = this.client.cancel(draft.id, user).ok
-          ? "分帳操作已取消。"
-          : "無法取消，請先查帳。";
+        // A write that was sent may have been saved even though its answer was lost.
+        const write = this.writes.get(draft.id);
+        if (write?.submitted) content = "無法取消，請先查帳。";
+        else {
+          this.writes.delete(draft.id);
+          content = "分帳操作已取消。";
+        }
       } else if (!(await draft.allowed()) || Date.now() >= draft.expires) {
-        this.client.cancel(draft.id, user);
+        this.writes.delete(draft.id);
         content = "權限不足或確認已逾時，未送出。";
       } else {
-        const response = await this.client.confirm(draft.id, user);
+        const write = this.writes.get(draft.id);
+        if (write) write.submitted = true;
+        const response = await this.client.confirm(
+          draft.confirmation,
+          user,
+          submittedAnswers(interaction),
+        );
+        const wrongSecret = response.result.error?.code === "wrong_secret";
         retry = !response.ok && response.retry;
+        if (write && wrongSecret) write.submitted = false;
+        else if (!response.ok && !retry) this.writes.delete(draft.id);
         content = response.ok
           ? "分帳操作已完成。"
-          : retry
-            ? "暫時無法完成，可用原按鈕重試。"
-            : "分帳操作未完成，請先查帳。";
+          : wrongSecret
+            ? "驗證秘密錯誤，可用原按鈕重填。"
+            : retry
+              ? "暫時無法完成，可用原按鈕重試。"
+              : draft.form.length
+                ? "帳號未連結。請確認名稱，以及帳號是否已連結其他 Discord。"
+                : "分帳操作未完成，請先查帳。";
       }
     } catch {
       // Never replay an uncertain write or forward an upstream error.
@@ -174,7 +317,7 @@ export class SplitBridge {
 export function loadSplit(env: NodeJS.ProcessEnv) {
   if (!env.SPLIT_API_KEY?.trim() || !env.SPLIT_API_BASE_URL?.trim()) return;
   try {
-    return new SplitBridge(SplitTools.fromEnv(env));
+    return new SplitBridge(SplitClient.fromEnv(env));
   } catch {
     console.warn("Split tools disabled. Check the host configuration.");
     return;
