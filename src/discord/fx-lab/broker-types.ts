@@ -42,6 +42,8 @@ export type BrokerRecord = {
     time: string;
     volume: number;
     vwap: number;
+    /** Positive is adverse relative to the pre-submit quote. */
+    slippagePips?: number;
     usdNotional: number;
     dealIds: string[];
     grossProfit: number;

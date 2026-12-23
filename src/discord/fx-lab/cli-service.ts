@@ -14,16 +14,40 @@ export function serveCli(socket: string, id: CliIdentity) {
     maxRequestBodySize: 8192,
     async fetch(req, server) {
       server.timeout(req, 65);
+      if (
+        req.method === "GET" &&
+        new URL(req.url).pathname === "/health" &&
+        req.headers.get("x-fx-account") === fingerprint(id)
+      )
+        return Response.json({ protocol: 1 });
       if (busy || req.method !== "POST")
         return new Response(null, { status: 409 });
       busy = true;
+      let operation = "validation";
       try {
         const input = cliRequest.parse(await req.json());
         if (req.headers.get("x-fx-account") !== fingerprint(id))
           throw Error("Account mismatch");
+        operation = input.op;
         return Response.json(await operate(id, input));
-      } catch {
-        console.warn("FX Lab CLI operation failed");
+      } catch (error) {
+        const category =
+          error instanceof Error &&
+          [
+            "Account mismatch",
+            "Wrong account",
+            "Demo identity mismatch",
+            "Invalid CLI symbol",
+            "Unexpected CLI exposure",
+            "Account or pricing unavailable",
+            "CLI ended before reply",
+            "Unexpected CLI output",
+          ].includes(error.message)
+            ? error.message
+            : error instanceof Error && error.name === "ZodError"
+              ? "schema"
+              : "transport";
+        console.warn("FX Lab CLI operation failed", { operation, category });
         return new Response(null, { status: 503 });
       } finally {
         busy = false;
@@ -43,6 +67,8 @@ export function cliClient(socket: string, id = identity()) {
       signal: AbortSignal.timeout(62000),
       redirect: "error",
     });
+    if (response.status === 409 && request.op === "submit")
+      return { submitted: false };
     if (!response.ok) throw Error("FX Lab CLI unavailable");
     return response.json();
   });
@@ -50,7 +76,19 @@ export function cliClient(socket: string, id = identity()) {
 if (import.meta.main) {
   const socket = process.env.MINISAGO_FX_LAB_CTRADER_SOCKET;
   if (!socket) throw Error("Missing CLI socket path");
-  if (process.argv.includes("--check")) {
+  if (process.argv.includes("--health")) {
+    const response = await fetch("http://localhost/health", {
+      unix: socket,
+      headers: { "x-fx-account": fingerprint(identity()) },
+      signal: AbortSignal.timeout(3000),
+      redirect: "error",
+    });
+    if (
+      !response.ok ||
+      ((await response.json()) as { protocol?: number }).protocol !== 1
+    )
+      throw Error("FX CLI protocol unavailable");
+  } else if (process.argv.includes("--check")) {
     const { snapshot } = await cliClient(socket).snapshot(
       undefined,
       () => new Date(),

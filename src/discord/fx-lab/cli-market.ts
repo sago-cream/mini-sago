@@ -40,13 +40,16 @@ const priceSchema = z.object({
   ask: positive,
   lastQuoteTime: z.iso.datetime({ offset: true }),
 });
-const positionSchema = z.object({
+export const positionSchema = z.object({
   id: integer,
   symbolName: z.string(),
   volume: integer,
   tradeSide: z.string(),
   openTime: z.iso.datetime({ offset: true }),
-  label: z.string().regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}(?:T\d{4})?$/),
+  entryPrice: positive.optional(),
+  label: z
+    .literal("")
+    .or(z.string().regex(/^fxlab-[a-f0-9]{12}-\d{4}-\d{2}-\d{2}(?:T\d{4})?$/)),
   commission: z.number(),
   swap: z.number(),
   stopLoss: z.null(),
@@ -60,6 +63,7 @@ export async function readMarket(
   id: CliIdentity,
   previous?: BrokerSnapshot,
   now = () => new Date(),
+  ownsUnlabelled: (p: z.infer<typeof positionSchema>) => boolean = () => false,
 ): Promise<DemoMarketState> {
   const market = {} as DemoMarketState["market"];
   for (const [index, c] of FX_CURRENCIES.entries()) {
@@ -99,7 +103,9 @@ export async function readMarket(
       (c) => FX_PAIRS[c].instrument === p.symbolName,
     );
     if (
-      !p.label.startsWith("fxlab-" + fingerprint(id).slice(0, 12) + "-") ||
+      !(p.label
+        ? p.label.startsWith("fxlab-" + fingerprint(id).slice(0, 12) + "-")
+        : ownsUnlabelled(p)) ||
       !currency ||
       p.tradeSide.toLowerCase() !==
         (FX_PAIRS[currency].direction === 1 ? "buy" : "sell") ||

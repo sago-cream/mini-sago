@@ -440,3 +440,14 @@ to mount the dedicated directory and configure the stdio server. Code deployment
 alone does not install provider MCP configuration. Verify read-only discovery and
 `read_server_memory` in a linked Discord task after restart before reporting that
 tools are live. The deployment socket stays deployment-only.
+
+### FX demo sidecar
+
+The image workflow publishes `minisago-fx-cli` for ARM64 alongside core.
+On the host, install `deploy/release-fx-cli` as an executable alongside
+`deploy-minisago` and invoke it before `deploy-bot-core` for validated,
+SHA-tagged deployments. It skips hosts without the private FX environment.
+It pulls the matching image, waits for an authenticated local protocol health
+check, and restores the previous Compose override on startup failure. The
+health check never submits an order and works during market closures.
+Keep the existing socket directory and its receipts across releases.

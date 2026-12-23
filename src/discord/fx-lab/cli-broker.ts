@@ -12,7 +12,10 @@ import {
   usdPerBase,
   type DemoMarketState,
 } from "./ctrader-demo";
-import { positionsSchema, readMarket } from "./cli-market";
+import { createHash } from "node:crypto";
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { type positionSchema, positionsSchema, readMarket } from "./cli-market";
 import {
   fingerprint,
   session,
@@ -119,6 +122,7 @@ export function checkedOrder(
 }
 
 const orderSchema = z.object({
+  orderType: z.string().optional(),
   id: integer,
   symbolName: z.string(),
   tradeSide: z.string(),
@@ -138,6 +142,7 @@ type Resolution = {
 export async function lookup(
   command: CliCommand,
   intent: BrokerIntent,
+  remember?: (position: Position, orderId: number) => void,
 ): Promise<Resolution | null> {
   const { orders } = z
     .object({ orders: z.array(z.unknown()) })
@@ -155,7 +160,8 @@ export async function lookup(
         o.volume * 100 === intent.volume &&
         o.tradeSide.toLowerCase() === (intent.side === 1 ? "buy" : "sell") &&
         (opening
-          ? o.label === intent.clientId
+          ? o.label === intent.clientId ||
+            (remember && o.label === "" && o.orderType === "Market")
           : o.positionId === intent.positionId)
       );
     });
@@ -163,6 +169,7 @@ export async function lookup(
   const order = matches[0]!,
     id = order.id;
   if (
+    (!opening || order.label === intent.clientId) &&
     !order.executedVolume &&
     /^(rejected|cancelled|expired)$/i.test(order.status)
   )
@@ -188,11 +195,21 @@ export async function lookup(
       .positions.find(
         (p) =>
           p.id === order.positionId &&
-          p.label === intent.clientId &&
+          p.label === order.label &&
+          p.tradeSide === order.tradeSide &&
           p.symbolName === intent.instrument &&
           p.volume * 100 === intent.volume,
       );
     if (!p) return null;
+    if (order.label === "") {
+      if (
+        !remember ||
+        p.entryPrice !== order.executionPrice ||
+        Date.parse(p.openTime) !== Date.parse(order.lastUpdateTime)
+      )
+        return null;
+      remember(p, id);
+    }
     commission = p.commission;
   } else {
     const rows = z
@@ -238,38 +255,82 @@ export async function lookup(
   };
 }
 
+type Position = z.infer<typeof positionSchema>;
+
+// Interactive cTrader can drop launch labels. Persist proof only for a unique
+// full fill matched to the journal intent. Mutable P&L fields are excluded.
+export function receiptPath(directory: string, id: CliIdentity, p: Position) {
+  const key = createHash("sha256")
+    .update(
+      JSON.stringify([
+        fingerprint(id),
+        p.id,
+        p.openTime,
+        p.entryPrice,
+        p.symbolName,
+        p.tradeSide,
+        p.volume,
+      ]),
+    )
+    .digest("hex");
+  return join(directory, "fill-" + key);
+}
+
 export async function operate(id: CliIdentity, request: CliRequest) {
-  if (request.op === "snapshot")
-    return session(id, (cmd) => readMarket(cmd, id), undefined, true);
+  const directory = dirname(process.env.MINISAGO_FX_LAB_CTRADER_SOCKET!);
+  const market = (cmd: CliCommand) =>
+    readMarket(cmd, id, undefined, undefined, (p) =>
+      existsSync(receiptPath(directory, id, p)),
+    );
+  if (request.op === "snapshot") return session(id, market, undefined, true);
   const intent = request.intent;
   if (
     !intent.clientId.startsWith("fxlab-" + fingerprint(id).slice(0, 12) + "-")
   )
     throw Error("Wrong account");
-  if (request.op === "lookup") return session(id, (cmd) => lookup(cmd, intent));
+  if (request.op === "lookup")
+    return session(id, (cmd) =>
+      lookup(cmd, intent, (p, orderId) => {
+        writeFileSync(
+          receiptPath(directory, id, p),
+          JSON.stringify({ orderId, clientId: intent.clientId }),
+          { mode: 0o600 },
+        );
+      }),
+    );
   if (process.env.MINISAGO_FX_LAB_PRACTICE_ENABLED !== "true")
     return { submitted: false };
-  return session(
-    id,
-    async (cmd) => {
-      const state = await readMarket(cmd, id);
-      let line: string;
-      try {
-        line = checkedOrder(
-          intent,
-          state,
-          request.peak,
-          request.balance,
-          new Date(),
-        );
-      } catch {
-        return { submitted: false };
-      }
-      await cmd(line);
-      return { submitted: true };
-    },
-    intent.positionId === undefined ? intent.clientId : undefined,
-  );
+  // A failure before writing the trade command is a definitive non-send.
+  // Once written, even a timeout must go through history reconciliation.
+  let dispatched = false;
+  try {
+    return await session(
+      id,
+      async (cmd) => {
+        const state = await market(cmd);
+        let line: string;
+        try {
+          line = checkedOrder(
+            intent,
+            state,
+            request.peak,
+            request.balance,
+            new Date(),
+          );
+        } catch {
+          return { submitted: false };
+        }
+        dispatched = true;
+        await cmd(line);
+        return { submitted: true };
+      },
+      intent.positionId === undefined ? intent.clientId : undefined,
+    );
+  } catch (error) {
+    if (dispatched) throw error;
+    console.warn("FX Lab CLI submission aborted before dispatch");
+    return { submitted: false };
+  }
 }
 
 export class CliDemoClient {

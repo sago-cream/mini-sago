@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Called by the validated host deployment, before replacing bot-core.
+set -euo pipefail
+tag="${BOT_CORE_IMAGE_TAG:-}"
+[[ "$tag" =~ ^sha-[0-9a-f]{40}$ ]] || exit 64
+env_file="${SECRETS_ROOT:-/srv/sago-cloud/secrets}/minisago-fx.env"
+[[ -s "$env_file" ]] || exit 0
+cd "${STATE_ROOT:-/srv/sago-cloud/state}/minisago-fx-cli/deploy"
+image="ghcr.io/sago-cream/minisago-fx-cli:$tag"
+docker pull "$image"
+umask 077
+candidate="$(mktemp ./release.XXXXXXXX)"
+trap 'rm -f "$candidate"' EXIT
+printf 'services:\n  fx-cli:\n    image: %s\n' "$image" > "$candidate"
+activate() {
+  docker compose -p minisago-fx --env-file "$env_file" -f compose.fx-lab.yaml -f "$1" \
+    up --wait --wait-timeout 90 --no-build --pull never fx-cli
+}
+if activate "$candidate"; then
+  mv "$candidate" release.yaml
+else
+  echo "FX CLI failed health checks, restoring previous release" >&2
+  activate release.yaml
+  exit 1
+fi

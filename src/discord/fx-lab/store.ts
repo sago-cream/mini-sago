@@ -256,6 +256,29 @@ export class FxLabStore {
     );
   }
 
+  // Retry a failed report once in Discord's short nonce deduplication window.
+  // A stale attempt could already have been delivered before a crash.
+  reportDue(key: string, now: number) {
+    const row = this.db
+      .query<
+        { status: string; attempted_at: number },
+        [string]
+      >("SELECT status, attempted_at FROM delivery WHERE key=?")
+      .get(key);
+    if (!row) return true;
+    const age = now - row.attempted_at;
+    return row.status === "failed" && age >= 30000 && age <= 120000;
+  }
+  claimReport(key: string, now: number) {
+    if (this.claimDelivery(key, now)) return true;
+    return (
+      this.db.run(
+        "UPDATE delivery SET status='retrying' WHERE key=? AND status='failed' AND attempted_at BETWEEN ? AND ?",
+        [key, now - 120000, now - 30000],
+      ).changes === 1
+    );
+  }
+
   // Claim before sending. Ambiguous network failures are not replayed, to avoid duplicate messages.
   hasDelivery(key: string) {
     return (
@@ -271,10 +294,10 @@ export class FxLabStore {
     );
   }
   finishDelivery(key: string, ok: boolean) {
-    this.db.run("UPDATE delivery SET status = ? WHERE key = ?", [
-      ok ? "sent" : "failed",
-      key,
-    ]);
+    this.db.run(
+      "UPDATE delivery SET status = CASE WHEN status='retrying' AND ?='failed' THEN 'exhausted' ELSE ? END WHERE key = ?",
+      [ok ? "sent" : "failed", ok ? "sent" : "failed", key],
+    );
   }
   pruneRelayClaims(now: number) {
     this.db.run(

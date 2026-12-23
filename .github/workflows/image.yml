@@ -27,6 +27,9 @@ jobs:
           - name: worker
             dockerfile: deploy/Dockerfile.worker
             image: ghcr.io/sago-cream/minisago-worker
+          - name: fx-cli
+            dockerfile: deploy/Dockerfile.fx-lab
+            image: ghcr.io/sago-cream/minisago-fx-cli
           - name: ccxp
             dockerfile: deploy/Dockerfile.ccxp
             image: ghcr.io/sago-cream/minisago-ccxp

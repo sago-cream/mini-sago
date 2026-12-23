@@ -388,8 +388,8 @@ export class CTraderDemoClient {
   }
   async findOrder(intent: BrokerIntent, now: Date) {
     const from = Date.parse(intent.submittedAt) - 5_000;
-    const to = now.getTime();
-    if (!Number.isFinite(from) || to < from || to - from > 7 * DAY_MS) return;
+    const to = Math.min(now.getTime(), from + 125000);
+    if (!Number.isFinite(from) || to < from) return;
     const response = await this.request(2175, 2176, {
       fromTimestamp: from,
       toTimestamp: to,
@@ -619,6 +619,15 @@ export class PracticeAccount {
         this.now,
       );
       if (!sameUnits(snapshot.units, expected)) return pending;
+      if (fill) {
+        fill.slippagePips = Number(
+          (
+            ((fill.vwap - intent.baseSlippagePrice) *
+              (intent.side === 1 ? 1 : -1)) /
+            (intent.currency === "JPY" ? 0.01 : 0.0001)
+          ).toFixed(3),
+        );
+      }
       const resolved: BrokerRecord = {
         ...pending,
         snapshot,
@@ -774,24 +783,15 @@ export class PracticeAccount {
     } catch (error) {
       this.client.close(); // Never submit again, even after an apparently failed send.
       if (error instanceof CTraderValidationRejection) {
-        try {
-          const { snapshot } = await this.client.snapshot(
-            state.snapshot,
-            this.now,
-          );
-          if (sameUnits(snapshot.units, state.snapshot.units)) {
-            const rejected: BrokerRecord = {
-              ...pending,
-              snapshot,
-              status: "rejected",
-              reason: "成交前未通過檢查，訂單已拒絕。",
-            };
-            this.store.resolveBroker(rejected);
-            return rejected;
-          }
-        } catch {
-          /* Unverified rejection remains pending. */
-        }
+        // The broker/sidecar explicitly declined before execution. Keep the
+        // last verified snapshot; observe() checks it again before any trade.
+        const rejected: BrokerRecord = {
+          ...pending,
+          status: "rejected",
+          reason: "成交前未通過檢查，訂單已拒絕。",
+        };
+        this.store.resolveBroker(rejected);
+        return rejected;
       }
     }
     return (await this.reconcile()) ?? pending;
