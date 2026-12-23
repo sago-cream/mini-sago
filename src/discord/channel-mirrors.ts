@@ -1,3 +1,5 @@
+import { isFxLabChannel } from "./fx-lab/channel";
+import { createMirrorHook, type MirrorHook } from "./mirror-delivery";
 import type { DiscordRequest } from "./api/request";
 import {
   channelPermissions,
@@ -18,15 +20,16 @@ type Channel = {
   guild_id: string;
   permission_overwrites: DiscordPermissionOverwrite[];
 };
-type Hook = { id: string; token: string };
 type Link = {
   channels: Channel[];
-  hooks: Map<string, Hook>;
+  hooks: Map<string, MirrorHook>;
   until: number;
   timer?: ReturnType<typeof setTimeout>;
   relay?: MirrorRelay;
 };
+type Destination = { channel: string; server?: string };
 export type MirrorInput = {
+  destinations?: Destination[];
   action: "start" | "stop";
   channel?: string;
   server?: string;
@@ -56,6 +59,7 @@ const button = (
   disabled = false,
 ) => ({ type: 2, custom_id, label, style, disabled });
 type Panel = {
+  selected: Channel[];
   id: string;
   server?: string;
   channel?: string;
@@ -63,7 +67,8 @@ type Panel = {
   servers: number;
   channels: number;
 };
-const failure = "Check channel access and Manage Webhooks in both channels.";
+const failure = "Check channel access and Manage Webhooks in every channel.";
+const maxDestinations = 9;
 
 export class ChannelMirrors {
   readonly guilds = new Map<string, string>();
@@ -166,43 +171,58 @@ export class ChannelMirrors {
       return { status: "stopped" };
     }
     const minutes = input.minutes ?? 5;
+    const destinations =
+      input.destinations ??
+      (input.channel ? [{ channel: input.channel, server: input.server }] : []);
     if (
-      !input.channel ||
+      !destinations.length ||
+      destinations.length > maxDestinations ||
+      (input.destinations && (input.channel || input.server)) ||
       !Number.isInteger(minutes) ||
       minutes < 1 ||
       minutes > 60
     )
       return { status: "invalid_input" };
     try {
-      const matches = await this.resolve(input.channel, input.server, source);
       const [from] = await this.resolve(source);
       if (!from) return { status: "source_unavailable" };
-      if (!matches.length) return { status: "no_match" };
-      if (matches.length !== 1)
-        return {
-          status: "ambiguous",
-          matches: matches.map((c) => ({
-            channelId: c.id,
-            server: this.guilds.get(c.guild_id),
-          })),
-        };
-      const to = matches[0];
-      if (this.links.has(source) || this.links.has(to.id))
-        return { status: "busy" };
-      if (!this.guilds.has(from.guild_id) || !this.guilds.has(to.guild_id))
+      const channels = [from];
+      for (const { channel, server } of destinations) {
+        const matches = await this.resolve(channel, server, source);
+        if (!matches.length) return { status: "no_match", channel };
+        if (matches.length !== 1)
+          return {
+            status: "ambiguous",
+            channel,
+            matches: matches.map((c) => ({
+              channelId: c.id,
+              server: this.guilds.get(c.guild_id),
+            })),
+          };
+        const to = matches[0];
+        if (channels.some((c) => c.id === to.id))
+          return { status: "invalid_input" };
+        channels.push(to);
+      }
+      if (channels.some((c) => this.links.has(c.id))) return { status: "busy" };
+      if (channels.some((c) => !this.guilds.has(c.guild_id)))
         return { status: "gateway_unavailable" };
+      const eligible = () =>
+        !channels.some((c) => isFxLabChannel(c.guild_id, c.id));
+      if (!eligible()) return { status: "fx_lab_channel" };
       const link: Link = {
-        channels: [from, to],
+        channels,
         hooks: new Map(),
         until: 0,
       };
       for (const c of link.channels) this.links.set(c.id, link);
       try {
         for (const c of link.channels) {
-          const hook = await this.request<Hook>(`/channels/${c.id}/webhooks`, {
-            method: "POST",
-            body: { name: "MiniSago Mirror" },
-          });
+          const hook = await createMirrorHook(
+            this.request,
+            c.id,
+            "MiniSago Mirror",
+          );
           link.hooks.set(c.id, hook);
           this.recentHooks.add(hook.id);
           if (this.recentHooks.size > 256)
@@ -211,10 +231,10 @@ export class ChannelMirrors {
         }
         const until = this.now() + minutes * 60000;
         for (const c of link.channels) {
-          const other = c === from ? to : from;
+          const peers = this.describe(channels, c.id);
           await this.notice(
             c.id,
-            `Two-way mirror with ${this.guilds.get(other.guild_id)} / #${other.name} until <t:${Math.floor(until / 1000)}:t>. New messages, files, MiniSago answers, edits and deletions are shared while active. Tag a participant with @name or @userID.`,
+            `Mirror with ${peers} until <t:${Math.floor(until / 1000)}:t>. New messages, files, MiniSago answers, edits and deletions are shared while active. Tag a participant with @name or @userID.`,
           );
           if (this.links.get(source) !== link || this.now() >= until)
             throw new Error();
@@ -224,13 +244,15 @@ export class ChannelMirrors {
           this.request,
           link.channels,
           link.hooks,
-          () => this.links.get(source) === link && this.now() < until,
+          () =>
+            this.links.get(source) === link && this.now() < until && eligible(),
         );
         link.timer = setTimeout(() => this.end(link), until - this.now());
         link.timer.unref();
         return {
           status: "started",
-          channelId: to.id,
+          channelId: channels[1].id,
+          channelIds: channels.slice(1).map((c) => c.id),
           until: new Date(until).toISOString(),
         };
       } catch {
@@ -240,6 +262,12 @@ export class ChannelMirrors {
     } catch {
       return { status: "lookup_failed" };
     }
+  }
+  private describe(channels: Channel[], exclude?: string) {
+    return channels
+      .filter((c) => c.id !== exclude)
+      .map((c) => `${this.guilds.get(c.guild_id)?.slice(0, 80)} / #${c.name}`)
+      .join(", ");
   }
   private notice(id: string, content: string) {
     return this.request(`/channels/${id}/messages`, {
@@ -253,7 +281,7 @@ export class ChannelMirrors {
       if (this.links.get(c.id) !== link) continue;
       this.links.delete(c.id);
       this.panels.delete(c.id);
-      if (link.until || link.hooks.size === 2)
+      if (link.until || link.hooks.size === link.channels.length)
         void this.notice(c.id, "Channel mirror ended.").catch(() => {});
     }
     for (const hook of link.hooks.values())
@@ -303,7 +331,7 @@ export class ChannelMirrors {
     const [, id, action] = custom.split(":");
     let panel = this.panels.get(source);
     if (slash) {
-      panel = { id: i.id, minutes: 5, servers: 0, channels: 0 };
+      panel = { selected: [], id: i.id, minutes: 5, servers: 0, channels: 0 };
       this.panels.set(source, panel);
     }
     if (!panel || (!slash && panel.id !== id)) {
@@ -316,23 +344,31 @@ export class ChannelMirrors {
       if (action === "stop" || action === "start") {
         const result = await this.run(this.owner, source, {
           action,
-          channel: panel.channel,
-          server: panel.server,
+          destinations: [
+            ...panel.selected.map((c) => ({
+              channel: c.id,
+              server: c.guild_id,
+            })),
+            ...(panel.channel
+              ? [{ channel: panel.channel, server: panel.server }]
+              : []),
+          ],
           minutes: panel.minutes,
         });
         if (result.status !== "started") {
           await edit(
-            `Mirror: ${result.status}. ${result.status === "stopped" ? "" : failure}`,
+            result.status === "fx_lab_channel"
+              ? "FX Lab rooms already share messages through their own relay."
+              : `Mirror: ${result.status}. ${result.status === "stopped" ? "" : failure}`,
           );
           return true;
         }
       }
       const active = this.links.get(source);
       if (active) {
-        const other = active.channels.find((c) => c.id !== source)!;
         await edit(
           active.until
-            ? `<#${source}> ↔ ${this.guilds.get(other.guild_id)} / #${other.name}\nEnds <t:${Math.floor(active.until / 1000)}:R>.`
+            ? `<#${source}> ↔ ${this.describe(active.channels, source)}\nEnds <t:${Math.floor(active.until / 1000)}:R>.`
             : "Starting…",
           [row(button(prefix + "stop", "Stop mirror", 4))],
         );
@@ -345,6 +381,7 @@ export class ChannelMirrors {
         await edit(failure);
         return true;
       }
+      if (action === "undo") panel.selected.pop();
       if (action === "server" && value && this.guilds.has(value)) {
         panel.server = value;
         panel.channel = undefined;
@@ -360,12 +397,23 @@ export class ChannelMirrors {
       if (panel.server) {
         try {
           channels = (await this.channels(panel.server)).filter(
-            (c) => c.id !== source,
+            (c) =>
+              c.id !== source &&
+              !panel!.selected.some((item) => item.id === c.id),
           );
         } catch {
           unavailable = true;
         }
       }
+      if (action === "add" && panel.selected.length < maxDestinations - 1) {
+        const index = channels.findIndex((c) => c.id === panel!.channel);
+        if (index >= 0) {
+          panel.selected.push(channels.splice(index, 1)[0]);
+          panel.channel = undefined;
+        }
+      }
+      if (!channels.some((c) => c.id === panel.channel))
+        panel.channel = undefined;
       const servers = [...this.guilds].map(([id, name]) => ({ id, name }));
       const controls = [];
       const pages = [];
@@ -407,10 +455,25 @@ export class ChannelMirrors {
       }
       const target = channels.find((c) => c.id === panel.channel);
       controls.push(
-        row(...pages, button(prefix + "start", "Start mirror", 1, !target)),
+        row(
+          ...pages,
+          button(
+            prefix + "add",
+            "Add another",
+            2,
+            !target || panel.selected.length >= maxDestinations - 1,
+          ),
+          button(prefix + "undo", "Undo add", 2, !panel.selected.length),
+          button(
+            prefix + "start",
+            "Start mirror",
+            1,
+            !target && !panel.selected.length,
+          ),
+        ),
       );
       await edit(
-        `<#${source}> ↔ ${this.guilds.get(panel.server ?? "") ?? "…"} / #${target?.name ?? "…"} · ${panel.minutes} min\n${unavailable ? failure : "Both channels share new messages, files, MiniSago answers, mentions, edits and deletions while active."}`,
+        `<#${source}> ↔ ${this.describe([...panel.selected, ...(target ? [target] : [])]) || "…"} · ${panel.minutes} min\n${unavailable ? failure : "All channels share new messages, files, MiniSago answers, mentions, edits and deletions while active."}`,
         controls,
       );
     } catch {

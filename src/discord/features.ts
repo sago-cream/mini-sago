@@ -371,7 +371,7 @@ export const FEATURE_DEFINITIONS = {
   },
   channel_mirroring: {
     description:
-      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
+      "Owner only. On explicit request, start a temporary group mirror from this text channel to one through nine other channels by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
     access: "owner",
     capability: {
       id: "channel_mirroring",
@@ -381,7 +381,7 @@ export const FEATURE_DEFINITIONS = {
   },
   discord_commands: {
     description:
-      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select a server, channel and duration for a two-way webhook relay. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
+      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select channels across servers and a duration for a group mirror. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
     access: "owner",
     capability: {
       id: "discord_commands",
@@ -391,7 +391,7 @@ export const FEATURE_DEFINITIONS = {
   },
   managed_services: {
     description:
-      "Look up public channels by shared server and channel name before requesting IDs. Inspect subscriptions, safe configuration, scheduler status and recent history. On explicit owner request change destinations, schedules or polling intervals, enable or disable services, or run a check now. Only subscriptions are channel-specific. All other changes affect the whole service. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori announcements with explicit event ends and configured chapter schedules trigger reminders one hour before each deadline, independently of the digest cutoff. The final chapter and matching event share a reminder. Only reminders can ping operator-configured users in the designated channel. Digest selection, digest cutoff, and delivery mode are operator settings. FX Lab uses a shared cTrader demo and mirrors human messages, names and avatars across opted-in public channels. Require explicit owner acknowledgement. Minute monitoring uses no AI. Hourly and move-triggered reviews are capped at 28 per UTC day. Public reports use Traditional Chinese. Operator settings control trading. Never request credentials in Discord.",
+      "Look up public channels by shared server and channel name before requesting IDs. Inspect subscriptions, safe configuration, scheduler status and recent history. On explicit owner request change destinations, schedules or polling intervals, enable or disable services, or run a check now. Only subscriptions are channel-specific. All other changes affect the whole service. X services use instant reposts unless opted into daily Traditional Chinese digests at 21:00 Asia/Taipei; only Holodori (@hololive_dreams) is opted in by default. Character artwork and skill introductions retain source image previews. Holodori announcements with explicit event ends and configured chapter schedules trigger reminders one hour before each deadline, independently of the digest cutoff. The final chapter and matching event share a reminder. Only reminders can ping operator-configured users in the designated channel. Digest selection, digest cutoff, and delivery mode are operator settings. FX Lab uses a shared cTrader demo and mirrors human messages, names and avatars across opted-in public channels. Local mentions use community chat and answers stay local. Require explicit owner acknowledgement. Minute monitoring uses no AI. Hourly and move-triggered reviews are capped at 28 per UTC day. Public reports use Traditional Chinese. Operator settings control trading. Never request credentials in Discord.",
     access: "owner",
     capability: {
       id: "managed_services",

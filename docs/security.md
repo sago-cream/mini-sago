@@ -95,6 +95,8 @@ bot/webhook messages, DMs and forwarded snapshots are skipped, mentions are
 suppressed, and attachment files are not copied. The dedicated webhook must
 belong to the bot. Display names and avatars are shared with origin labels;
 the copied messages remain in Discord if the original is edited or deleted.
+Local human mentions and follow-ups can start community chat, including for the owner.
+Responses stay local. Relay webhooks cannot start chat.
 The lab database keeps only delivery IDs/status, not chat text or webhook
 tokens. The isolated research job receives numeric rate changes, allowlisted release categories, dates, performance summaries
 and sanitized practice account snapshots, never messages, credentials or privileged tools.

@@ -144,6 +144,10 @@ async function connect(token: string) {
 
 describe("MiniSago MCP server", () => {
   test("mirror_channel validates duration and is only offered to the owner", async () => {
+    const destinations = [
+      { channel: "general", server: "First" },
+      { channel: "lobby", server: "Second" },
+    ];
     const inputs: unknown[] = [];
     const bound = {
       ...handlers(),
@@ -175,10 +179,17 @@ describe("MiniSago MCP server", () => {
       const result = await call();
       if (requesterId === "owner")
         expect(result.structuredContent).toMatchObject({ status: "started" });
+      await client.callTool({
+        name: "mirror_channel",
+        arguments: { action: "start", destinations },
+      });
       await client.close();
       session.revoke();
     }
-    expect(inputs).toEqual([{ action: "start", channel: "general" }]);
+    expect(inputs).toEqual([
+      { action: "start", channel: "general" },
+      { action: "start", destinations },
+    ]);
   });
   test("exposes command diagnostics and repair only to the owner and validates guild IDs", async () => {
     const calls: unknown[] = [];

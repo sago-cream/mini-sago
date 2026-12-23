@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, spyOn } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -1018,6 +1018,39 @@ describe("Discord chatbot", () => {
       }
     },
   );
+
+  test("community-only rooms admit the owner without opening developer routing", async () => {
+    const registry = new DeveloperTaskRegistry();
+    const repos = spyOn(registry, "availableRepositories").mockResolvedValue(
+      [],
+    );
+    const replies: unknown[] = [];
+    const handled = await handleChatbotMention({
+      message: {
+        id: "fx-owner",
+        channel_id: "fx-room",
+        guild_id: "outside-allowlist",
+        content: `<@${BOT_ID}> hello`,
+        timestamp: "2026-07-20T11:00:00.000Z",
+        author: { id: ACCESS_CONFIG.ownerUserId, username: "Owner" },
+      },
+      botUserId: BOT_ID,
+      accessConfig: ACCESS_CONFIG,
+      developerTaskRegistry: registry,
+      executionOptions: { communityOnly: true },
+      discordRequest: async (path, options) => {
+        if (path.endsWith("/messages") && options?.method === "POST")
+          replies.push(options.body);
+        if (path.endsWith("?limit=1")) return [{ id: "fx-owner" }] as never;
+        return undefined as never;
+      },
+    });
+    expect(handled).toBe(true);
+    expect(repos).not.toHaveBeenCalled();
+    expect(replies).toMatchObject([
+      { content: "我現在沒接上工作機 晚點再叫我一次 💤" },
+    ]);
+  });
 
   test("allows community code questions into the read-only chat path", async () => {
     const requests: Array<{ path: string; body: unknown }> = [];

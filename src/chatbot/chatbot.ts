@@ -464,6 +464,7 @@ async function withTyping<T>(
 }
 
 export type ChatbotExecutionOptions = {
+  communityOnly?: boolean;
   activeTurns?: ActiveTurns;
   onTiming?: TimingSink;
   nonBlockingTyping?: boolean;
@@ -498,7 +499,7 @@ async function handleChatbotMentionRequest({
   message,
   botUserId,
   discordRequest,
-  accessConfig,
+  accessConfig: admissionConfig,
   reactionBroker,
   conversationTracker,
   quietTracker,
@@ -526,6 +527,11 @@ async function handleChatbotMentionRequest({
   turn?: ActiveTurn;
   developerTaskRegistry?: DeveloperTaskRegistry;
 }) {
+  // Preserve admission for the owner, but expose no owner identity to tools
+  // or developer routing in a shared public room.
+  const accessConfig = executionOptions.communityOnly
+    ? { ...admissionConfig, ownerUserId: "" }
+    : admissionConfig;
   const clock = timing(executionOptions.onTiming);
   clock.mark("handler.received");
   const requesterUserId = message.author?.id;
@@ -581,7 +587,9 @@ async function handleChatbotMentionRequest({
     }
   }
 
-  const currentTask = developerTaskRegistry.saved(message.channel_id);
+  const currentTask = executionOptions.communityOnly
+    ? undefined
+    : developerTaskRegistry.saved(message.channel_id);
   const newDeveloperThread =
     !invocation &&
     Boolean(message.guild_id) &&
@@ -650,7 +658,7 @@ async function handleChatbotMentionRequest({
   if (
     !isChatbotAuthorized(
       requesterUserId,
-      accessConfig,
+      admissionConfig,
       message.guild_id,
       message.channel_id,
       featureAvailability,
@@ -663,7 +671,7 @@ async function handleChatbotMentionRequest({
 
     if (!webhookLoopTracker.allowResponse(message)) return true;
 
-    const content = `在這個伺服器裡我暫時只聽 <@${accessConfig.ownerUserId}> 的 抱歉啦`;
+    const content = `在這個伺服器裡我暫時只聽 <@${admissionConfig.ownerUserId}> 的 抱歉啦`;
     await respond(content);
     return true;
   }

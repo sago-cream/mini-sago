@@ -19,7 +19,6 @@ import { formatFxReport, runFxCycle } from "./job";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import type { FxJournal } from "./account";
 import {
-  FxRelayQueue,
   canRelay,
   prepareFxLabSubscription,
   relayFxLabMessage,
@@ -427,42 +426,6 @@ describe("FX Lab Discord relay", () => {
       relayPayload({ ...message, content: "a".repeat(3000) }, "Origin").content
         .length,
     ).toBe(2000);
-  });
-
-  test("bounds queued work and preserves ordering within each source", async () => {
-    const queue = new FxRelayQueue(2, 3);
-    const order: string[] = [];
-    let release!: () => void;
-    let done!: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const finished = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    expect(
-      queue.enqueue("source", async () => {
-        order.push("first");
-        await blocked;
-      }),
-    ).toBe(true);
-    expect(
-      queue.enqueue("source", async () => {
-        order.push("second");
-        done();
-      }),
-    ).toBe(true);
-    expect(
-      queue.enqueue("other", async () => {
-        order.push("other");
-      }),
-    ).toBe(true);
-    expect(queue.enqueue("third", async () => {})).toBe(false);
-    await Promise.resolve();
-    expect(order).toEqual(["first", "other"]);
-    release();
-    await finished;
-    expect(order).toEqual(["first", "other", "second"]);
   });
 
   test("accepts a public text channel without a topic and rejects restricted access", async () => {

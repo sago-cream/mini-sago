@@ -29,39 +29,41 @@ not register the command with Discord. See
 ## Channel mirroring
 
 The configured bot owner can run `/mirror` in a server text channel. The owner
-and MiniSago need View Channel, Send Messages and Manage Webhooks on both sides.
+and MiniSago need View Channel, Send Messages and Manage Webhooks in every channel.
 The owner also needs Use Application Commands to open the panel. Install
-MiniSago in both servers and enable Message Content. For an existing install,
+MiniSago in all participating servers and enable Message Content. For an existing install,
 ask Sago to sync `/mirror` to the intended server.
 
-1. In the private panel, choose a server, a different text channel and a
-   duration (5, 10, 15, 30 or 60 minutes). Check who can read each channel.
-2. Choose **Start mirror**. Both channels receive a public notice. New human
-   messages travel both ways. MiniSago answers in the original channel once
-   and shares that answer, including files, with the other channel. Check that
-   both audiences may see the answers. Other bot and webhook posts stay local.
+1. In the private panel, choose a server and a different text channel.
+   Choose **Add another** to keep that selection while picking another channel
+   on any server. Include up to ten channels counting the source. FX Lab rooms
+   use their own relay and cannot join. Choose a duration (5, 10, 15, 30 or 60 minutes).
+2. Check who can read every channel, then choose **Start mirror**. All channels
+   receive a public notice. New human messages go to all other channels.
+   MiniSago answers in the original channel once and shares that answer,
+   including files, with every other channel. Other bot and webhook posts stay local.
 3. Use a normal mention, `@name` or `@123456789012345678`. Single-word names
    match participants seen in the receiving channel during this session first,
    then exact member search results when available. Ambiguous names stay
    plain text. Use IDs for names with spaces. Discord requires channel access
    to receive a notification. Role and mass mentions cannot ping.
-4. Run `/mirror` in either channel and choose **Stop mirror** to finish early.
+4. Run `/mirror` in any participating channel and choose **Stop mirror** to finish early.
    Each channel can have one link. Expiry, a fresh Gateway session or a host
    restart ends forwarding. The host attempts to delete temporary webhooks
    when a session ends. A crash can leave unused webhooks behind.
 
 Ordinary posts retain the sender's display name and avatar. When the parent
-exists on both sides, MiniSago posts a native Discord reply with the sender's
+exists in the destination, MiniSago posts a native Discord reply with the sender's
 name in the text. An out-of-session reply shows a label without quoting
 earlier messages. Give MiniSago Read Message History for replies, Embed Links
-for custom emoji and sticker images, and Attach Files for uploads in both
-channels. Files beyond the 10 MiB combined upload budget or failed uploads
+for custom emoji and sticker images, and Attach Files for uploads in every
+channel. Files beyond the 10 MiB combined upload budget or failed uploads
 fall back to links, which can expire. Lottie stickers link to their data.
 Forwards, polls and unsupported content use labeled previews. Polls are
 read-only and reactions stay local.
 
 While active, edits and deletions of originals update their copies. Deleting
-a copy leaves the original alone. Copies remain when the session ends. Failed
+a copy detaches that message only in that destination. Copies remain when the session ends. Failed
 deliveries can leave gaps. The relay retries server errors and continues with
 the next message after a failure.
 
@@ -69,8 +71,10 @@ The owner can also ask “Mirror this channel to #lobby on Second Server” or
 “Stop mirroring here”. The `mirror_channel` MCP tool uses the current channel
 as its source. Supply `action` of `start` and a destination `channel` (ID,
 mention or exact name), optionally `server` (ID or exact name) and `minutes`
-(1–60, default 5). Ambiguous matches require clarification. Use `action` of
-`stop` from either end.
+(1–60, default 5). For a group, replace the top-level channel and server with
+`destinations`, an array of up to nine objects with `channel` and optional
+`server`. Ambiguous matches require clarification. Use `action` of
+`stop` from any participating channel to end the whole session.
 
 ## Permissions
 
@@ -107,7 +111,7 @@ can begin before the full reply is ready. The voice credit is
 where members may add emoji or stickers. Manage Expressions is needed where
 members may rename emoji or delete guild stickers. Every chatbot member,
 including non-owners, can request these actions;
-cross-server operations require membership in both servers shared with MiniSago.
+cross-server operations require membership in all participating servers shared with MiniSago.
 
 Once joined, MiniSago answers speech while idle without a wake word. During an
 answer, a direct call to Sago or a correction from the current speaker can
