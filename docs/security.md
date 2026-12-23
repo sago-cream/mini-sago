@@ -89,16 +89,16 @@ expression permissions. Editing an image or adding a copy never authorizes
 deleting the original sticker.
 
 FX Lab is off by default and uses an owner-only subscription tool, explicit
-cross-server acknowledgement and origin labels on mirrored messages. Every relay verifies
+cross-server acknowledgement and permission checks on mirrored messages. Every relay verifies
 the source and destination are unrestricted public guild text channels;
 bot/webhook messages, DMs and forwarded snapshots are skipped, mentions are
 suppressed, and attachment files are not copied. The dedicated webhook must
-belong to the bot. Display names and avatars are shared with origin labels;
-the copied messages remain in Discord if the original is edited or deleted.
+belong to the bot. Display names and avatars are shared without a server header. The
+copied messages remain in Discord if the original is edited or deleted.
 Local human mentions and follow-ups can start community chat, including for the owner.
 Responses stay local. Relay webhooks cannot start chat.
 The lab database keeps only delivery IDs/status, not chat text or webhook
-tokens. The isolated research job receives numeric rate changes, allowlisted release categories, dates, performance summaries
+tokens. The isolated research job receives numeric rate changes, bounded excerpts from allowlisted sources, dates, public decision notes, performance summaries
 and sanitized practice account snapshots, never messages, credentials or privileged tools.
 The Spotware CLI service holds a private demo-only ID password and verifies the selected demo before each operation. Only core should access its private Unix socket. Never link a live account to this ID. In Open API mode the core holds cTrader app credentials and rotating tokens in a private
 file separate from the journal. OAuth uses the fixed HTTPS token endpoint without

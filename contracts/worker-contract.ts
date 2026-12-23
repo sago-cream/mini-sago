@@ -181,6 +181,7 @@ type NonAnswerJob = {
   repository?: never;
   mcpAccessToken?: never;
   addressingMode?: never;
+  fxPortfolio?: never;
   serverMemory?: never;
   developerTask?: never;
 };
@@ -241,6 +242,7 @@ type AnswerJobBase = ChatbotJobBase &
     capabilities?: ChatbotCapability[];
     availableTools?: ChatbotToolCapability[];
     addressingMode?: ChatbotAddressingMode;
+    fxPortfolio?: string;
     serverMemory?: ChatbotServerMemory;
     streamReply?: boolean;
     socialActionCandidateMessageIds?: never;
@@ -430,6 +432,7 @@ const ANSWER_ONLY_FIELDS = [
   "mcpAccessToken",
   "capabilities",
   "addressingMode",
+  "fxPortfolio",
   "serverMemory",
   "streamReply",
   "developerTask",
@@ -497,7 +500,7 @@ export function parseChatbotJob(value: unknown): ChatbotJob | null {
         value.messages.length !== 0 ||
         value.requestMessage !== undefined ||
         typeof value.request !== "string" ||
-        value.request.length > 8000)
+        value.request.length > 16000)
     )
       return null;
     return value as TraceLookupJob | XPostDigestJob | FxLabResearchJob;
@@ -530,6 +533,10 @@ export function parseChatbotJob(value: unknown): ChatbotJob | null {
       !["mention", "reply", "dm", "continuation"].includes(
         String(value.addressingMode),
       )) ||
+    (value.fxPortfolio !== undefined &&
+      (typeof value.fxPortfolio !== "string" ||
+        value.fxPortfolio.length > 12000 ||
+        value.executionRoute !== "chat")) ||
     (value.serverMemory !== undefined && !isServerMemory(value.serverMemory)) ||
     (value.streamReply !== undefined &&
       typeof value.streamReply !== "boolean") ||

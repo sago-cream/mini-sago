@@ -396,3 +396,17 @@ test("bounds fixed instructions independently of user context", () => {
     ).toBeLessThan(limit);
   }
 });
+
+test("demo portfolio notes stay in read-only conversation context", () => {
+  const job = {
+    ...baseJob,
+    fxPortfolio: JSON.stringify({ nav: 9999.31, why: "sample-entry-note" }),
+  };
+  const plan = buildPromptPlan(job, [], []);
+  expect(plan.context).toContain("fx_portfolio_json");
+  expect(plan.context).toContain("sample-entry-note");
+  expect(plan.developerInstructions).not.toContain("sample-entry-note");
+  expect(buildPromptPlan(baseJob, [], []).context).not.toContain(
+    "fx_portfolio_json",
+  );
+});

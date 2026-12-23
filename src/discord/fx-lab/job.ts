@@ -36,6 +36,30 @@ import {
 } from "./rates";
 import { fxLabEnabled, getFxLabStore, type FxLabStore } from "./store";
 
+export function researchInput(record: FxJournal, store: FxLabStore) {
+  const { signals, research, account, benchmark } = record;
+  const experience = store.experience(account);
+  // Article links are host-only. Cap the whole request even for highly
+  // escaped excerpts, dropping older notes before shrinking current data.
+  const events = signals?.events.map(({ date, source, event, excerpt }) => ({
+    date,
+    source,
+    event,
+    excerpt,
+  }));
+  const serialize = () =>
+    JSON.stringify({
+      research,
+      account,
+      benchmark,
+      signals: { ...signals, events },
+      experience,
+    });
+  while (serialize().length > 16000 && experience.length > 4) experience.pop();
+  while (serialize().length > 16000 && events?.length) events.pop();
+  return serialize();
+}
+
 async function propose(
   record: FxJournal,
   destination: ServiceDestination,
@@ -50,12 +74,7 @@ async function propose(
       requesterUserId,
       channelId: destination.channelId,
       requestMessageId: id,
-      request: JSON.stringify({
-        research: record.research,
-        signals: record.signals,
-        account: record.account,
-        benchmark: record.benchmark,
-      }),
+      request: researchInput(record, getFxLabStore()),
       messages: [],
     },
     ["chat"],
@@ -76,18 +95,27 @@ const safeRationale = (value: string) =>
     .trim();
 
 export function formatFxReport(record: FxJournal) {
-  const references = new Set(
-    record.signals?.events.map(
-      ({ source }) => `[${source}](<${sources[source]}>)`,
-    ),
-  );
-  return [
-    safeRationale(record.decision.rationale),
-    [
-      `-# cTrader 模擬帳戶 · [歐央行匯率 ${record.research.fixing.date}](<${ECB_REFERENCE}>)`,
-      ...references,
-    ].join(" · "),
-  ].join("\n");
+  const note = safeRationale(record.decision.rationale);
+  const references = new Map<string, string>();
+  const patterns = {
+    Fed: /Fed|聯準|美聯儲/i,
+    ECB: /ECB|歐央|歐洲央行/i,
+    BEA: /BEA|經濟分析局/i,
+    BBC: /BBC/i,
+    FOMC: /FOMC|公開市場委員會/i,
+  };
+  for (const { source, url, date } of record.signals?.events ?? []) {
+    if (!patterns[source].test(note)) continue;
+    const link = url ?? sources[source];
+    references.set(link, `[${source} ${date.slice(0, 10)}](<${link}>)`);
+  }
+  if (/定盤|參考匯率|fixing/i.test(note))
+    references.set(
+      ECB_REFERENCE,
+      `[歐央行匯率 ${record.research.fixing.date}](<${ECB_REFERENCE}>)`,
+    );
+  const links = [...references.values()].slice(0, 4);
+  return links.length ? note + "\n-# " + links.join(" · ") : note;
 }
 
 type PracticeWorkflow = {
@@ -239,7 +267,7 @@ export async function runFxCycle(deps: Dependencies) {
   const { mark, account } = observation;
   const observed = new Date(mark.at),
     day = observed.toISOString().slice(0, 10);
-  store.mark(mark);
+  store.mark({ ...mark, account });
   if (!destinations().length) return;
   if (
     drawdown(mark) >= 10 ||
@@ -290,6 +318,9 @@ export async function runFxCycle(deps: Dependencies) {
     events,
     previousDay,
     previousWeek,
+    reflectDay: !!previousDay && latest?.observedAt.slice(0, 10) !== day,
+    reflectWeek:
+      !!previousWeek && (!latest || Date.parse(latest.observedAt) < monday),
   });
   if (!record) return;
   let decision = hold("沒有可用的頻道，本次不下單。");

@@ -55,6 +55,24 @@ export async function verifyPublicChannel(
     throw new Error("FX Lab 不會在限制存取的頻道轉傳訊息。");
 }
 
+export async function readFxPortfolio(
+  message: { channel_id: string; guild_id?: string },
+  request: DiscordRequest,
+) {
+  const { guild_id: guildId, channel_id: channelId } = message;
+  if (!guildId || !fxLabEnabled() || !isFxLabChannel(guildId, channelId))
+    return;
+  try {
+    await verifyPublicChannel(request, { guildId, channelId });
+    if (!fxLabEnabled() || !isFxLabChannel(guildId, channelId)) return;
+    const data = JSON.stringify(getFxLabStore().portfolio());
+    return data?.length <= 12000 ? data : undefined;
+  } catch {
+    console.warn("FX portfolio unavailable for chat");
+    return;
+  }
+}
+
 export async function prepareFxLabSubscription(
   request: DiscordRequest,
   destination: ServiceDestination,
@@ -115,13 +133,9 @@ const plain = (text: string) =>
     .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
     .replace(/[@<>]/g, "")
     .trim();
-export function relayPayload(message: RelayMessage, guildName: string) {
+export function relayPayload(message: RelayMessage) {
   const identity = getSocialProxyIdentity(message);
   const name = plain(identity.username).replace(/discord|clyde/gi, "user");
-  const source = plain(guildName)
-    .replace(/[\\`*_~\[\]]/g, " ")
-    .slice(0, 60);
-  const header = `[FX Lab 轉傳 • ${source} • 伺服器 ${message.guild_id}]\n`;
   const omitted =
     message.attachments?.length ||
     message.sticker_items?.length ||
@@ -133,12 +147,9 @@ export function relayPayload(message: RelayMessage, guildName: string) {
     .replace(/<(@[!&]?|#)(\d+)>/g, "[$1$2]")
     .replace(/@(everyone|here)/gi, "＠$1");
   return {
-    username: `${name.slice(0, 68) || "成員"} • FX 轉傳`,
+    username: name.slice(0, 80) || "成員",
     avatar_url: identity.avatarUrl,
-    content:
-      header +
-      content.slice(0, 2000 - header.length - omitted.length) +
-      omitted,
+    content: content.slice(0, 2000 - omitted.length) + omitted,
     allowed_mentions: safeMentions,
     flags: 4,
   };
@@ -244,14 +255,10 @@ export async function relayFxLabMessage(
       channelId: message.channel_id,
     };
     await verifyPublicChannel(request, source);
-    const guild = await request<{ id: string; name: string }>(
-      `/guilds/${source.guildId}`,
-    );
-    if (guild.id !== source.guildId) return;
     const destinations = deps
       .destinations()
       .filter((d) => d.guildId !== source.guildId);
-    const payload = relayPayload(message, guild.name);
+    const payload = relayPayload(message);
     for (const destination of destinations) {
       const key = `relay:${message.id}:${destination.channelId}`;
       let claimed = false;

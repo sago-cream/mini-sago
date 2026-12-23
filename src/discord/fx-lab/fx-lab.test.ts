@@ -1,4 +1,4 @@
-import { calendar, releases } from "./macro";
+import { calendar, releases, releaseExcerpt } from "./macro";
 import { changes, MINUTE } from "./intraday";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,7 +15,7 @@ import {
   type FxFixing,
 } from "./rates";
 import { FxLabStore } from "./store";
-import { formatFxReport, runFxCycle } from "./job";
+import { formatFxReport, runFxCycle, researchInput } from "./job";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import type { FxJournal } from "./account";
 import {
@@ -145,8 +145,10 @@ describe("FX Lab reference data and account", () => {
       expect(second.benchmark).toBeGreaterThan(first.benchmark);
       const note = "我想再等一下。\n\n歐元這一波漲得快，我還看不出能不能延續。";
       const report = formatFxReport({ ...second, decision: hold(note) });
-      expect(report.startsWith(note + "\n-#")).toBe(true);
-      expect(report).toContain("歐央行匯率 2026-06-26");
+      expect(report).toBe(note);
+      expect(
+        formatFxReport({ ...second, decision: hold("我看了定盤價。") }),
+      ).toContain("歐央行匯率 2026-06-26");
       expect(report).not.toContain("被動外匯組合");
       for (const notionalUsd of [-1, 0, 2001, 1.5])
         expect(
@@ -350,6 +352,7 @@ test("one volatile day of minute monitoring uses at most 24 hourly and four extr
     expect(calls.filter((x) => x === "move")).toHaveLength(4);
     expect(calls.filter((x) => x === "hourly")).toHaveLength(25);
     expect(store.latest()?.signals?.previousDay?.decisions).toBe(28);
+    expect(store.latest()?.signals?.reflectDay).toBe(true);
     expect(posts.filter((p) => p.includes("每日回顧"))).toHaveLength(1);
     expect(posts.filter((p) => p.startsWith("訊號不一致"))).toHaveLength(2);
     expect(posts.filter((p) => p.startsWith("突然漲了"))).toHaveLength(4);
@@ -413,7 +416,7 @@ describe("FX Lab Discord relay", () => {
     content: "@everyone <@123456789012345678> Hello",
     attachments: [{ url: "https://example.com/private.png" }],
   };
-  test("ignores bots, webhooks, DMs, stale and forwarded messages; mirrors only text and origin", () => {
+  test("ignores bots, webhooks, DMs, stale and forwarded messages; mirrors text without adding a server header", () => {
     expect(canRelay(message, now)).toBe(true);
     expect(
       canRelay({ ...message, author: { ...message.author, bot: true } }, now),
@@ -422,18 +425,17 @@ describe("FX Lab Discord relay", () => {
     expect(canRelay({ ...message, guild_id: undefined }, now)).toBe(false);
     expect(canRelay(message, now + 600_000)).toBe(false);
     expect(canRelay({ ...message, message_snapshots: [{}] }, now)).toBe(false);
-    const payload = relayPayload(message, "Origin");
-    expect(payload.username).toBe("Local name • FX 轉傳");
+    const payload = relayPayload(message);
+    expect(payload.username).toBe("Local name");
     expect(payload.avatar_url).toContain(message.author.id);
-    expect(payload.content).toContain(source.guildId);
+    expect(payload.content).not.toContain(source.guildId);
     expect(payload.content).not.toContain("@everyone");
     expect(payload.content).not.toContain("<@");
     expect(payload.content).not.toContain("private.png");
     expect(payload.allowed_mentions.parse).toEqual([]);
     expect(payload.flags).toBe(4);
     expect(
-      relayPayload({ ...message, content: "a".repeat(3000) }, "Origin").content
-        .length,
+      relayPayload({ ...message, content: "a".repeat(3000) }).content.length,
     ).toBe(2000);
   });
 
@@ -622,6 +624,81 @@ test("only failed bot reports get one bounded retry", () => {
     expect(store.claimReport(key, 60000)).toBe(false);
     store.finishDelivery(key, false);
     expect(store.reportDue(key, 90000)).toBe(false);
+  } finally {
+    store.close();
+  }
+});
+
+test("feed excerpts use bounded plain text and only approved article links", () => {
+  const now = observed("2026-06-25");
+  const item = (link: string) =>
+    `<item name="gdp"><title>Gross domestic product</title><pubDate>Wed, 24 Jun 2026 19:00:00 GMT</pubDate><link>${link}</link><description><![CDATA[<p>GDP &amp; inflation</p>]]></description></item>`;
+  const url = "https://www.bea.gov/news/2026/gdp";
+  expect(releases("BEA", item(url), now)[0]).toMatchObject({
+    url,
+    excerpt: "Gross domestic product GDP & inflation",
+  });
+  for (const unsafe of [
+    "http://www.bea.gov/news/2026/gdp",
+    "https://www.bea.gov.evil.org/news/2026/gdp",
+    "https://localhost/news/2026/gdp",
+  ])
+    expect(releases("BEA", item(unsafe), now)).toEqual([]);
+  const paragraph =
+    "The committee considered the inflation outlook when assessing interest rates.";
+  expect(
+    releaseExcerpt(`<script><p>${paragraph}</p></script><p>${paragraph}</p>`),
+  ).toBe(paragraph);
+});
+test("memory keeps the entry thesis across holds and strips broker identifiers from chat and research", () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const snapshot = {
+      ...demoSnapshot(),
+      units: { ...demoSnapshot().units, EUR: 1000 },
+    };
+    for (let i = 0; i < 6; i++) {
+      const day = days("2026-06-25", i);
+      const at = observed(day);
+      store.begin(history(day), at, snapshot);
+      store.finish(
+        day,
+        i ? hold("繼續等。") : { ...buy, rationale: "我想試試歐元。" },
+        at,
+      );
+      store.claimBroker({
+        date: day,
+        status: i ? "hold" : "filled",
+        snapshot,
+        reason: "ok",
+        observedAt: at.toISOString(),
+        transactionId: "PRIVATE",
+        ...(!i
+          ? {
+              fill: {
+                time: at.toISOString(),
+                volume: 100000,
+                usdNotional: 1100,
+                vwap: 1.1,
+                commission: -1,
+                swap: 0,
+                grossProfit: 0,
+                dealIds: ["PRIVATE"],
+              },
+            }
+          : {}),
+      });
+    }
+    const data = store.portfolio()!;
+    expect(data.decisions.find((d) => d.action === "buy")).toMatchObject({
+      why: "我想試試歐元。",
+      commission: -1,
+    });
+    expect(JSON.stringify(data)).not.toContain("PRIVATE");
+    const input = researchInput(store.latest()!, store);
+    expect(input).toContain("我想試試歐元。");
+    expect(input).not.toContain("PRIVATE");
+    expect(input.length).toBeLessThanOrEqual(16000);
   } finally {
     store.close();
   }
