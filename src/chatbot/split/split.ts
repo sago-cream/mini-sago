@@ -99,7 +99,9 @@ export class SplitBridge {
     try {
       schemas = await this.schemas();
     } catch {
-      console.warn("Split tools unavailable. Check the JC Money connection and its tool list.");
+      console.warn(
+        "Split tools unavailable. Check the JC Money connection and its tool list.",
+      );
       return;
     }
     let writes = 0;
