@@ -247,3 +247,28 @@ test("intraday labels and rolling order limits survive a UTC day boundary", asyn
     store.close();
   }
 });
+
+test("empty CLI labels require a unique market fill and matching position", async () => {
+  const row = { ...order, label: "", orderType: "Market" };
+  const opened = { ...position, label: "", entryPrice: row.executionPrice };
+  const receipts: number[] = [];
+  const resolve = (orders = [row], p = opened) =>
+    lookup(
+      async (line) => (line === "positions" ? { positions: [p] } : { orders }),
+      intent,
+      (_, orderId) => receipts.push(orderId),
+    );
+  await expect(market([opened])).rejects.toThrow();
+  expect(await resolve([row, row])).toBeNull();
+  expect(await resolve([row, { ...row, label: intent.clientId }])).toBeNull();
+  expect(await resolve([{ ...row, executedVolume: 500 }])).toBeNull();
+  expect(await resolve([{ ...row, orderType: "Limit" }])).toBeNull();
+  expect(await resolve([row], { ...opened, entryPrice: 1.2 })).toBeNull();
+  expect(
+    await resolve([row], { ...opened, openTime: "2026-12-22T12:00:01Z" }),
+  ).toBeNull();
+  expect(await resolve([row], { ...opened, tradeSide: "Sell" })).toBeNull();
+  expect(receipts).toEqual([]);
+  expect((await resolve())?.status).toBe("filled");
+  expect(receipts).toEqual([row.id]);
+});

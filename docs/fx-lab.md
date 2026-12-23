@@ -86,11 +86,19 @@ accounts to this ID. No Open API approval is needed for this mode.
    Keep the CLI version and checksums pinned when rebuilding.
 
 Each operation verifies the selected demo. Read sessions are reused for up to
-an hour and expire after 150 seconds idle. Submissions use fresh sessions. CLI mode accepts one labelled position
+an hour and expire after 150 seconds idle. Submissions use fresh sessions. CLI mode accepts one verified position
 per pair and only whole-position reductions. It requests a one-pip market range
 on entry and checks price drift immediately before sending. Orders reconcile
 by opening label or closing position ID, time, side, pair and size. Reports use
-order IDs and position or closing commission. Unexpected net cash changes block
+order IDs and position or closing commission.
+
+The interactive CLI can return an empty label even when a launch label was
+supplied. On this dedicated demo, the service automatically matches a unique
+full market fill to the pending intent by time window, pair, side and size.
+The unlabelled position must also match the order's position ID, execution
+price and fill timestamp. Preserve the private `fill-*` receipts alongside
+the CLI socket across restarts. They bind the verified position to its demo
+account. Unmatched positions and ambiguous fills still block trading. Unexpected net cash changes block
 operation, but offsetting manual transactions between snapshots may go undetected.
 Never trade manually or change funds on this account.
 
@@ -317,7 +325,7 @@ simulator `journal` table is retained as historical data only; no simulated
 cash, positions or proposals are migrated into the broker account.
 
 An order intent is committed before the single execution request. Opening
-orders use a deterministic CLI label or Open API client order ID. The close-position API does not
+orders request a deterministic CLI label or Open API client order ID. The close-position API does not
 accept a client order ID, so reductions are reconciled by a unique closing
 order matching position ID, direction, volume and submission window. The
 monitor verifies broker order history, deals and resulting positions;
