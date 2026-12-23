@@ -535,6 +535,7 @@ type ChatbotMcpSession = {
   actions: ActionResult[];
   beforeAction?: () => boolean;
   calendarDraftId?: string;
+  splitPrompted?: boolean;
   featureAccess: (feature: FeatureId) => FeatureAccess;
   expiresAt: number;
   handlers: ChatbotMcpSessionHandlers;
@@ -545,6 +546,8 @@ type ChatbotMcpSession = {
 export type ChatbotMcpSessionSnapshot = {
   actions?: ActionResult[];
   calendarDraftId?: string;
+  // A split draft is waiting in the channel, so no other reply is needed.
+  splitPrompted?: boolean;
   searchUnavailable: boolean;
 };
 
@@ -1225,7 +1228,9 @@ function createServer(session: ChatbotMcpSession) {
         },
         async (input) => {
           try {
-            return toolResult(await split.call(name, input));
+            const result = await split.call(name, input);
+            if (result.replyDelivered === true) session.splitPrompted = true;
+            return toolResult(result);
           } catch (error) {
             return unavailable(error);
           }
@@ -2274,6 +2279,7 @@ export function registerChatbotMcpSession(
       ...(session.calendarDraftId
         ? { calendarDraftId: session.calendarDraftId }
         : {}),
+      ...(session.splitPrompted ? { splitPrompted: true } : {}),
     }),
     revoke: () => sessions.delete(token),
   };

@@ -237,7 +237,7 @@ export const FEATURE_DEFINITIONS = {
       id: "split",
       category: "system",
       description:
-        "Use JC Money only on explicit requests in approved channels. Responses and drafts are visible to the channel. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory. Record a repayment with createExpense: the person paying back is payerId and the person receiving it is the only participant. Never ask for, accept or repeat a JC Money verification secret; the host collects it from the requester in a private form.",
+        "Use JC Money only on explicit requests in approved channels. Answers are visible to the channel. The host shows a draft only to the requester and announces the saved action, so never repeat a draft or mention its button. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory. Record a repayment with createExpense: the person paying back is payerId and the person receiving it is the only participant. Never ask for, accept or repeat a JC Money verification secret; the host collects it from the requester in a private form.",
       tools: splitToolNames,
     },
   },

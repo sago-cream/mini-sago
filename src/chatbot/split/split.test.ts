@@ -90,6 +90,7 @@ function fixture() {
       {
         token,
         summary,
+        activity: "完成了 " + (args.title ?? args.id ?? "帳號"),
         expiresAt: Date.now() + 600_000,
         form:
           name === "claimAccount"
@@ -145,12 +146,14 @@ function fixture() {
     new SplitClient({ baseUrl, apiKey: key, wait: async () => {} }),
   );
   const messages: any[] = [];
+  const calls: string[] = [];
   const discord: DiscordRequest = async <T>(
-    _: string,
+    path: string,
     options?: Parameters<DiscordRequest>[1],
   ) => {
-    messages.push(options?.body);
-    return {} as T;
+    calls.push(options?.method + " " + path);
+    if (options?.body) messages.push(options.body);
+    return { id: "prompt-" + messages.length } as T;
   };
   const bind = async (actor = userId) =>
     (await bridge.bind(
@@ -163,9 +166,10 @@ function fixture() {
       },
       discord,
     ))!;
-  const click = (
+  // Presses a button of the draft that the channel message at this index opens.
+  const press = (
+    action: string,
     index: number,
-    button = 0,
     actor = userId,
     channel = "channel",
   ) =>
@@ -179,11 +183,15 @@ function fixture() {
         channel_id: channel,
         member: { user: { id: actor } },
         data: {
-          custom_id: messages[index].components[0].components[button].custom_id,
+          custom_id: messages[
+            index
+          ].components[0].components[0].custom_id.replace("open", action),
         },
       },
       discord,
     );
+  const click = (index: number, button = 0, actor = userId, channel?: string) =>
+    press(button ? "cancel" : "confirm", index, actor, channel);
   const submit = (form: any, value: string, actor = userId) =>
     bridge.handle(
       {
@@ -205,9 +213,11 @@ function fixture() {
     );
   return {
     bind,
+    press,
     click,
     submit,
     messages,
+    calls,
     writes: saved,
     attempts,
     reads,
@@ -284,8 +294,10 @@ test("owner-only expense and deletion use event-scoped request IDs", async () =>
   const f = fixture(),
     s = await f.bind();
   const result = await s.call("createExpense", expense);
-  expect(result.status).toBe("confirmation_required");
-  expect(f.messages[0].content).toBe("摘要 午餐");
+  expect(result).toMatchObject({
+    status: "awaiting_confirmation",
+    replyDelivered: true,
+  });
   expect(JSON.stringify([result, f.messages])).not.toContain("signed-");
   await f.click(0, 0, other);
   await f.click(0, 1, other);
@@ -310,6 +322,57 @@ test("owner-only expense and deletion use event-scoped request IDs", async () =>
     args: { id: "e" },
   });
   expect(JSON.stringify(f.messages)).not.toContain(key);
+});
+
+test("shows a draft only to the requester and leaves one line in the channel", async () => {
+  const f = fixture();
+  const result = await (await f.bind()).call("createExpense", expense);
+  // Neither the channel nor the model gets the draft.
+  expect(JSON.stringify([result, f.messages])).not.toContain("午餐");
+  expect(f.calls).toEqual(["POST /channels/channel/messages"]);
+  await f.press("open", 0, other);
+  expect(f.messages.at(-1).data.flags).toBe(64);
+  expect(f.messages.at(-1).data.content).not.toContain("午餐");
+  await f.press("open", 0);
+  expect(f.messages.at(-1)).toMatchObject({
+    type: 4,
+    data: { flags: 64, content: "摘要 午餐" },
+  });
+  expect(
+    f.messages
+      .at(-1)
+      .data.components[0].components.map((b: any) => b.custom_id.split(":")[1]),
+  ).toEqual(["confirm", "cancel"]);
+  await f.click(0);
+  expect(f.calls.slice(-2)).toEqual([
+    "PATCH /channels/channel/messages/prompt-1",
+    "PATCH /webhooks/app/test/messages/@original",
+  ]);
+  expect(f.messages.at(-2)).toEqual({
+    content: `<@${userId}> 完成了 午餐`,
+    allowed_mentions: { parse: [] },
+    components: [],
+  });
+});
+
+test("a cancelled or refused draft leaves nothing in the channel", async () => {
+  for (const action of ["cancel", "revoke", "membership"]) {
+    const f = fixture();
+    await (await f.bind()).call("createExpense", expense);
+    if (action === "revoke") f.revoke();
+    if (action === "membership") f.remove();
+    await f.click(0, action === "cancel" ? 1 : 0);
+    expect(f.calls).toContain("DELETE /channels/channel/messages/prompt-1");
+    expect(f.calls.join()).not.toContain("PATCH /channels");
+  }
+  // A retry still needs the message.
+  const f = fixture();
+  f.fail();
+  await (await f.bind()).call("createExpense", expense);
+  await f.click(0);
+  expect(f.calls.join()).not.toMatch(/(DELETE|PATCH) \/channels/);
+  await f.click(0);
+  expect(f.calls).toContain("PATCH /channels/channel/messages/prompt-1");
 });
 
 test("rejects nonmembers, invalid input, revoked access, cancellation and expired buttons", async () => {
@@ -342,7 +405,7 @@ test("rejects nonmembers, invalid input, revoked access, cancellation and expire
 test("claiming an account collects the secret in a private form for the requester only", async () => {
   const f = fixture();
   const call = await (await f.bind()).call("claimAccount", { name: "小安" });
-  expect(call.status).toBe("confirmation_required");
+  expect(call.status).toBe("awaiting_confirmation");
   await f.click(0, 0, other);
   expect(f.messages.at(-1).type).toBe(4);
   await f.click(0);
@@ -389,7 +452,7 @@ test("event replays cannot replace a visible draft or reuse a cancelled button",
   ]);
   expect(outcomes.map((x) => x.status).sort()).toEqual([
     "already_prepared",
-    "confirmation_required",
+    "awaiting_confirmation",
   ]);
   expect(f.messages).toHaveLength(1);
   await f.click(0, 1);

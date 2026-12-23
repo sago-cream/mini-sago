@@ -18,7 +18,7 @@ export {
 } from "./t3-coding";
 
 import { createFeatureAccess } from "../discord/feature-access";
-import { featureCapability } from "../discord/features";
+import { featureCapability, featureForTool } from "../discord/features";
 
 import { WebhookLoopTracker } from "./webhook-loop";
 
@@ -981,6 +981,9 @@ async function handleChatbotMentionRequest({
     return true;
   }
   if (quietTracker?.isPaused(message.channel_id)) return true;
+  const promptDelivered = Boolean(
+    mcpSnapshot.calendarDraftId || mcpSnapshot.splitPrompted,
+  );
   let reacted = false;
   let reply: string | null = null;
   const files = result.ok ? (result.files ?? []) : [];
@@ -996,7 +999,7 @@ async function handleChatbotMentionRequest({
     );
     reply = decision.reply;
     reacted ||= decision.reacted;
-  } else if (!mcpSnapshot.calendarDraftId) {
+  } else if (!promptDelivered) {
     reply = chatbotFailureReply(result.failureKind);
   }
 
@@ -1012,33 +1015,25 @@ async function handleChatbotMentionRequest({
   }
 
   if (!result.ok || (!reply && !reacted && !files.length)) {
-    const summary = mcpSnapshot.actions?.some(
-      (a) => a.name !== "manage_server_memory",
-    )
-      ? actionSummary(mcpSnapshot.actions)
+    // Split drafts are announced by their own messages.
+    const actions = mcpSnapshot.splitPrompted
+      ? mcpSnapshot.actions?.filter(
+          (a) => featureForTool(a.name) !== "split" || a.outcome !== "pending",
+        )
+      : mcpSnapshot.actions;
+    const summary = actions?.some((a) => a.name !== "manage_server_memory")
+      ? actionSummary(actions)
       : undefined;
-    if (
-      summary &&
-      (!mcpSnapshot.calendarDraftId || (mcpSnapshot.actions?.length ?? 0) > 1)
-    )
+    if (summary && (!mcpSnapshot.calendarDraftId || (actions?.length ?? 0) > 1))
       reply = summary;
   }
   if (mcpSnapshot.searchUnavailable && reply) {
     reply = `我剛剛翻不到伺服器的舊訊息 這次回答可能不太完整\n\n${reply}`;
   }
-  if (
-    !reply &&
-    !reacted &&
-    files.length === 0 &&
-    !mcpSnapshot.calendarDraftId
-  ) {
+  if (!reply && !reacted && files.length === 0 && !promptDelivered) {
     reply = "我剛剛卡住了 晚點再叫我一次";
   }
-  if (
-    mcpSnapshot.calendarDraftId &&
-    !invocation &&
-    automaticFollowups.available()
-  )
+  if (promptDelivered && !invocation && automaticFollowups.available())
     conversationTracker?.activate(message.channel_id, requesterUserId);
   if (reply || files.length > 0) {
     const content = reply ? formatDiscordAnswers(reply) : null;
@@ -1071,7 +1066,10 @@ async function handleChatbotMentionRequest({
     }
   }
 
-  if (mcpSnapshot.calendarDraftId && files.length === 0)
+  if (
+    files.length === 0 &&
+    (mcpSnapshot.calendarDraftId || (mcpSnapshot.splitPrompted && !reply))
+  )
     await invocation?.dismiss?.();
   return true;
 }
