@@ -300,27 +300,37 @@ export async function operate(id: CliIdentity, request: CliRequest) {
     );
   if (process.env.MINISAGO_FX_LAB_PRACTICE_ENABLED !== "true")
     return { submitted: false };
-  return session(
-    id,
-    async (cmd) => {
-      const state = await market(cmd);
-      let line: string;
-      try {
-        line = checkedOrder(
-          intent,
-          state,
-          request.peak,
-          request.balance,
-          new Date(),
-        );
-      } catch {
-        return { submitted: false };
-      }
-      await cmd(line);
-      return { submitted: true };
-    },
-    intent.positionId === undefined ? intent.clientId : undefined,
-  );
+  // A failure before writing the trade command is a definitive non-send.
+  // Once written, even a timeout must go through history reconciliation.
+  let dispatched = false;
+  try {
+    return await session(
+      id,
+      async (cmd) => {
+        const state = await market(cmd);
+        let line: string;
+        try {
+          line = checkedOrder(
+            intent,
+            state,
+            request.peak,
+            request.balance,
+            new Date(),
+          );
+        } catch {
+          return { submitted: false };
+        }
+        dispatched = true;
+        await cmd(line);
+        return { submitted: true };
+      },
+      intent.positionId === undefined ? intent.clientId : undefined,
+    );
+  } catch (error) {
+    if (dispatched) throw error;
+    console.warn("FX Lab CLI submission aborted before dispatch");
+    return { submitted: false };
+  }
 }
 
 export class CliDemoClient {

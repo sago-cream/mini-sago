@@ -17,7 +17,7 @@ import {
   formatPracticeReport,
 } from "./ctrader-demo";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   FX_CURRENCIES,
   fxDecisionSchema,
@@ -137,7 +137,11 @@ type Dependencies = {
     record: FxJournal,
     destination: ServiceDestination,
   ) => Promise<FxDecision>;
-  deliver: (destination: ServiceDestination, content: string) => Promise<void>;
+  deliver: (
+    destination: ServiceDestination,
+    content: string,
+    nonce: string,
+  ) => Promise<void>;
   preflight?: (destination: ServiceDestination) => Promise<void>;
   now: () => Date;
 };
@@ -145,11 +149,16 @@ type Dependencies = {
 // One bounded cycle, independent of Discord chat. Each decision window is claimed before calling the model.
 export async function runFxCycle(deps: Dependencies) {
   const { store, now, destinations } = deps;
-  if (!destinations().length) return;
+  if (
+    !destinations().length &&
+    !store.brokerBinding() &&
+    !store.pendingBrokerRecord()
+  )
+    return;
   const fanOut = async (key: string, content: string) => {
     for (const destination of destinations()) {
       const deliveryKey = `report:${key}:${destination.channelId}`;
-      if (store.hasDelivery(deliveryKey)) continue;
+      if (!store.reportDue(deliveryKey, now().getTime())) continue;
       try {
         await deps.preflight?.(destination);
       } catch {
@@ -158,9 +167,13 @@ export async function runFxCycle(deps: Dependencies) {
         );
         continue;
       }
-      if (!store.claimDelivery(deliveryKey, now().getTime())) continue;
+      if (!store.claimReport(deliveryKey, now().getTime())) continue;
       try {
-        await deps.deliver(destination, content);
+        await deps.deliver(
+          destination,
+          content,
+          createHash("sha256").update(deliveryKey).digest("hex").slice(0, 24),
+        );
         store.finishDelivery(deliveryKey, true);
       } catch {
         store.finishDelivery(deliveryKey, false);
@@ -253,6 +266,7 @@ export async function runFxCycle(deps: Dependencies) {
   const observed = new Date(mark.at),
     day = observed.toISOString().slice(0, 10);
   store.mark(mark);
+  if (!destinations().length) return;
   if (
     drawdown(mark) >= 10 ||
     mark.gross > Math.min(mark.nav, account.balance, INITIAL_USD) * 0.5
@@ -330,6 +344,7 @@ async function deliverReport(
   request: DiscordRequest,
   destination: ServiceDestination,
   content: string,
+  nonce: string,
 ) {
   await verifyPublicChannel(request, destination);
   if (
@@ -341,6 +356,8 @@ async function deliverReport(
     method: "POST",
     body: {
       content,
+      nonce,
+      enforce_nonce: true,
       flags: 4,
       allowed_mentions: { parse: [] },
     },
@@ -364,20 +381,9 @@ export function startFxLab() {
         fxLabEnabled()
           ? getServiceSubscriptionStore().destinations("fx_lab")
           : [];
-      const valid = new Set<string>();
-      for (const destination of configured()) {
-        try {
-          await verifyPublicChannel(request, destination);
-          valid.add(destination.channelId);
-        } catch {
-          console.warn(
-            `FX Lab destination ${destination.channelId} is unavailable or no longer public.`,
-          );
-        }
-      }
-      const destinations = () =>
-        configured().filter((d) => valid.has(d.channelId));
-      if (!destinations().length) return;
+      // Discord availability gates publishing only. Unsubscribing the last
+      // room stops new decisions while bound accounts continue to reconcile.
+      const destinations = configured;
       const store = getFxLabStore();
       try {
         if (ctraderPracticeEnabled()) {
@@ -411,8 +417,8 @@ export function startFxLab() {
         fetchHistory: fetchEcbHistory,
         propose,
         preflight: (destination) => verifyPublicChannel(request, destination),
-        deliver: (destination, content) =>
-          deliverReport(request, destination, content),
+        deliver: (destination, content, nonce) =>
+          deliverReport(request, destination, content, nonce),
         now: () => new Date(),
       });
       if (nextCheck <= Date.now()) failures = 0;

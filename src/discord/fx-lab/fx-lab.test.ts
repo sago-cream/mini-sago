@@ -561,3 +561,59 @@ describe("FX Lab Discord relay", () => {
     }
   });
 });
+
+test("a bound account continues reconciliation and monitoring without a room", async () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    store.bindBroker("test");
+    const calls: string[] = [];
+    const broker = mockBroker(store);
+    await runFxCycle({
+      store,
+      broker: {
+        ...broker,
+        reconcile: async () => {
+          calls.push("reconcile");
+          return undefined;
+        },
+        observe: async () => {
+          calls.push("observe");
+          return broker.observe();
+        },
+      },
+      destinations: () => [],
+      now: () => observed("2026-06-25"),
+      fetchHistory: async () => {
+        throw Error("unexpected research");
+      },
+      propose: async () => {
+        throw Error("unexpected decision");
+      },
+      deliver: async () => {
+        throw Error("unexpected publish");
+      },
+    });
+    expect(calls).toEqual(["reconcile", "observe"]);
+    expect(store.latest()).toBeUndefined();
+    expect(store.markBefore(+observed("2026-06-25"))?.nav).toBe(10000);
+  } finally {
+    store.close();
+  }
+});
+test("only failed bot reports get one bounded retry", () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const key = "report:test";
+    expect(store.claimReport(key, 0)).toBe(true);
+    store.finishDelivery(key, false);
+    expect(store.reportDue(key, 1000)).toBe(false);
+    expect(store.reportDue(key, 121000)).toBe(false);
+    expect(store.reportDue(key, 60000)).toBe(true);
+    expect(store.claimReport(key, 60000)).toBe(true);
+    expect(store.claimReport(key, 60000)).toBe(false);
+    store.finishDelivery(key, false);
+    expect(store.reportDue(key, 90000)).toBe(false);
+  } finally {
+    store.close();
+  }
+});

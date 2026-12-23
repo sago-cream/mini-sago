@@ -42,7 +42,10 @@ does not open net short foreign-currency positions.
    existing chat worker configured. This enables the shared room. The broker
    must also be configured explicitly (below); without it, there are no model
    research calls or trades. The managed job runs immediately on startup and
-   then every minute, with no work when no rooms are eligible.
+   then every minute. A bound demo keeps monitoring and reconciling even
+   after the last room unsubscribes. New research and trades require an active
+   subscription. A Discord outage or permission change blocks publishing only.
+   Disable the service explicitly to stop all activity.
 
 Mention MiniSago or reply to her in an FX Lab room for ordinary chat.
 Your message is still shared with the other subscribed rooms. Her answer stays
@@ -307,7 +310,8 @@ replayed after restart. Per-destination persistent delivery claims prevent echoe
 and duplicate delivery even after process restarts.
 Explicit rate-limit responses are retried by the existing Discord REST client;
 pre-send report verification failures retry on the next cycle, but
-ambiguous send failures are recorded and not replayed (Discord webhooks do not
+failed bot reports can retry once within two minutes using the same enforced
+nonce. Ambiguous relay failures are recorded and not replayed (Discord webhooks do not
 offer reliable exactly-once delivery). A failure in one room does not abort the
 others. Only the current report is published to a newly subscribed room, not
 historical chat or journal entries.
@@ -363,3 +367,9 @@ FROM broker_journal ORDER BY date DESC LIMIT 20;
 A successful report is a simulation snapshot only; it does not prove each relay
 succeeded. If a room loses permissions, restore the
 configuration before expecting further reports or messages.
+
+The journal records signed slippage in pips against the pre-submit quote
+(positive means adverse). Launch flags alone cannot prove the broker applied
+a price limit. Definitive pre-dispatch rejection ends the attempt even if
+quotes are temporarily unavailable. Ambiguous sends still require broker
+history and matching exposure before the next trade.
