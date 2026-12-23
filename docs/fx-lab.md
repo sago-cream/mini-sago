@@ -44,10 +44,12 @@ does not open net short foreign-currency positions.
    research calls or trades. The managed job runs immediately on startup and
    then every minute, with no work when no rooms are eligible.
 
-Use a different channel for bot requests, including /ask and management.
-FX Lab rooms are discussion-only so chat cannot steer the research process,
-invoke owner tools, or trigger orders. Research and broker result reports go
-to every eligible room.
+Mention MiniSago or reply to her in an FX Lab room for ordinary chat.
+Your message is still shared with the other subscribed rooms. Her answer stays
+in your room. Relayed copies never trigger answers. Chat access rules apply,
+and even the owner gets community tools only. Use a different channel for
+slash commands and management. Chat does not feed the research job or trigger
+orders. Research and broker result reports go to every eligible room.
 
 ## Configure the cTrader demo account
 

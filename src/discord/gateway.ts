@@ -1,3 +1,4 @@
+import { isHumanMirrorMessage } from "./mirror-delivery";
 import { splitBridge } from "../chatbot/split/split";
 import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
 
@@ -252,7 +253,7 @@ function getGatewayCloseReason(code: number) {
   return "no specific reason mapped";
 }
 
-class InstagramGatewayClient implements VoiceGateway {
+export class InstagramGatewayClient implements VoiceGateway {
   private gatewayReady = false;
   private botManagement = new BotManagement(() =>
     !this.stopped &&
@@ -523,25 +524,28 @@ class InstagramGatewayClient implements VoiceGateway {
       if (this.latestMessages.size > 2000)
         this.latestMessages.delete(this.latestMessages.keys().next().value!);
       if (this.mirrors.isMirrorWebhook(message.webhook_id)) return;
-      if (isFxLabChannel(message.guild_id, message.channel_id)) {
+      const fxRoom = isFxLabChannel(message.guild_id, message.channel_id);
+      if (fxRoom) {
+        if (!isHumanMirrorMessage(message)) return;
+        // Queue the cross-server copy independently of local conversation.
         queueFxLabMessage(
           message,
           this.discordRequest,
           this.botUserId ?? undefined,
         );
-        return;
-      }
-      void this.mirrors.forward(message);
-      // A native reply relayed on behalf of a human is authored by the bot.
-      // Ignore Discord's implicit reply ping, preserving explicit mentions.
-      const parent = message.message_reference?.message_id;
-      if (
-        parent &&
-        this.mirrors.relay(message.channel_id)?.isHumanReply(parent)
-      ) {
-        message.mentions = message.mentions?.filter(
-          (user) => user.id !== this.botUserId,
-        );
+      } else {
+        void this.mirrors.forward(message);
+        // A native reply relayed on behalf of a human is authored by the bot.
+        // Ignore Discord's implicit reply ping, preserving explicit mentions.
+        const parent = message.message_reference?.message_id;
+        if (
+          parent &&
+          this.mirrors.relay(message.channel_id)?.isHumanReply(parent)
+        ) {
+          message.mentions = message.mentions?.filter(
+            (user) => user.id !== this.botUserId,
+          );
+        }
       }
       if (
         this.botUserId &&
@@ -559,7 +563,7 @@ class InstagramGatewayClient implements VoiceGateway {
         return;
       const receivedSequence = this.conversations.recordMessage();
       await this.channelTasks.run(message.channel_id, () =>
-        this.handleMessageCreate(message, receivedSequence),
+        this.handleMessageCreate(message, receivedSequence, fxRoom),
       );
       return;
     }
@@ -825,8 +829,10 @@ class InstagramGatewayClient implements VoiceGateway {
   private async handleMessageCreate(
     message: DiscordMessageCreate,
     receivedSequence: number,
+    fxRoom: boolean,
   ) {
     const shouldNudgeQuickReply =
+      !fxRoom &&
       !this.quietChannels.isPaused(message.channel_id) &&
       this.quickReplyNudges.observe(message);
 
@@ -862,16 +868,22 @@ class InstagramGatewayClient implements VoiceGateway {
             nonBlockingTyping: true,
             lazyPreviousTrace: true,
             latestMessageId: () => this.latestMessages.get(message.channel_id),
-            onResponse: (sent) => {
-              void this.mirrors
-                .relay(message.channel_id)
-                ?.forward({ ...sent, guild_id: message.guild_id }, message.id);
-            },
+            communityOnly: fxRoom,
+            onResponse: fxRoom
+              ? undefined
+              : (sent) => {
+                  void this.mirrors
+                    .relay(message.channel_id)
+                    ?.forward(
+                      { ...sent, guild_id: message.guild_id },
+                      message.id,
+                    );
+                },
             routeRequest: routeWithJev,
           },
         });
 
-        if (handled) {
+        if (handled || fxRoom) {
           return;
         }
       } catch (error) {
@@ -904,7 +916,7 @@ class InstagramGatewayClient implements VoiceGateway {
       }
     }
 
-    if (!this.shouldTransformMessage(message)) {
+    if (fxRoom || !this.shouldTransformMessage(message)) {
       return;
     }
 

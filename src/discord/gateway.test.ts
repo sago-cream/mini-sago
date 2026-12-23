@@ -1,6 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, spyOn } from "bun:test";
 
-import { ChannelTaskQueue } from "./gateway";
+import { ChannelTaskQueue, InstagramGatewayClient } from "./gateway";
+
+import { getAmbientReactionPolicy } from "./social/social-reactions";
+import { getServiceSubscriptionStore } from "./service-subscriptions";
+import { extractChatbotRequest } from "../chatbot/chatbot";
 
 describe("Discord gateway channel scheduling", () => {
   test("runs messages from one channel in arrival order", async () => {
@@ -49,4 +53,48 @@ describe("Discord gateway channel scheduling", () => {
     releaseFirst?.();
     await first;
   });
+});
+
+test("FX Lab delivers local mentions and follow-ups to chat once and ignores relay echoes", async () => {
+  const bot = "111111111111111111";
+  const chatbotAccess = {
+    ownerUserId: "222222222222222222",
+    guildIds: new Set<string>(),
+    channelIds: new Set<string>(),
+    roleIds: new Set<string>(),
+  };
+  const client = new InstagramGatewayClient({
+    botToken: "test",
+    chatbotAccess,
+    ambientReactionPolicy: getAmbientReactionPolicy({}),
+  });
+  client["botUserId"] = bot;
+  const room = spyOn(
+    getServiceSubscriptionStore(),
+    "destinations",
+  ).mockReturnValue([{ guildId: "guild", channelId: "room" }]);
+  const chats: (string | null)[] = [];
+  client["handleMessageCreate"] = async (message, _, fxRoom) => {
+    expect(fxRoom).toBe(true);
+    chats.push(extractChatbotRequest(message, bot, chatbotAccess));
+  };
+  const message = {
+    channel_id: "room",
+    guild_id: "guild",
+    id: "1",
+    timestamp: "",
+    author: { id: chatbotAccess.ownerUserId },
+    content: `<@${bot}> hello`,
+  };
+  const dispatch = (d: unknown) =>
+    client["handleDispatch"]({ op: 0, t: "MESSAGE_CREATE", d });
+  try {
+    await dispatch(message);
+    await dispatch({ ...message, id: "2", content: "more" });
+    await dispatch({ ...message, id: "3", webhook_id: "relay" });
+    await dispatch({ ...message, id: "4", author: { id: bot, bot: true } });
+    expect(chats).toEqual(["hello", null]);
+  } finally {
+    room.mockRestore();
+  }
 });
