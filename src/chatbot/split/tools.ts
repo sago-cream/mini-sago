@@ -21,5 +21,6 @@ export const splitToolNames: readonly string[] = [
   "getBalances",
   "getAccount",
   "registerAccount",
+  "renameAccount",
   "claimAccount",
 ];
