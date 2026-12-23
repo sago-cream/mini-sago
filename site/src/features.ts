@@ -188,7 +188,7 @@ export const FEATURES = [
         section: 'discord',
         title: '限時頻道鏡像',
         description:
-            '擁有者可用 /mirror 私下選擇伺服器、頻道與時間，也能直接告訴她頻道名稱或 ID。預設同步 5 分鐘。刪除任一鏡像片段後，該則訊息就會停止同步。',
+            '擁有者可用 /mirror 跨伺服器選擇最多 10 個頻道（含目前頻道）與同步時間，也能直接告訴她頻道名稱或 ID。預設同步 5 分鐘。刪除任一鏡像片段後，只有該頻道會停止同步這則訊息。',
         channel: '日常聊天',
         messages: [
             { author: 'user', text: '/mirror' },
@@ -200,12 +200,12 @@ export const FEATURES = [
                     author: 'MiniSago',
                     title: 'Channel mirror',
                     description: '#日常聊天 ↔ 隔壁伺服器 / #大廳 · 5 min',
-                    footer: 'Both channels share new messages, files, MiniSago answers, mentions, edits and deletions while active.',
+                    footer: 'All channels share new messages, files, MiniSago answers, mentions, edits and deletions while active.',
                     color: '#5865f2',
                 },
             },
         ],
-        note: '鏡像期間，兩邊同步新訊息、附件、編輯和刪除。迷你西米露只回答一次，兩邊都看得到。用 @名稱 或 @使用者ID 標記對方。回覆會接到對應訊息，表情符號和貼圖會顯示圖片，轉傳和投票則以引文預覽。可隨時用 /mirror 停止。',
+        note: '鏡像期間，所有頻道同步新訊息、附件、編輯和刪除。迷你西米露只回答一次，各頻道都看得到。用 @名稱 或 @使用者ID 標記對方。回覆會接到對應訊息，表情符號和貼圖會顯示圖片，轉傳和投票則以引文預覽。可隨時用 /mirror 停止。',
     },
     {
         id: 'quiet',

@@ -18,7 +18,7 @@ const other = {
   guild_id: "B",
   author: { id: "234567890123456789", username: "Nick" },
 };
-function fixture(failures: string[] = []) {
+function fixture(failures: string[] = [], ids = ["a", "b"]) {
   const calls: {
     path: string;
     body?: unknown;
@@ -37,11 +37,8 @@ function fixture(failures: string[] = []) {
   };
   const relay = new MirrorRelay(
     request,
-    [
-      { id: "a", guild_id: "A" },
-      { id: "b", guild_id: "B" },
-    ],
-    new Map(["a", "b"].map((id) => [id, { id, token: "token" }])),
+    ids.map((id) => ({ id, guild_id: id.toUpperCase() })),
+    new Map(ids.map((id) => [id, { id, token: "token" }])),
     () => true,
   );
   return { relay, calls };
@@ -288,4 +285,67 @@ test("bounds queued work and preserves ordering within each source", async () =>
   release();
   await Promise.all([first, second]);
   expect(order).toEqual(["first", "other", "second"]);
+});
+
+test("group replies target the original and sibling copies, including MiniSago answers", async () => {
+  const { relay, calls } = fixture([], ["a", "b", "c"]);
+  await relay.forward(human);
+  await relay.forward({
+    ...other,
+    type: 19,
+    message_reference: { message_id: "sent1" },
+  });
+  expect(calls.slice(2)).toMatchObject([
+    {
+      path: "/channels/a/messages",
+      body: { message_reference: { message_id: human.id } },
+    },
+    {
+      path: "/channels/c/messages",
+      body: { message_reference: { message_id: "sent2" } },
+    },
+  ]);
+  await relay.forward(
+    { ...other, id: "answer", author: { ...other.author, bot: true } },
+    other.id,
+  );
+  expect(calls.slice(4)).toMatchObject([
+    { body: { message_reference: { message_id: "sent3" } } },
+    { body: { message_reference: { message_id: "sent4" } } },
+  ]);
+  await relay.remove("b", "sent1");
+  await relay.update({ ...human, content: "edited" });
+  await relay.remove("a", human.id);
+  expect(calls.slice(6)).toMatchObject([
+    { method: "PATCH", path: "/webhooks/c/token/messages/sent2" },
+    { method: "DELETE", path: "/webhooks/c/token/messages/sent2" },
+  ]);
+});
+
+test("group delivery downloads once and continues after a failed destination", async () => {
+  const { relay, calls } = fixture(
+    ["403 denied", "403 denied"],
+    ["a", "b", "c"],
+  );
+  const mock = spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response("abc"),
+  );
+  try {
+    await relay.forward({
+      ...human,
+      attachments: [
+        {
+          id: "2",
+          url: "https://cdn.discordapp.com/attachments/1/2/x.txt",
+          filename: "x.txt",
+          size: 3,
+        },
+      ],
+    });
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(calls[2].path).toBe("/webhooks/c/token?wait=true");
+    expect(calls[2].formData?.has("files[0]")).toBe(true);
+  } finally {
+    mock.mockRestore();
+  }
 });

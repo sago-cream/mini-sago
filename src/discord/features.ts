@@ -371,7 +371,7 @@ export const FEATURE_DEFINITIONS = {
   },
   channel_mirroring: {
     description:
-      "Owner only. On explicit request, start a temporary two-way mirror from this text channel to a channel by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
+      "Owner only. On explicit request, start a temporary group mirror from this text channel to one through nine other channels by ID or exact name (optional server ID or name), or stop it. Defaults to 5 minutes. Ask for an ID on ambiguous matches. Share new messages, files, MiniSago answers, edits and deletions while active. Use @name or @userID for remote mentions. Native replies show the sender’s name. Forwards and polls use labeled previews.",
     access: "owner",
     capability: {
       id: "channel_mirroring",
@@ -381,7 +381,7 @@ export const FEATURE_DEFINITIONS = {
   },
   discord_commands: {
     description:
-      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select a server, channel and duration for a two-way webhook relay. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
+      "Owner-only Discord slash-command diagnostics: inspect global and target-guild registration, command permission overrides and install defaults. Sync /ask or /mirror to one guild only when explicitly requested. The owner runs /mirror directly in Discord to select channels across servers and a duration for a group mirror. Use @ followed by the remote user ID to tag across servers. Feature enablement alone does not prove command registration or visibility; report unavailable checks as unknown.",
     access: "owner",
     capability: {
       id: "discord_commands",

@@ -124,8 +124,10 @@ test("relays human messages both ways, preserves identity, limits pings and expi
   expect(posts()).toHaveLength(2);
   mirrors.reset();
 });
-test("private selector starts a timed mirror and stops it", async () => {
-  const { mirrors, calls } = fixture();
+test("private selector builds a group across servers and stops it", async () => {
+  const { mirrors, calls, channels } = fixture();
+  const third = "400000000000000004";
+  channels.push({ id: third, name: "third", guild_id: "A" });
   const interaction = {
     id: "panel",
     application_id: "bot",
@@ -156,9 +158,28 @@ test("private selector starts a timed mirror and stops it", async () => {
   });
   await click("server", "B");
   await click("channel", dest);
+  await click("add");
+  await click("server", "A");
+  await click("channel", third);
   await click("minutes", "10");
   await click("start");
   expect(JSON.stringify(calls.at(-1)?.body)).toContain("<t:1600:R>");
+  expect(mirrors.relay(third)).toBeDefined();
+  expect(mirrors.relay(dest)).toBe(mirrors.relay(third));
   await click("stop");
-  expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(2);
+  expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(3);
+});
+
+test("a duplicate or inaccessible peer prevents the entire group from starting", async () => {
+  const { mirrors, calls, denied, channels } = fixture();
+  channels.push({ id: "400000000000000004", name: "third", guild_id: "A" });
+  const start = (channel: string) =>
+    mirrors.run(owner, source, {
+      action: "start",
+      destinations: [{ channel: "third" }, { channel }],
+    });
+  expect((await start("third")).status).toBe("invalid_input");
+  denied.add("B");
+  expect((await start(dest)).status).toBe("no_match");
+  expect(calls.some((c) => c.method)).toBe(false);
 });

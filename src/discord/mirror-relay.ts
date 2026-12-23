@@ -24,7 +24,7 @@ type Entry = {
 type Change = Partial<Message> & Pick<Message, "id" | "channel_id">;
 
 export class MirrorRelay {
-  private originals = new Map<string, Entry>();
+  private originals = new Map<string, Entry[]>();
   private copies = new Map<string, Entry>();
   private names = new Map<string, Map<string, Set<string>>>();
   private queue = new MirrorQueue(1);
@@ -69,9 +69,8 @@ export class MirrorRelay {
     return entry?.native && !entry.bot;
   }
   forward(m: Message, responseTo?: string) {
-    const target = this.channels.find((c) => c.id !== m.channel_id);
     if (
-      !target ||
+      this.channels.length < 2 ||
       !this.active() ||
       !this.channels.some(
         (c) => c.id === m.channel_id && c.guild_id === m.guild_id,
@@ -83,7 +82,7 @@ export class MirrorRelay {
       return;
     const bot = !!responseTo;
     if (bot) {
-      const source = this.originals.get(responseTo!);
+      const source = this.originals.get(responseTo!)?.[0];
       if (!source || source.message.channel_id !== m.channel_id || source.bot)
         return;
     } else {
@@ -103,55 +102,84 @@ export class MirrorRelay {
         names.set(key, ids);
       }
     }
-    const entry: Entry = {
-      message: m,
-      target,
-      copies: [],
-      bot,
-      native: bot,
-      prefix: "",
-    };
-    this.originals.set(m.id, entry);
-    return this.enqueue(async () => {
-      const parentId =
-        responseTo ??
-        m.message_reference?.message_id ??
-        m.referenced_message?.id;
-      if (
-        m.type === 19 ||
-        responseTo ||
-        (m.message_reference?.type !== 1 && parentId)
-      ) {
-        const original = parentId && this.originals.get(parentId);
-        const copy = parentId && this.copies.get(parentId);
-        if (original && original.target.id === target.id)
-          entry.parent = original.copies[0];
-        if (copy && copy.message.channel_id === target.id)
-          entry.parent = copy.message.id;
-        if (entry.parent) {
-          entry.native = true;
-          const parent = original || copy;
-          if (parent)
-            entry.parentName = getSocialProxyIdentity(parent.message).username;
-        } else {
-          const name =
-            m.referenced_message?.member?.nick ||
-            m.referenced_message?.author?.global_name ||
-            m.referenced_message?.author?.username;
-          entry.prefix = name
-            ? `-# ↪ Replying to ${label(name)} · outside mirror\n`
-            : "-# ↪ Reply outside mirror\n";
+    const entries = this.channels
+      .filter((c) => c.id !== m.channel_id)
+      .map<Entry>((target) => ({
+        message: m,
+        target,
+        copies: [],
+        bot,
+        native: bot,
+        prefix: "",
+      }));
+    this.originals.set(m.id, entries);
+    return this.enqueue(() =>
+      this.forEachTarget(entries, async (entry, getFiles) => {
+        const { target } = entry;
+        const parentId =
+          responseTo ??
+          m.message_reference?.message_id ??
+          m.referenced_message?.id;
+        if (
+          m.type === 19 ||
+          responseTo ||
+          (m.message_reference?.type !== 1 && parentId)
+        ) {
+          // A reply to a copy needs the original in its home channel
+          // and the corresponding sibling copy everywhere else.
+          const copy = parentId && this.copies.get(parentId);
+          const siblings = parentId
+            ? this.originals.get(copy ? copy.message.id : parentId)
+            : undefined;
+          const parent = copy || siblings?.[0];
+          entry.parent =
+            parent?.message.channel_id === target.id
+              ? parent.message.id
+              : siblings?.find((e) => e.target.id === target.id)?.copies[0];
+          if (entry.parent) {
+            entry.native = true;
+            if (parent)
+              entry.parentName = getSocialProxyIdentity(
+                parent.message,
+              ).username;
+          } else {
+            const name =
+              m.referenced_message?.member?.nick ||
+              m.referenced_message?.author?.global_name ||
+              m.referenced_message?.author?.username;
+            entry.prefix = name
+              ? `-# ↪ Replying to ${label(name)} · outside mirror\n`
+              : "-# ↪ Reply outside mirror\n";
+          }
         }
+        await this.deliver(entry, getFiles);
+      }),
+    );
+  }
+
+  private async forEachTarget(
+    entries: Entry[],
+    work: (entry: Entry, getFiles: typeof uploads) => Promise<void>,
+  ) {
+    // Attachments are the same for all destinations. Release blobs after this event.
+    let files: ReturnType<typeof uploads> | undefined;
+    const getFiles: typeof uploads = (attachments) =>
+      (files ??= uploads(attachments));
+    for (const entry of entries) {
+      if (!this.active()) break;
+      try {
+        await work(entry, getFiles);
+      } catch {
+        if (this.active())
+          console.warn("Mirror delivery failed for one channel.");
       }
-      await this.deliver(entry);
-    });
+    }
   }
 
   update(change: Change) {
-    const entry = this.originals.get(change.id);
+    const entries = this.originals.get(change.id);
     if (
-      !entry ||
-      entry.message.channel_id !== change.channel_id ||
+      entries?.[0]?.message.channel_id !== change.channel_id ||
       ![
         "content",
         "attachments",
@@ -163,29 +191,32 @@ export class MirrorRelay {
     )
       return;
     return this.enqueue(async () => {
-      if (this.originals.get(change.id) !== entry) return;
-      entry.edited = true;
-      entry.message = {
-        ...entry.message,
-        ...change,
-        author: entry.message.author,
-        member: entry.message.member,
-      };
-      await this.deliver(entry);
+      if (this.originals.get(change.id) !== entries) return;
+      await this.forEachTarget(entries, async (entry, getFiles) => {
+        entry.edited = true;
+        entry.message = {
+          ...entry.message,
+          ...change,
+          author: entry.message.author,
+          member: entry.message.member,
+        };
+        await this.deliver(entry, getFiles);
+      });
     });
   }
   remove(channel: string, id: string) {
     return this.enqueue(async () => {
-      const entry = this.originals.get(id);
-      if (entry && entry.message.channel_id === channel) {
+      const entries = this.originals.get(id);
+      if (entries?.[0]?.message.channel_id === channel) {
         this.originals.delete(id);
-        await this.trim(entry, 0);
+        await this.forEachTarget(entries, (entry) => this.trim(entry, 0));
       } else {
         const copy = this.copies.get(id);
         if (copy?.target.id === channel) {
           // A local deletion detaches the entire message. Edits can reflow
           // arbitrary text across chunks, so no remaining position is safe.
-          this.originals.delete(copy.message.id);
+          const siblings = this.originals.get(copy.message.id);
+          if (siblings) siblings.splice(siblings.indexOf(copy), 1);
           for (const part of copy.copies) this.copies.delete(part);
         }
       }
@@ -201,7 +232,11 @@ export class MirrorRelay {
       });
     }
   }
-  private async deliver(entry: Entry, linksOnly = false): Promise<void> {
+  private async deliver(
+    entry: Entry,
+    getFiles: typeof uploads,
+    linksOnly = false,
+  ): Promise<void> {
     const { message: m, target, bot, native } = entry;
     const identity = getSocialProxyIdentity(m);
     const prefix =
@@ -218,7 +253,7 @@ export class MirrorRelay {
     const { content, files, images } = render(m, text);
     const { blobs, links } = linksOnly
       ? { blobs: [], links: files.map((f) => f.url) }
-      : await uploads(files);
+      : await getFiles(files);
     const previews = linksOnly ? [] : images.slice(0, 10);
     const parts = chunks(
       [content, ...links, ...images.slice(previews.length)]
@@ -287,7 +322,7 @@ export class MirrorRelay {
           error instanceof Error &&
           /^(400|403|413)\b/.test(error.message)
         )
-          return await this.deliver(entry, true);
+          return await this.deliver(entry, getFiles, true);
         if (
           !id &&
           !index &&
@@ -300,7 +335,7 @@ export class MirrorRelay {
           entry.prefix = `-# ↪ Replying to [${name}](<${link}>)\n`;
           entry.parent = undefined;
           entry.native = bot;
-          return this.deliver(entry, linksOnly);
+          return this.deliver(entry, getFiles, linksOnly);
         }
         throw error;
       }

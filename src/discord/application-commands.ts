@@ -20,7 +20,7 @@ export const MIRROR_COMMAND = {
   name: "mirror",
   type: 1,
   description:
-    "Start or stop a temporary two-way channel mirror (bot owner only)",
+    "Start or stop a temporary mirror across up to 10 channels (bot owner only)",
   options: [],
   default_member_permissions: String(1n << 29n),
 };

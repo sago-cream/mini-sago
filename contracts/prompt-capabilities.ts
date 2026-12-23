@@ -14,7 +14,7 @@ const summaries: Record<string, string> = {
   member_mentions:
     "Notify named members only on request. Report ambiguous or unmatched names.",
   channel_mirroring:
-    "Owner-only temporary two-way channel mirror including files, edits and deletions. Default 5 minutes.",
+    "Owner-only temporary group mirror (up to 10 channels) including files, edits and deletions. Default 5 minutes.",
   discord_commands:
     "Inspect registration and permissions. Explicitly requested guild sync for /ask or /mirror only.",
   managed_services:
