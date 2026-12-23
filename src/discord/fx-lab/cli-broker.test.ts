@@ -2,7 +2,13 @@ import { FxLabStore } from "./store";
 import { expect, test } from "bun:test";
 import { verifyDemo, fingerprint } from "./cli-session";
 import { readMarket } from "./cli-market";
-import { checkedOrder, cliRequest, lookup, CliDemoClient } from "./cli-broker";
+import {
+  receiptPath,
+  checkedOrder,
+  cliRequest,
+  lookup,
+  CliDemoClient,
+} from "./cli-broker";
 import type { BrokerIntent } from "./broker-types";
 const id = { login: 123, traderId: 456 };
 const now = new Date("2026-12-22T12:00:00Z");
@@ -55,7 +61,11 @@ const order = {
   positionId: 11,
   lastUpdateTime: time,
 };
-function market(positions: unknown[] = [], observed = now) {
+function market(
+  positions: unknown[] = [],
+  observed = now,
+  owns?: Parameters<typeof readMarket>[4],
+) {
   return readMarket(
     async (line) => {
       const [op, name] = line.split(" ");
@@ -96,6 +106,7 @@ function market(positions: unknown[] = [], observed = now) {
     id,
     undefined,
     () => observed,
+    owns,
   );
 }
 test("CLI pins the selected unleveraged demo and refuses ambiguous identities", () => {
@@ -271,4 +282,31 @@ test("empty CLI labels require a unique market fill and matching position", asyn
   expect(receipts).toEqual([]);
   expect((await resolve())?.status).toBe("filled");
   expect(receipts).toEqual([row.id]);
+});
+
+test("verified CLI receipts survive P&L changes but cannot authorize another position or account", async () => {
+  const opened = {
+    ...position,
+    label: "",
+    entryPrice: 1.1,
+    stopLoss: null,
+    takeProfit: null,
+  };
+  const key = receiptPath("/run/fx", id, opened);
+  const owns: NonNullable<Parameters<typeof readMarket>[4]> = (p) =>
+    receiptPath("/run/fx", id, p) === key;
+  expect(
+    (await market([{ ...opened, swap: -0.3 }], now, owns)).snapshot.units.EUR,
+  ).toBe(1000);
+  for (const change of [
+    { id: 12 },
+    { volume: 2000 },
+    { entryPrice: 1.2 },
+    { openTime: "2026-12-22T12:00:01Z" },
+  ]) {
+    await expect(
+      market([{ ...opened, ...change }], now, owns),
+    ).rejects.toThrow();
+  }
+  expect(receiptPath("/run/fx", { ...id, traderId: 99 }, opened)).not.toBe(key);
 });
