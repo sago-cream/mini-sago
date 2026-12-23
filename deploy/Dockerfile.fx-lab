@@ -26,4 +26,5 @@ RUN rm /usr/local/bin/ctrader-cli && printf '%s\n' '#!/bin/sh' 'exec /usr/share/
 USER bun
 RUN ctrader-cli --version
 COPY --from=build /fx-cli.js /app/fx-cli.js
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 CMD ["bun", "/app/fx-cli.js", "--health"]
 ENTRYPOINT ["bun", "/app/fx-cli.js"]
