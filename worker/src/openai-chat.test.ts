@@ -657,6 +657,10 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       expect(body.reasoning.effort).toBe("low");
       expect(body.instructions).toContain("broker practice FX account");
       expect(body.instructions).toContain("Traditional Chinese");
+      expect(body.instructions).toContain("in the first person");
+      expect(body.instructions).toContain(
+        "Never claim an order was sent or filled",
+      );
       expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(2000);
       expect(JSON.stringify(body.input)).toContain("2026-06-25");
       return streamResponse(answer(JSON.stringify(decision)));

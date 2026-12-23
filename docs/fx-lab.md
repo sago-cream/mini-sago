@@ -231,7 +231,10 @@ For context, the host reads the [Fed releases](https://www.federalreserve.gov/fe
 Only known release categories and dates enter research. Missing optional
 sources are omitted. The calendar does not imply a rate change.
 
-Reports and rationales use Traditional Chinese. Human messages retain their
+MiniSago shares her decision in her own words in Traditional Chinese.
+The host adds a short demo disclosure and official reference links. It reports
+broker outcomes separately, without a second message for a routine decision
+to hold. Detailed metrics remain in the journal. Human messages retain their
 original language. The first routine hourly HOLD per UTC day, large moves,
 order outcomes and risk warnings are shared. Other holds stay in the journal.
 At the next monitoring cycle the core summarizes the previous UTC day and
@@ -285,7 +288,7 @@ deal commission, closed gross P/L and swap, current balance and net unrealized
 P/L. Net balance change includes realized costs; equity is broker balance plus
 broker net unrealized P/L, not a simulated local ledger; its simulated
 execution can still differ from real trading. The lab publishes proposal and
-broker result separately and compares NAV with USD cash (no interest) and a
+broker result separately and internally compares NAV with USD cash (no interest) and a
 cost-free passive 50% USD / 50% equal-weight FX reference index. The benchmark
 is an analytical comparison, not a separate simulator or tradable account.
 No raw broker quote feed or credentials are published.

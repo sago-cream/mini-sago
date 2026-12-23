@@ -877,11 +877,13 @@ export const FEATURES = [
         messages: [
             {
                 author: 'sago',
-                text: 'FX Lab · 行情異動｜觀望\n歐元過去 15 分鐘上漲 0.38%，但近 5 期仍下跌 0.22%。我會先觀察這波漲勢能否延續。\n模擬淨值 $10,000.00｜美元現金 0%｜被動外匯組合 +0.02%',
-            },
-            {
-                author: 'sago',
-                text: 'FX Lab · cTrader 模擬帳戶｜觀望\n本次不交易。淨值 $10,000.00｜餘額 $10,000.00｜報酬率 0.00%\n總曝險 $0.00｜回撤 0.00%',
+                text: '剛剛歐元一刻鐘就漲了 0.38%，我有點想跟。可是一拉遠看，歐央行最近五期的匯率算下來還跌了 0.22%。我想先等等，看這波漲勢能不能撐到下一個小時。',
+                links: [
+                    {
+                        label: '歐央行參考匯率',
+                        href: 'https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html',
+                    },
+                ],
             },
             {
                 author: 'user',

@@ -143,7 +143,11 @@ describe("FX Lab reference data and account", () => {
       )!;
       expect(second.account.nav).toBe(10001);
       expect(second.benchmark).toBeGreaterThan(first.benchmark);
-      expect(formatFxReport(second)).toContain("被動外匯組合");
+      const note = "我想再等一下。\n\n歐元這一波漲得快，我還看不出能不能延續。";
+      const report = formatFxReport({ ...second, decision: hold(note) });
+      expect(report.startsWith(note + "\n-#")).toBe(true);
+      expect(report).toContain("歐央行匯率 2026-06-26");
+      expect(report).not.toContain("被動外匯組合");
       for (const notionalUsd of [-1, 0, 2001, 1.5])
         expect(
           fxDecisionSchema.safeParse({ ...buy, notionalUsd }).success,
@@ -331,7 +335,11 @@ test("one volatile day of minute monitoring uses at most 24 hourly and four extr
         fetchHistory: async () => history("2026-06-25"),
         propose: async (record) => {
           calls.push(record.signals!.trigger);
-          return hold("訊號不一致，先觀望。");
+          return hold(
+            record.signals!.trigger === "move"
+              ? "突然漲了，我想再看看。"
+              : "訊號不一致，先觀望。",
+          );
         },
         deliver: async (_, msg) => {
           posts.push(msg);
@@ -343,8 +351,9 @@ test("one volatile day of minute monitoring uses at most 24 hourly and four extr
     expect(calls.filter((x) => x === "hourly")).toHaveLength(25);
     expect(store.latest()?.signals?.previousDay?.decisions).toBe(28);
     expect(posts.filter((p) => p.includes("每日回顧"))).toHaveLength(1);
-    expect(posts.filter((p) => p.includes("市場觀察"))).toHaveLength(2);
-    expect(posts.filter((p) => p.includes("行情異動"))).toHaveLength(4);
+    expect(posts.filter((p) => p.startsWith("訊號不一致"))).toHaveLength(2);
+    expect(posts.filter((p) => p.startsWith("突然漲了"))).toHaveLength(4);
+    expect(posts).toHaveLength(7);
     expect(posts.every((p) => /\p{Script=Han}/u.test(p))).toBe(true);
   } finally {
     store.close();

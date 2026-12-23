@@ -487,7 +487,9 @@ describe("cTrader demo-only FX Lab", () => {
       expect(result.snapshot?.units.EUR).toBe(1000);
       expect(store.latest()?.decision.notionalUsd).toBe(1800);
       expect(messages).toHaveLength(2);
-      expect(messages.join("\n")).toContain("已成交");
+      expect(messages[1]).toContain("已成交");
+      expect(messages[1]).toContain("買入 EURUSD 1000 單位，成交價 1.1001");
+      expect(messages[1]).toContain("訂單 1000");
       expect(messages.join("\n")).not.toContain(config.clientSecret);
     } finally {
       broker.close();
