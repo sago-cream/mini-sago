@@ -222,10 +222,9 @@ worker purpose (one hourly proposal and up to four move-triggered reviews per UT
 persists the research journal before dispatch, then sizes and submits a bounded demo order
 through a private Spotware CLI socket or the cTrader Open API demo endpoint. Broker-confirmed account state is authoritative;
 no local portfolio or live-trading endpoint exists. Order intent is durable before
-submission; uncertain openings reconcile by CLI label or client order ID, and reductions by
+submission. Openings reconcile by label, uniquely matched position receipt or client order ID. Reductions use a
 unique position-linked order and deal history, without replay. The
 worker has no broker credentials or trading tools. Opted-in lab channels use
-dedicated webhooks to relay human text across servers and skip normal chatbot
-routing. See [FX Lab](fx-lab.md).
+the shared mirror queue and dedicated webhooks to relay human text. Local mentions use community chat with read-only portfolio context. Research never receives that conversation. See [FX Lab](fx-lab.md).
 
 See [Operations](operations.md) for deployment, backups, and recovery.

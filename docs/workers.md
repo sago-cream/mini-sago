@@ -24,7 +24,7 @@ reports still include the current sync status and failures.
 
 FX Lab requires no additional worker credentials. The core dispatches
 `fx_lab_research` to a chat-capable worker, using one low-effort, tool-free,
-token-bounded request per hourly or move-triggered review (28 maximum per UTC day, no automatic retries). The model proposes action, currency and USD
+token-bounded request per hourly or move-triggered review (28 maximum per UTC day, no automatic retries). Research input is capped at 16,000 characters. The model proposes action, currency and USD
 notional, but has no broker tools or token. Upgrade core and worker together before
 [enabling FX Lab](fx-lab.md); the practice broker implementation expects the
 size field and never submits invalid proposals.

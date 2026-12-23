@@ -504,7 +504,17 @@ export function planPracticeOrder(
   fingerprint: string,
   now: Date,
 ): BrokerIntent | undefined {
-  const decision = fxDecisionSchema.parse(record.decision);
+  return sizeOrder(record.decision, cycleKey(record), state, fingerprint, now);
+}
+
+function sizeOrder(
+  proposal: FxJournal["decision"],
+  key: string,
+  state: DemoMarketState,
+  fingerprint: string,
+  now: Date,
+) {
+  const decision = fxDecisionSchema.parse(proposal);
   if (decision.action === "hold" || !decision.currency) return;
   const c = decision.currency,
     pair = FX_PAIRS[c],
@@ -559,7 +569,7 @@ export function planPracticeOrder(
   );
   if (buy && slippageInPoints < 1) return;
   return {
-    clientId: `fxlab-${fingerprint.slice(0, 12)}-${cycleKey(record).replace(":", "")}`,
+    clientId: `fxlab-${fingerprint.slice(0, 12)}-${key.replace(":", "")}`,
     currency: c,
     instrument: pair.instrument,
     symbolId: symbol.id,
@@ -657,7 +667,8 @@ export class PracticeAccount {
       throw new Error("Unresolved practice order.");
     const previous =
       this.store.latestBrokerSnapshot() ?? this.store.latest()?.account;
-    const { snapshot, market } = await this.client.snapshot(previous, this.now);
+    const state = await this.client.snapshot(previous, this.now);
+    const { snapshot, market } = state;
     if (!previous) {
       if (
         Math.abs(snapshot.balance - INITIAL_USD) > 0.01 ||
@@ -679,6 +690,36 @@ export class PracticeAccount {
       snapshot.peakNav,
       this.store.markBefore(at)?.peak ?? INITIAL_USD,
     );
+    snapshot.options = [];
+    const windowOpen = this.store.orderWindowOpen(at);
+    for (const currency of windowOpen ? FX_CURRENCIES : []) {
+      for (const action of ["buy", "sell"] as const) {
+        const order = sizeOrder(
+          {
+            action,
+            currency,
+            notionalUsd: MAX_FX_TRADE_USD,
+            rationale: "preview",
+          },
+          "preview",
+          state,
+          this.client.fingerprint,
+          new Date(at),
+        );
+        if (!order) continue;
+        const q = market[currency];
+        snapshot.options.push({
+          currency,
+          action,
+          maxBaseUnits: order.volume / 100,
+          estimatedUsd: Number(order.estimatedNotionalUsd.toFixed(2)),
+          spreadPips: Number(
+            ((q.ask - q.bid) / (currency === "JPY" ? 0.01 : 0.0001)).toFixed(2),
+          ),
+          wholePositionOnly: !!state.wholePositionsOnly,
+        });
+      }
+    }
     const prices = currencyMap((c) => {
       const mid = (market[c].bid + market[c].ask) / 2;
       return FX_PAIRS[c].direction === 1 ? mid : 1 / mid;
@@ -810,27 +851,15 @@ export function formatPracticeReport(record: BrokerRecord) {
     cancelled: "已取消",
     rejected: "已拒絕",
   }[record.status];
-  return [
-    `**FX Lab · cTrader 模擬帳戶｜${status}**　${record.reason}`,
-    ...(i
-      ? [
-          `${i.positionId ? "減碼" : "買入"} ${i.currency}｜提議上限 $${i.requestedUsd}，預估 $${i.estimatedNotionalUsd.toFixed(2)}，基礎貨幣 ${i.volume / 100} 單位`,
-        ]
-      : []),
-    ...(f
-      ? [
-          `${f.time} 成交 $${f.usdNotional.toFixed(2)}｜${f.dealIds.length ? "成交" : "部位"}佣金 $${f.commission.toFixed(2)}｜平倉毛損益 $${f.grossProfit.toFixed(2)}｜隔夜利息 $${f.swap.toFixed(2)}`,
-        ]
-      : []),
-    ...(s
-      ? [
-          `${s.observedAt}${record.status === "pending" ? "（下單前）" : ""}`,
-          `淨值 $${s.nav.toFixed(2)}｜餘額 $${s.balance.toFixed(2)}｜報酬率 ${((s.nav / INITIAL_USD - 1) * 100).toFixed(2)}%`,
-          `未實現淨損益 $${s.unrealizedPl.toFixed(2)}｜餘額變化 $${s.netBalanceChange.toFixed(2)}｜持倉利息 $${s.openSwap.toFixed(2)}｜持倉佣金 $${s.openCommission.toFixed(2)}`,
-          `總曝險 $${s.grossUsd.toFixed(2)}｜回撤 ${((1 - s.nav / s.peakNav) * 100).toFixed(2)}%`,
-          `持倉（基礎貨幣單位）｜${FX_CURRENCIES.map((c) => FX_PAIRS[c].instrument + " " + s.units[c] * FX_PAIRS[c].direction).join(" · ")}`,
-        ]
-      : []),
-    "僅使用模擬資金，金額以美元計。",
-  ].join("\n");
+  const trade = i
+    ? `${i.side === 1 ? "買入" : "賣出"} ${i.instrument} ${i.volume / 100} 單位`
+    : "";
+  if (record.status === "filled" && f && i) {
+    const close = i.positionId
+      ? `，平倉毛損益 $${f.grossProfit.toFixed(2)}，隔夜利息 $${f.swap.toFixed(2)}`
+      : "";
+    const nav = s ? `，帳戶淨值 $${s.nav.toFixed(2)}` : "";
+    return `cTrader 模擬帳戶已成交 · ${trade}，成交價 ${f.vwap}，${f.commissionScope === "round-trip" ? "來回佣金" : "佣金"} $${f.commission.toFixed(2)}${close}${nav}。\n-# <t:${Math.floor(Date.parse(f.time) / 1000)}:T> · 訂單 ${record.transactionId ?? "未提供"} · 金額為美元`;
+  }
+  return `cTrader 模擬帳戶 · ${trade ? trade + "，" : ""}${status}。${record.reason}`;
 }

@@ -5,6 +5,7 @@ import type { MacroEvent } from "./macro";
 
 export const MINUTE = 60_000;
 export type Mark = {
+  account?: import("./broker-types").BrokerSnapshot;
   at: number;
   prices: FxPrices;
   nav: number;
@@ -27,6 +28,8 @@ export type Signals = {
   change15Pct?: FxPrices;
   change60Pct?: FxPrices;
   events: MacroEvent[];
+  reflectDay?: boolean;
+  reflectWeek?: boolean;
   previousDay?: Review;
   previousWeek?: Review;
 };
@@ -60,14 +63,9 @@ export function trigger(
 }
 export function formatReview(label: string, r: Review) {
   const delta = r.endNav - r.startNav;
-  const reflection = !r.fills
-    ? "本期未成交，下一輪會檢視訊號強度和最小交易量。"
-    : delta <= 0
-      ? "下一輪會重新檢視交易頻率與成本。"
-      : "下一輪會檢視扣除成本後的表現能否延續。";
   return [
     `**FX Lab · ${label}回顧｜${r.from} 至 ${r.until}（UTC，不含結束日）**`,
     `觀測淨值 $${r.startNav.toFixed(2)} → $${r.endNav.toFixed(2)}（${delta >= 0 ? "+" : ""}${delta.toFixed(2)} 美元）｜最大回撤 ${r.worstDrawdownPct.toFixed(2)}%`,
-    `${r.decisions} 次決策、${r.holds} 次觀望、${r.fills} 筆成交。${reflection}`,
+    `${r.decisions} 次決策、${r.holds} 次觀望、${r.fills} 筆成交。`,
   ].join("\n");
 }

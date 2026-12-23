@@ -1,6 +1,10 @@
 import { isHumanMirrorMessage } from "./mirror-delivery";
 import { splitBridge } from "../chatbot/split/split";
-import { isFxLabChannel, queueFxLabMessage } from "./fx-lab/channel";
+import {
+  isFxLabChannel,
+  queueFxLabMessage,
+  readFxPortfolio,
+} from "./fx-lab/channel";
 
 import { handleHolodori } from "./holodori";
 import { ActiveTurns } from "../chatbot/active-turn";
@@ -869,6 +873,9 @@ export class InstagramGatewayClient implements VoiceGateway {
             lazyPreviousTrace: true,
             latestMessageId: () => this.latestMessages.get(message.channel_id),
             communityOnly: fxRoom,
+            fxPortfolio: fxRoom
+              ? () => readFxPortfolio(message, this.discordRequest)
+              : undefined,
             onResponse: fxRoom
               ? undefined
               : (sent) => {

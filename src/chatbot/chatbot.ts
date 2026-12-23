@@ -465,6 +465,7 @@ async function withTyping<T>(
 
 export type ChatbotExecutionOptions = {
   communityOnly?: boolean;
+  fxPortfolio?: () => Promise<string | undefined>;
   activeTurns?: ActiveTurns;
   onTiming?: TimingSink;
   nonBlockingTyping?: boolean;
@@ -865,7 +866,12 @@ async function handleChatbotMentionRequest({
             availability: "available",
           }),
         );
+      const fxPortfolio =
+        executionOptions.communityOnly && executionRoute === "chat"
+          ? await executionOptions.fxPortfolio?.()
+          : undefined;
       const answerBase = {
+        ...(fxPortfolio ? { fxPortfolio } : {}),
         id: randomUUID(),
         requesterUserId,
         purpose: "answer" as const,

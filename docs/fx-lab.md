@@ -48,6 +48,9 @@ does not open net short foreign-currency positions.
    Disable the service explicitly to stop all activity.
 
 Mention MiniSago or reply to her in an FX Lab room for ordinary chat.
+Ask about positions, fees, recent decisions or seven days of observed NAV.
+Local community chat can read a timestamped portfolio summary without order
+IDs or credentials. Chat has no trading tools and cannot influence research.
 Your message is still shared with the other subscribed rooms. Her answer stays
 in your room. Relayed copies never trigger answers. Chat access rules apply,
 and even the owner gets community tools only. Use a different channel for
@@ -228,10 +231,16 @@ maximum of 28 model requests per UTC day. No retries or catch-up calls.
 For context, the host reads the [Fed releases](https://www.federalreserve.gov/feeds/press_monetary.xml),
 [ECB press feed](https://www.ecb.europa.eu/rss/press.html) and
 [FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm).
-Only known release categories and dates enter research. Missing optional
+The core also reads [BEA releases](https://apps.bea.gov/rss/rss.xml)
+and [BBC Business](https://feeds.bbci.co.uk/news/business/rss.xml).
+Short excerpts from allowlisted central bank articles and dated feed summaries
+are untrusted data. The worker cannot open URLs or follow links. Missing optional
 sources are omitted. The calendar does not imply a rate change.
 
-Reports and rationales use Traditional Chinese. Human messages retain their
+MiniSago shares her decision in her own words in Traditional Chinese.
+The host links sources mentioned in the note. It reports
+broker outcomes separately, without a second message for a routine decision
+to hold. Detailed metrics remain in the journal. Human messages retain their
 original language. The first routine hourly HOLD per UTC day, large moves,
 order outcomes and risk warnings are shared. Other holds stay in the journal.
 At the next monitoring cycle the core summarizes the previous UTC day and
@@ -243,8 +252,11 @@ to risk rules.
 For each eligible window with a verified account and fresh quotes,
 the core claims a research record and dispatches a single low-effort structured
 worker request (maximum 1,500 output tokens). The worker receives the ECB
-research and sanitized broker snapshot, including estimated minimum order
-notionals; it has no chat history, tools, browser, broker credentials or raw
+research, a sanitized broker snapshot, estimated executable sizes, spreads,
+and bounded notes from previous decisions, fills and open entries. The
+first decision after a completed day or week revisits the results. The
+same sizing routine previews choices and validates the final proposal.
+The worker has no chat history, tools, browser, broker credentials or raw
 broker quotes. It proposes BUY or SELL with a
 currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
 currency, plus a short public rationale. It cannot set execution price, bypass
@@ -285,7 +297,7 @@ deal commission, closed gross P/L and swap, current balance and net unrealized
 P/L. Net balance change includes realized costs; equity is broker balance plus
 broker net unrealized P/L, not a simulated local ledger; its simulated
 execution can still differ from real trading. The lab publishes proposal and
-broker result separately and compares NAV with USD cash (no interest) and a
+broker result separately and internally compares NAV with USD cash (no interest) and a
 cost-free passive 50% USD / 50% equal-weight FX reference index. The benchmark
 is an analytical comparison, not a separate simulator or tradable account.
 No raw broker quote feed or credentials are published.
@@ -293,8 +305,7 @@ No raw broker quote feed or credentials are published.
 ## Relay privacy and failure behavior
 
 Human text is mirrored with a dedicated bot-owned webhook, the author's
-display name (sanitized and truncated for Discord) and avatar, an FX relay suffix and a header identifying
-the origin server by name and ID. This is not the original Discord identity
+display name (sanitized and truncated for Discord) and avatar. This is not the original Discord identity
 in the destination. No bot/webhook messages are relayed, no native mentions or
 link previews are sent; attachment files, stickers, polls and components are
 omitted, forwarded snapshots are skipped, and replies are plain text without
