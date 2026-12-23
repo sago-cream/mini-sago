@@ -462,7 +462,7 @@ export async function prepareChatSession({
     !developer &&
     splitAccess.available()
       ? {
-          split: splitBridge.bind(
+          split: await splitBridge.bind(
             {
               eventId: message.id,
               userId: requesterUserId,

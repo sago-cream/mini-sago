@@ -11,6 +11,8 @@ messages and is unavailable in DMs, voice and private `/ask` replies.
 - 「@迷你西米露 旅遊群組午餐 300 元我先付，我分 100 元、小美分 200 元。」
 - 「@迷你西米露 幫我記小美還我 200 元。」
 - 「@迷你西米露 幫我刪除剛才那筆午餐支出。」
+- 「@迷你西米露 把旅遊群組改名成大阪，結算改用日圓。」
+- 「@迷你西米露 我在網頁註冊過，帳號叫小安，幫我連結。」
 
 Review the group, people and amounts before pressing **確認**. Only the
 requester can confirm or cancel in the original channel within ten minutes.
@@ -18,16 +20,30 @@ Use **取消** to discard a draft. If a request times out, check the ledger befo
 starting another request. Only retry with the original button when offered.
 A new message creates a new transaction.
 
-The host registers `listGroups`, `listMembers`, `listExpenses`, `getBalances`,
-`createExpense`, `deleteExpense` and `createSettlement` from
-[the tool definitions](../src/chatbot/split/tools.json). The API receives the
-Discord author's ID and a stable key per message and write index. Keep one
+Repayments are recorded as an expense paid by the person paying back and shared
+only by the person receiving the money.
+
+Linking an account made on the JC Money website needs its verification secret.
+After **確認**, the requester types it in a form that only they can see. The host
+sends it once to JC Money and never posts, logs or stores it, or passes it to the
+model. Ask anyone who types the secret in the channel to delete that message.
+
+The host connects to JC Money's MCP server and reads the tool descriptions and
+arguments from it. Only [listed tools](../src/chatbot/split/tools.ts) are exposed:
+groups, members, expenses, balances and the requester's own account. A tool added
+to JC Money stays hidden until it is listed here. While the server is
+unreachable, the split tools are left out and other features keep working.
+
+JC Money receives the Discord author's ID and a stable key per message and write
+index. It answers a write with a summary and a signed confirmation token instead
+of saving. The host keeps the token away from the model and sends it back only
+when the requester presses **確認**. Keep one
 gateway process. Restarting drops pending confirmations. Multiple processes
 would need shared draft storage and event deduplication.
 
 ## Isolated verification
 
-Run `bun test src/chatbot/split` to start disposable loopback servers and run
+Run `bun test src/chatbot/split` to start disposable loopback MCP servers and run
 the supplied smoke test and write scenarios with generated credentials.
 No deployed service is required. For a separate read-only staging check, set
 the two host settings to test values and `SPLIT_TEST_USER_ID` to a test member's

@@ -1,4 +1,4 @@
-import splitTools from "../chatbot/split/tools.json";
+import { splitToolNames } from "../chatbot/split/tools";
 import { THREADS_SEARCH_INSTRUCTIONS } from "../../contracts/link-reading";
 import type { ChatbotCapability } from "../../contracts/worker-contract";
 import type { FeaturePolicy, FeatureScope } from "./feature-availability";
@@ -216,9 +216,7 @@ export const FEATURE_DEFINITIONS = {
   split: {
     description: "JC Money expense sharing in approved Discord channels.",
     access: "registered",
-    requires: [
-      "JC Money integration files, SPLIT_API_BASE_URL and SPLIT_API_KEY.",
-    ],
+    requires: ["JC Money MCP server, SPLIT_API_BASE_URL and SPLIT_API_KEY."],
     registration: {
       scopes: ["channel"],
       dm: "none",
@@ -239,8 +237,8 @@ export const FEATURE_DEFINITIONS = {
       id: "split",
       category: "system",
       description:
-        "Use JC Money only on explicit requests in approved channels. Responses and drafts are visible to the channel. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory.",
-      tools: splitTools.map((tool) => tool.name),
+        "Use JC Money only on explicit requests in approved channels. Responses and drafts are visible to the channel. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory. Record a repayment with createExpense: the person paying back is payerId and the person receiving it is the only participant. Never ask for, accept or repeat a JC Money verification secret; the host collects it from the requester in a private form.",
+      tools: splitToolNames,
     },
   },
   calendar: {

@@ -1,4 +1,4 @@
-import type { SplitBridge } from "./split/split";
+import type { SplitHandlers } from "./split/split";
 import { listChannelsSchema } from "../discord/api/guild-channels";
 import {
   settleUpSchemas,
@@ -517,7 +517,7 @@ export type ChatbotMcpSessionHandlers = {
     action: "add" | "replace" | "remove";
     entryId: string;
   }>;
-  split?: ReturnType<SplitBridge["bind"]>;
+  split?: SplitHandlers;
   calendar?: GoogleCalendarClient;
   mail?: GoogleMailClient;
   readLink?: (input: { url: string }) => Promise<Record<string, unknown>>;
@@ -1218,7 +1218,7 @@ function createServer(session: ChatbotMcpSession) {
           inputSchema,
           annotations: {
             readOnlyHint: read,
-            destructiveHint: name === "deleteExpense",
+            destructiveHint: /^(delete|remove)/.test(name),
             idempotentHint: read,
             openWorldHint: true,
           },

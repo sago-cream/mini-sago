@@ -522,7 +522,7 @@ export const FEATURES = [
         id: 'split',
         section: 'office',
         title: '分帳與還款',
-        description: '透過 JC Money 查詢帳本、分攤支出、刪除紀錄或登記還款。',
+        description: '透過 JC Money 查詢帳本、分攤支出、登記還款，以及管理群組、成員和帳號。',
         channel: '旅行分帳',
         messages: [
             {

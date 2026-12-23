@@ -2450,13 +2450,26 @@ test("action fallback distinguishes confirmed, partial and ambiguous operations"
   expect(summary).toContain("結果尚未確認，請先查核再重試：發送訊息");
 });
 
-test("split exposes seven tools and rejects model-supplied Discord identity", async () => {
-  const { loadSplit } = await import("./split/split");
-  const bridge = loadSplit({
-    SPLIT_API_BASE_URL: "http://127.0.0.1:1",
-    SPLIT_API_KEY: crypto.randomUUID(),
-  })!;
-  const split = bridge.bind(
+test("split exposes its listed tools and rejects model-supplied Discord identity", async () => {
+  const { SplitBridge } = await import("./split/split");
+  const { SplitClient } = await import("./split/client");
+  const { splitToolNames } = await import("./split/tools");
+  const remote = new SplitClient({
+    baseUrl: "http://127.0.0.1:1",
+    apiKey: crypto.randomUUID(),
+  });
+  remote.tools = async () =>
+    splitToolNames.map((name) => ({
+      name,
+      inputSchema: {
+        type: "object" as const,
+        properties: {},
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: /^(list|get|search)/.test(name) },
+    }));
+  const bridge = new SplitBridge(remote);
+  const split = await bridge.bind(
     {
       userId: "111111111111111111",
       eventId: "222222222222222222",
@@ -2470,7 +2483,8 @@ test("split exposes seven tools and rejects model-supplied Discord identity", as
   );
   const session = registerChatbotMcpSession({ ...handlers(), split });
   const client = await connect(session.token);
-  const names = (await client.listTools()).tools.map((t) => t.name);
+  const { tools } = await client.listTools();
+  const names = tools.map((t) => t.name);
   for (const name of [
     "listGroups",
     "listMembers",
@@ -2478,10 +2492,20 @@ test("split exposes seven tools and rejects model-supplied Discord identity", as
     "getBalances",
     "createExpense",
     "deleteExpense",
-    "createSettlement",
+    "updateExpense",
+    "createGroup",
+    "deleteGroup",
+    "removeMember",
+    "claimAccount",
   ])
     expect(names).toContain(name);
+  expect(names).not.toContain("createSettlement");
+  for (const name of ["deleteExpense", "deleteGroup", "removeMember"])
+    expect(
+      tools.find((t) => t.name === name)!.annotations?.destructiveHint,
+    ).toBe(true);
   expect(names).not.toContain("confirm");
+  expect(names).not.toContain("confirmWrite");
   expect(names).not.toContain("cancel");
   expect(
     (

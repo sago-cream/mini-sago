@@ -1,12 +1,11 @@
-// Read-only check of a deployed API. Prints no key, names or amounts.
+// Read-only check of a deployed MCP server. Prints no key, names or amounts.
 // SPLIT_TEST_USER_ID is the Discord User ID of someone in the server, such as yourself.
-import { SplitTools } from "./split-tools";
+import { SplitClient } from "./client";
 
 const userId = process.env.SPLIT_TEST_USER_ID?.trim() ?? "";
-const eventId = String(Date.now()).padEnd(18, "0");
-const call = SplitTools.fromEnv().session({ eventId, userId });
+const client = SplitClient.fromEnv();
 async function check(name: string, args: Record<string, unknown> = {}) {
-  const { result } = await call(name, args);
+  const { result } = await client.call(name, args, userId);
   if (result.error) {
     console.error(
       "✗ " + name + "：" + result.error.code + "，" + result.error.message,
