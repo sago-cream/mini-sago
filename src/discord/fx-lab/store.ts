@@ -11,7 +11,11 @@ import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { fxDecisionSchema, type FxDecision } from "../../../contracts/fx-lab";
+import {
+  FX_CURRENCIES,
+  fxDecisionSchema,
+  type FxDecision,
+} from "../../../contracts/fx-lab";
 import { researchAccount, type FxJournal } from "./account";
 import { validateFreshFixing, type FxFixing } from "./rates";
 
@@ -65,6 +69,109 @@ export class FxLabStore {
     record.decision = fxDecisionSchema.parse(record.decision);
     return record;
   }
+  // Share only decision notes and verified outcomes. Never serialize broker
+  // identifiers, credentials, Discord messages or earlier research inputs.
+  experience(account: BrokerSnapshot) {
+    const read = (where: string, params: string[], limit: number) =>
+      this.db
+        .query<{ decision: string; result: string; date: string }, string[]>(
+          `
+        SELECT p.date, json_extract(p.record,'$.decision') decision,b.record result
+        FROM practice_research p JOIN broker_journal b USING(date)
+        WHERE ${where} ORDER BY p.date DESC LIMIT ${limit}`,
+        )
+        .all(...params);
+    const recent = read("1", [], 3);
+    const fills = read("json_extract(b.record,'$.status')='filled'", [], 3);
+    const entries = FX_CURRENCIES.flatMap((c) =>
+      account.units[c] > 0
+        ? read(
+            "json_extract(b.record,'$.status')='filled' AND json_extract(p.record,'$.decision.action')='buy' AND json_extract(p.record,'$.decision.currency')=?",
+            [c],
+            1,
+          )
+        : [],
+    );
+    const notes = new Map(
+      [...entries, ...recent, ...fills].map((row) => [row.date, row]),
+    );
+    return Array.from(notes.values(), (row) => {
+      const decision = JSON.parse(row.decision) as FxDecision;
+      const { status, fill, reason, snapshot } = JSON.parse(
+        row.result,
+      ) as BrokerRecord;
+      return {
+        at: row.date,
+        action: decision.action,
+        currency: decision.currency,
+        why: decision.rationale.slice(0, 240),
+        status,
+        ...(fill
+          ? {
+              price: fill.vwap,
+              usd: fill.usdNotional,
+              commission: fill.commission,
+              commissionScope: fill.commissionScope ?? "deal",
+              swap: fill.swap,
+              grossProfit: fill.grossProfit,
+              slippagePips: fill.slippagePips,
+            }
+          : status !== "hold"
+            ? { reason }
+            : {}),
+        nav: snapshot?.nav,
+      };
+    });
+  }
+
+  portfolio() {
+    const journal = this.latest();
+    const mark = this.markBefore(Date.now());
+    const latest = this.latestBrokerSnapshot() ?? journal?.account;
+    const account =
+      mark?.account &&
+      (!latest ||
+        Date.parse(mark.account.observedAt) > Date.parse(latest.observedAt))
+        ? mark.account
+        : latest;
+    if (!account) return;
+    const {
+      observedAt,
+      nav,
+      balance,
+      units,
+      unrealizedPl,
+      openSwap,
+      openCommission,
+      grossUsd,
+      peakNav,
+      netBalanceChange,
+    } = account;
+    const history = this.db
+      .query<{ day: string; nav: number }, []>(
+        `SELECT substr(datetime(at/1000,'unixepoch'),1,10) day,json_extract(record,'$.nav') nav,max(at) FROM fx_marks GROUP BY day ORDER BY day DESC LIMIT 7`,
+      )
+      .all()
+      .map(({ day, nav }) => ({ day, nav }));
+    return {
+      observedAt,
+      nav,
+      balance,
+      units,
+      unrealizedPl,
+      openSwap,
+      openCommission,
+      grossUsd,
+      netBalanceChange,
+      drawdownPct: 100 * (1 - nav / peakNav),
+      history,
+      benchmark: journal?.benchmark,
+      benchmarkDate: journal?.research.fixing.date,
+      pending: !!this.pendingBrokerRecord(),
+      decisions: this.experience(account),
+    };
+  }
+
   mark(mark: Mark) {
     this.db.run("INSERT OR IGNORE INTO fx_marks VALUES (?,?)", [
       mark.at,
@@ -219,6 +326,18 @@ export class FxLabStore {
       .get();
     return row ? (JSON.parse(row.record) as BrokerRecord).snapshot : undefined;
   }
+  orderWindowOpen(at: number) {
+    const recent = this.db
+      .query<
+        { submitted: string },
+        [string]
+      >("SELECT json_extract(record,'$.intent.submittedAt') submitted FROM broker_journal WHERE date>=? AND json_extract(record,'$.intent') IS NOT NULL")
+      .all(new Date(at - 86400000).toISOString().slice(0, 10));
+    return (
+      !recent.some((r) => at - Date.parse(r.submitted) < 30 * MINUTE) &&
+      recent.filter((r) => at - Date.parse(r.submitted) < 86400000).length < 6
+    );
+  }
   claimBroker(record: BrokerRecord): boolean {
     return this.db
       .transaction(() => {
@@ -226,18 +345,7 @@ export class FxLabStore {
           return false;
         if (record.status === "pending" && record.intent) {
           const at = Date.parse(record.intent.submittedAt);
-          const recent = this.db
-            .query<
-              { submitted: string },
-              [string]
-            >("SELECT json_extract(record,'$.intent.submittedAt') submitted FROM broker_journal WHERE date>=? AND json_extract(record,'$.intent') IS NOT NULL")
-            .all(new Date(at - 86400000).toISOString().slice(0, 10));
-          if (
-            recent.some((r) => at - Date.parse(r.submitted) < 30 * MINUTE) ||
-            recent.filter((r) => at - Date.parse(r.submitted) < 86400000)
-              .length >= 6
-          )
-            return false;
+          if (!this.orderWindowOpen(at)) return false;
         }
         return (
           this.db.run("INSERT OR IGNORE INTO broker_journal VALUES (?, ?)", [

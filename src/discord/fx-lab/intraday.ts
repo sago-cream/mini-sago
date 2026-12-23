@@ -5,6 +5,7 @@ import type { MacroEvent } from "./macro";
 
 export const MINUTE = 60_000;
 export type Mark = {
+  account?: import("./broker-types").BrokerSnapshot;
   at: number;
   prices: FxPrices;
   nav: number;
@@ -27,6 +28,8 @@ export type Signals = {
   change15Pct?: FxPrices;
   change60Pct?: FxPrices;
   events: MacroEvent[];
+  reflectDay?: boolean;
+  reflectWeek?: boolean;
   previousDay?: Review;
   previousWeek?: Review;
 };

@@ -14,6 +14,14 @@ export type BrokerSnapshot = {
   // Absolute broker base units, normalized to long foreign-currency exposure.
   units: FxPrices;
   minNotionalUsd: FxPrices;
+  options?: Array<{
+    currency: FxCurrency;
+    action: "buy" | "sell";
+    maxBaseUnits: number;
+    estimatedUsd: number;
+    spreadPips: number;
+    wholePositionOnly: boolean;
+  }>;
 };
 export type BrokerIntent = {
   clientId: string;
@@ -48,6 +56,7 @@ export type BrokerRecord = {
     dealIds: string[];
     grossProfit: number;
     commission: number;
+    commissionScope?: "open-position" | "round-trip";
     swap: number;
   };
 };

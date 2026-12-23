@@ -310,3 +310,52 @@ test("verified CLI receipts survive P&L changes but cannot authorize another pos
   }
   expect(receiptPath("/run/fx", { ...id, traderId: 99 }, opened)).not.toBe(key);
 });
+
+test("Spotware USDJPY closing receipt reports the original side and round-trip fees", async () => {
+  const closing = {
+    ...intent,
+    currency: "JPY" as const,
+    instrument: "USDJPY",
+    side: 1 as const,
+    positionId: 11,
+  };
+  const deal = {
+    dealId: 33,
+    orderId: 22,
+    positionId: 11,
+    symbolName: "USDJPY",
+    side: "Sell",
+    filledVolume: 1000,
+    executionPrice: 161.722,
+    entryPrice: 161.627,
+    grossProfit: -0.59,
+    commission: -0.1,
+    swap: 0,
+    netProfit: -0.69,
+  };
+  const resolve = (netProfit: number) =>
+    lookup(
+      async (line) =>
+        line === "orders-history 100"
+          ? {
+              orders: [
+                {
+                  ...order,
+                  symbolName: "USDJPY",
+                  tradeSide: "Buy",
+                  executionPrice: 161.722,
+                  label: "",
+                },
+              ],
+            }
+          : { deals: [{ ...deal, netProfit }] },
+      closing,
+    );
+  expect((await resolve(-0.69))?.fill).toMatchObject({
+    dealIds: ["33"],
+    grossProfit: -0.59,
+    commission: -0.1,
+    commissionScope: "round-trip",
+  });
+  expect(await resolve(-0.59)).toBeNull();
+});

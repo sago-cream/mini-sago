@@ -186,6 +186,7 @@ export async function lookup(
     !order.positionId
   )
     return null;
+  const dealIds: string[] = [];
   let commission = 0,
     swap = 0,
     grossProfit = 0;
@@ -216,7 +217,11 @@ export async function lookup(
       .object({
         deals: z.array(
           z.object({
+            dealId: integer.optional(),
             orderId: integer,
+            symbolName: z.string().optional(),
+            executionPrice: amount.optional(),
+            netProfit: amount.optional(),
             positionId: integer,
             volume: amount.optional(),
             filledVolume: amount.optional(),
@@ -235,7 +240,18 @@ export async function lookup(
       (rows[0]!.filledVolume ?? rows[0]!.volume ?? 0) * 100 !== intent.volume
     )
       return null;
-    ({ commission, swap, grossProfit } = rows[0]!);
+    const deal = rows[0]!;
+    ({ commission, swap, grossProfit } = deal);
+    if (
+      (deal.symbolName !== undefined &&
+        deal.symbolName !== intent.instrument) ||
+      (deal.executionPrice !== undefined &&
+        deal.executionPrice !== order.executionPrice) ||
+      (deal.netProfit !== undefined &&
+        Math.abs(deal.netProfit - grossProfit - swap - commission) > 0.011)
+    )
+      return null;
+    if (deal.dealId) dealIds.push(String(deal.dealId));
   }
   return {
     id,
@@ -250,7 +266,8 @@ export async function lookup(
       commission,
       grossProfit,
       swap,
-      dealIds: [],
+      dealIds,
+      commissionScope: opening ? "open-position" : "round-trip",
     },
   };
 }
