@@ -16,6 +16,10 @@ type Draft = Context & {
   // Signed by JC Money. Never give it to the model or Discord.
   confirmation: string;
   summary: string;
+  // One line for the channel once the write is saved.
+  activity: string;
+  // The channel message that opens the private draft.
+  promptId: string;
   form: Field[];
   busy: boolean;
   expires: number;
@@ -51,6 +55,19 @@ function privateForm(token: string, fields: Field[]) {
     })),
   };
 }
+
+const escapeMarkdown = (text: string) =>
+  text.replace(/[\\*_`~|<>[\]#]/g, "\\$&");
+
+const button = (action: string, token: string, label: string, style = 2) => ({
+  type: 2,
+  style,
+  label,
+  custom_id: `split:${action}:${token}`,
+});
+
+const promptPath = ({ channelId, promptId }: Draft) =>
+  `/channels/${channelId}/messages/${promptId}`;
 
 function submittedAnswers(interaction: DiscordApplicationCommandInteraction) {
   return Object.fromEntries(
@@ -162,49 +179,65 @@ export class SplitBridge {
         id,
       );
       if (!confirmation) return result;
-      const summary = confirmation.summary.replace(/[\\*_`~|<>[\]#]/g, "\\$&");
+      const summary = escapeMarkdown(confirmation.summary);
+      const activity = escapeMarkdown(
+        confirmation.activity || confirmation.summary.split("\n")[0]!,
+      );
       const ttl = confirmation.expiresAt - Date.now();
       if (
         ttl <= 0 ||
         !confirmation.summary ||
         summary.length > 1900 ||
+        activity.length > 1900 ||
         !(await context.allowed())
       )
         return { status: "cancelled" };
       token = crypto.randomUUID();
       write.expires = confirmation.expiresAt;
-      this.drafts.set(token, {
+      const draft: Draft = {
         ...context,
         id,
         confirmation: confirmation.token,
         summary,
+        activity,
+        promptId: "",
         form: confirmation.form,
         busy: false,
         expires: confirmation.expiresAt,
-      });
-      const expired = token;
-      setTimeout(() => this.drafts.delete(expired), ttl).unref();
-      await discord(`/channels/${context.channelId}/messages`, {
-        method: "POST",
-        body: {
-          content: summary,
-          allowed_mentions: { parse: [] },
-          message_reference: { message_id: context.eventId },
-          components: [
-            {
-              type: 1,
-              components: ["confirm", "cancel"].map((action, i) => ({
-                type: 2,
-                style: i ? 2 : 1,
-                label: i ? "取消" : "確認",
-                custom_id: `split:${action}:${token}`,
-              })),
-            },
-          ],
+      };
+      const opened = token;
+      this.drafts.set(opened, draft);
+      // Discord can only show something to one person after that person presses a button.
+      const prompt = await discord<{ id: string }>(
+        `/channels/${context.channelId}/messages`,
+        {
+          method: "POST",
+          body: {
+            content: `<@${context.userId}> 的分帳操作等待本人確認`,
+            allowed_mentions: { parse: [] },
+            message_reference: { message_id: context.eventId },
+            components: [
+              {
+                type: 1,
+                components: [button("open", opened, "查看並確認", 1)],
+              },
+            ],
+          },
         },
-      });
+      );
+      draft.promptId = prompt.id;
       shown = true;
-      return result;
+      setTimeout(() => {
+        if (this.drafts.get(opened) !== draft || draft.busy) return;
+        this.drafts.delete(opened);
+        void this.removePrompt(draft, discord);
+      }, ttl).unref();
+      return {
+        status: "awaiting_confirmation",
+        replyDelivered: true,
+        detail:
+          "Nothing is saved yet. The host shows the draft only to the requester and announces the action in the channel once it is saved. This is the complete reply: return reply:null and reaction:null unless other parts of the request need an answer. Do not mention the button, repeat the draft or call this tool again.",
+      };
     } finally {
       if (!shown) {
         this.writes.delete(id);
@@ -213,11 +246,16 @@ export class SplitBridge {
     }
   }
 
+  // The channel keeps finished actions only. A leftover prompt is harmless, so failing to remove it changes nothing.
+  private async removePrompt(draft: Draft, discord: DiscordRequest) {
+    await discord(promptPath(draft), { method: "DELETE" }).catch(() => {});
+  }
+
   async handle(
     interaction: DiscordApplicationCommandInteraction,
     discord: DiscordRequest,
   ) {
-    const match = /^split:(confirm|cancel|form):([a-f0-9-]{36})$/.exec(
+    const match = /^split:(open|confirm|cancel|form):([a-f0-9-]{36})$/.exec(
       interaction.data?.custom_id ?? "",
     );
     if (!match || interaction.type !== (match[1] === "form" ? 5 : 3))
@@ -248,6 +286,26 @@ export class SplitBridge {
       });
       return true;
     }
+    if (action === "open") {
+      await callback({
+        type: 4,
+        data: {
+          flags: 64,
+          content: draft.summary,
+          allowed_mentions: { parse: [] },
+          components: [
+            {
+              type: 1,
+              components: [
+                button("confirm", token, "確認", 1),
+                button("cancel", token, "取消"),
+              ],
+            },
+          ],
+        },
+      });
+      return true;
+    }
     if (action === "confirm" && draft.form.length) {
       // Discord only accepts a form as the first response.
       await callback({ type: 9, data: privateForm(token, draft.form) });
@@ -256,6 +314,7 @@ export class SplitBridge {
     draft.busy = true;
     let content = "操作結果不明，請先查帳，勿重複送出。";
     let retry = false;
+    let saved = false;
     try {
       await callback({ type: 6 });
       if (action === "cancel") {
@@ -278,12 +337,13 @@ export class SplitBridge {
           submittedAnswers(interaction),
         );
         const wrongSecret = response.result.error?.code === "wrong_secret";
-        retry = !response.ok && response.retry;
+        saved = response.ok;
+        retry = !response.ok && response.retry && Date.now() < draft.expires;
         if (write && wrongSecret) write.submitted = false;
         else if (!response.ok && !retry) this.writes.delete(draft.id);
         content = response.ok
           ? "分帳操作已完成。"
-          : wrongSecret
+          : wrongSecret && retry
             ? "驗證秘密錯誤，可用原按鈕重填。"
             : retry
               ? "暫時無法完成，可用原按鈕重試。"
@@ -297,6 +357,16 @@ export class SplitBridge {
       if (retry) draft.busy = false;
       else this.drafts.delete(token);
     }
+    if (saved)
+      await discord(promptPath(draft), {
+        method: "PATCH",
+        body: {
+          content: `<@${user}> ${draft.activity}`,
+          allowed_mentions: { parse: [] },
+          components: [],
+        },
+      }).catch(() => {});
+    else if (!retry) await this.removePrompt(draft, discord);
     await discord(
       `/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
       {

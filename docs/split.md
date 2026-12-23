@@ -4,7 +4,7 @@ After [host setup](configuration.md#jc-money-expense-sharing), mention MiniSago
 in a registered channel. To change channels, ask the owner to disable the old
 `split` registration and enable the new channel by ID. Enabling the same channel
 again replaces its role filters. Use a channel whose entire audience may see the
-balances, names, amounts and confirmation cards. This feature uses guild text
+balances, names, amounts and finished actions. This feature uses guild text
 messages and is unavailable in DMs, voice and private `/ask` replies.
 
 - 「@迷你西米露 我有哪些分帳群組？幫我查旅遊群組的成員、最近支出和餘額。」
@@ -14,8 +14,12 @@ messages and is unavailable in DMs, voice and private `/ask` replies.
 - 「@迷你西米露 把旅遊群組改名成大阪，結算改用日圓。」
 - 「@迷你西米露 我在網頁註冊過，帳號叫小安，幫我連結。」
 
-Review the group, people and amounts before pressing **確認**. Only the
-requester can confirm or cancel in the original channel within ten minutes.
+For a write, MiniSago posts one short message with **查看並確認**. Pressing it
+shows the draft to the requester only. Discord needs this first press, because a
+bot cannot answer a mention privately. Review the group, people and amounts
+before pressing **確認**, within ten minutes. The short message then becomes one
+line that says who did what. A cancelled, failed or expired draft removes it.
+Answers to questions, such as balances, stay visible to the channel.
 Use **取消** to discard a draft. If a request times out, check the ledger before
 starting another request. Only retry with the original button when offered.
 A new message creates a new transaction.

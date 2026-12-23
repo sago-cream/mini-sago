@@ -4,9 +4,11 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 type Json = Record<string, any>;
 export type Field = { name: string; label: string; maxLength: number };
+// Show `summary` only to the person. `activity` is one line for everyone once it is saved, to put after the person's name.
 export type Confirmation = {
   token: string;
   summary: string;
+  activity?: string;
   expiresAt: number;
   form: Field[];
 };

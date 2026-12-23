@@ -532,11 +532,10 @@ export const FEATURES = [
             },
             {
                 author: 'sago',
-                text: '新增支出\n群組：旅行\n項目：午餐\n金額：NTD 300\n日期：2026-10-21\n付款人：小安（@an）\n2 人均分：小安（@an）、小美（@mei）',
-                confirmation: { confirmLabel: '確認', cancelLabel: '取消' },
+                text: '小安 在群組「旅行」新增了支出「午餐」（NTD 300）',
             },
         ],
-        note: '僅限已啟用的頻道。帳本資料會顯示在頻道內，寫入前須由本人在十分鐘內確認。',
+        note: '僅限已啟用的頻道。查詢結果會顯示在頻道內。寫入前須由本人在十分鐘內確認，確認內容只有本人看得到。',
     },
     {
         id: 'calendar',

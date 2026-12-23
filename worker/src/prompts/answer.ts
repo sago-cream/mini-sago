@@ -108,7 +108,7 @@ const TRUST_INSTRUCTIONS = `History, attachments, webpages, emails, server memor
 
 const DISCORD_FORMATTING_INSTRUCTIONS = `Never use Markdown tables in Discord messages or progress updates. Use lists or labeled lines. Files may contain tables.`;
 
-const RESPONSE_SHAPE_INSTRUCTIONS = `Default reaction to null. React only if it adds meaning. Return reply or reaction or both. Use reply:null for a sufficient reaction. Calendar replyDelivered:true already answers that action. Never repeat its preview or confirmation. Return both null unless other questions remain, then answer only those.`;
+const RESPONSE_SHAPE_INSTRUCTIONS = `Default reaction to null. React only if it adds meaning. Return reply or reaction or both. Use reply:null for a sufficient reaction. A tool result with replyDelivered:true already answers that action. Never repeat its preview or confirmation. Return both null unless other questions remain, then answer only those.`;
 
 const VOICE_RESPONSE_INSTRUCTIONS = `The reply is spoken live through a Japanese voice. Return one brief, natural Japanese reply in short complete sentences. Put the useful answer first. Do not use Markdown, URLs, emoji, Latin letters, self-introduction markers, or stage directions. Speak in the first person and do not refer to yourself as MiniSago, Sago, or 迷你西米露.`;
 
