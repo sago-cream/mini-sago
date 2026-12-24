@@ -1,3 +1,4 @@
+import { measuredFetch } from "../../observability/usage";
 // Connects a Discord bot to JC Money's MCP endpoint. The key, the person and the confirmation token stay in the host.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -50,7 +51,7 @@ export class SplitClient {
       throw new Error("SPLIT_API_KEY 未設定或格式有誤。");
     this.#url = new URL("/mcp", url);
     this.#options = {
-      fetch: (input, init) => globalThis.fetch(input, init),
+      fetch: (input, init) => measuredFetch("Split")(input, init),
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       ...options,
     };

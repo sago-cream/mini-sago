@@ -1,3 +1,4 @@
+import { measuredFetch } from "../observability/usage";
 import { isXPostAuthoredBy, parseXPosts } from "../discord/x-post-feed";
 import {
   PublicPageReadError,
@@ -23,7 +24,7 @@ export function xProfileHandle(url: URL) {
 export async function readXProfile(handle: string) {
   // The target is constructed from a validated handle, never a page-supplied URL.
   const feedUrl = `https://fxtwitter.com/${handle}/feed.xml?count=20`;
-  const response = await fetch(feedUrl, {
+  const response = await measuredFetch("X")(feedUrl, {
     headers: { "User-Agent": "MiniSago/0.1" },
     signal: AbortSignal.timeout(30_000),
     redirect: "error",

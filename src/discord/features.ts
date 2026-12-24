@@ -337,6 +337,16 @@ export const FEATURE_DEFINITIONS = {
       tools: ["resolve_context", "inspect_models"],
     },
   },
+  guild_usage: {
+    description:
+      "Check AI API requests and token consumption for this server only.",
+    access: "request",
+    capability: {
+      id: "guild_usage",
+      category: "discord",
+      tools: ["get_guild_api_usage"],
+    },
+  },
   reaction_lookup: {
     description:
       "Read reaction counts and paginated voter accounts on a message in the current channel, including server nicknames and separate normal/burst reactions. Compare rosters by account ID; finish all pages before reporting non-voters.",

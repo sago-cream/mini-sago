@@ -1,3 +1,4 @@
+import { measuredFetch } from "../observability/usage";
 import { splitBridge } from "./split/split";
 import { ActiveTurn } from "./active-turn";
 
@@ -397,7 +398,7 @@ export async function prepareChatSession({
   const calendar = createGoogleCalendarClient(
     process.env,
     featureContext,
-    fetch,
+    measuredFetch("Calendar"),
     featureAvailability,
   );
   const settleUp =
@@ -408,6 +409,7 @@ export async function prepareChatSession({
           featureContext,
           discordRequest,
           featureAvailability,
+          measuredFetch("Settle Up"),
         );
   const drive = createGoogleDriveClient(
     process.env,
@@ -423,7 +425,7 @@ export async function prepareChatSession({
         ),
     },
     mediaRegistry,
-    fetch,
+    measuredFetch("Drive"),
     featureAvailability,
   );
   const ccxpMeetings = createCcxpMeetingsClient(
@@ -445,7 +447,7 @@ export async function prepareChatSession({
       requesterId: requesterUserId,
       ownerId: accessConfig.ownerUserId,
     },
-    fetch,
+    measuredFetch("Mail"),
     featureAvailability,
   );
   const splitAccess = createFeatureAccess(
@@ -454,6 +456,7 @@ export async function prepareChatSession({
     featureAvailability,
   );
   const requestMcpHandlers: ChatbotMcpSessionHandlers = {
+    usageGuild: message.guild_id,
     ...(splitBridge &&
     message.guild_id &&
     !message.webhook_id &&
@@ -750,6 +753,7 @@ export async function prepareChatSession({
                     job: {
                       id: randomUUID(),
                       requesterUserId,
+                      guildId: message.guild_id,
                       purpose: "answer",
                       executionRoute: "oracle",
                       channelId: message.channel_id,
