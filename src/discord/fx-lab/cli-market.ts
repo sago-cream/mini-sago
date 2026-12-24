@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FX_CURRENCIES, type FxCurrency } from "../../../contracts/fx-lab";
+import { FX_CURRENCIES } from "../../../contracts/fx-lab";
 import { INITIAL_USD } from "./account";
 import { currencyMap } from "./rates";
 import {

@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { statSync } from "node:fs";
 import { z } from "zod";
 
-export const cliIdentity = z.object({
+const cliIdentity = z.object({
   login: z.number().int().positive().safe(),
   traderId: z.number().int().positive().safe(),
 });

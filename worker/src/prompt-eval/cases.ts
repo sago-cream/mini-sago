@@ -34,7 +34,7 @@ export type PromptCaseSource =
       variant: "context-search";
     };
 
-export type PromptCaseExpectation = {
+type PromptCaseExpectation = {
   deliveredByCalendar?: boolean;
   selfReference?: string;
   requiredTools?: string[];

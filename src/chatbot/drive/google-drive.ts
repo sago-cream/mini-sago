@@ -10,7 +10,6 @@ import {
 import {
   INITIAL_DRIVE_GUILD_ID,
   DRIVE_SERVER_CONTEXT,
-  DRIVE_CONTEXT_DESCRIPTION,
 } from "../../discord/features";
 import { createPrivateKey, sign, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -29,8 +28,7 @@ import {
 export const DRIVE_GUILD_ID = INITIAL_DRIVE_GUILD_ID;
 export const DRIVE_SERVICE_ACCOUNT =
   "discord-drive@nthusa-discord-drive.iam.gserviceaccount.com";
-export { DRIVE_SERVER_CONTEXT };
-export const driveContextDescription = DRIVE_CONTEXT_DESCRIPTION;
+
 export const APPROVED_DRIVES = {
   "0AC2l8G4mW9Y0Uk9PVA": "行政中心 | 社群小組",
   "0AISARuEUwgm0Uk9PVA": "行政中心 | 活動規劃部",

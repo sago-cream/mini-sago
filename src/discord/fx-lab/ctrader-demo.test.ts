@@ -22,7 +22,6 @@ import {
   type DemoConfig,
   type DemoWire,
   type WirePayload,
-  type SpotQuote,
 } from "./ctrader-transport";
 import { runFxCycle } from "./job";
 

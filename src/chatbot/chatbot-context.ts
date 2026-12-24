@@ -303,7 +303,6 @@ export function toChatbotMessage(
 export function isConversationContextMessage(
   message: DiscordMessage,
   requestMessageId: string,
-  botUserId: string,
 ) {
   return message.id !== requestMessageId;
 }
@@ -834,7 +833,7 @@ export async function getNearbyHumanMessages({
 
   return messages
     .filter((message) =>
-      isConversationContextMessage(message, requestMessageId, botUserId),
+      isConversationContextMessage(message, requestMessageId),
     )
     .slice(0, CHATBOT_CONTEXT_LIMITS.nearbyMessages)
     .map((message) => toChatbotMessage(message, botUserId))
@@ -879,7 +878,7 @@ export async function getRecentHumanMessages({
       const needsBackfill = messages.length < messageLimit;
 
       if (
-        isConversationContextMessage(message, requestMessageId, botUserId) &&
+        isConversationContextMessage(message, requestMessageId) &&
         (withinHistoryWindow || needsBackfill)
       ) {
         messages.push(toChatbotMessage(message, botUserId));

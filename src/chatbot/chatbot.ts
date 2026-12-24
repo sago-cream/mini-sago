@@ -85,7 +85,7 @@ export {
   searchGuildMessages,
   toChatbotMessage,
 } from "./chatbot-context";
-export type { DiscordRequest, DiscordSearchQuery } from "./chatbot-context";
+export type { DiscordRequest } from "./chatbot-context";
 export {
   executionRouteOrChat,
   missingDeveloperRepositoryResponse,
@@ -402,7 +402,7 @@ type TaskMcpSession = Pick<
   "extend" | "revoke" | "snapshot"
 >;
 
-export class ChatbotRequestResources {
+class ChatbotRequestResources {
   private session?: TaskMcpSession;
   private released = false;
 

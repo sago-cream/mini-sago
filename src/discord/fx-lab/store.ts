@@ -28,7 +28,7 @@ export function fxLabEnabled() {
     getServiceSubscriptionStore().list().controls?.fx_lab?.enabled !== false
   );
 }
-export function fxLabPath(env = process.env) {
+function fxLabPath(env = process.env) {
   return (
     env.MINISAGO_FX_LAB_PATH?.trim() ||
     (env.NODE_ENV === "production"

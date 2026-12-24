@@ -20,11 +20,11 @@ export type FeatureContext = {
   channelId?: string;
   roleIds?: readonly string[];
 };
-export type FeatureRoleFilters = {
+type FeatureRoleFilters = {
   allowRoleIds?: string[];
   denyRoleIds?: string[];
 };
-export type FeatureRule = FeatureRoleFilters & {
+type FeatureRule = FeatureRoleFilters & {
   scope: FeatureScope;
   targetId: string;
   enabled: boolean;

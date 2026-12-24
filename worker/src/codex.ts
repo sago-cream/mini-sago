@@ -17,7 +17,6 @@ import {
 import { enforceFirstPersonIdentity } from "../../contracts/answer-contract";
 import { COMMUNITY_CHATBOT_PROFILE } from "../../contracts/worker-contract";
 import type {
-  AnswerJob,
   ChatAnswerJob,
   ChatbotMcpTraceCall,
   ChatbotPromptTelemetry,
@@ -37,11 +36,9 @@ import { buildPromptPlan, outputSchemaForJob } from "./prompts";
 export {
   ARTIFACT_ANSWER_OUTPUT_SCHEMA,
   ANSWER_OUTPUT_SCHEMA,
-  EXECUTION_ROUTE_OUTPUT_SCHEMA,
   outputSchemaForJob,
   PROMPT_VERSION,
   MAC_FILE_ANSWER_OUTPUT_SCHEMA,
-  SOCIAL_ACTION_OUTPUT_SCHEMA,
   VOICE_ANSWER_OUTPUT_SCHEMA,
 } from "./prompts";
 
@@ -63,18 +60,18 @@ const MAC_FILES_MCP_SERVER_PATH = join(
   "mac",
   "mac-files-mcp.ts",
 );
-export const NTHU_CAMPUS_MCP_URL = "https://api.nthusa.tw/mcp";
+const NTHU_CAMPUS_MCP_URL = "https://api.nthusa.tw/mcp";
 export { COMMUNITY_CHATBOT_PROFILE };
 const ASTRA_LOW = {
   model: COMMUNITY_CHATBOT_PROFILE.model,
   reasoningEffort: "low",
 } as const;
 export const VOICE_CHATBOT_PROFILE = ASTRA_LOW;
-export const OWNER_CHATBOT_PROFILE = COMMUNITY_CHATBOT_PROFILE;
+const OWNER_CHATBOT_PROFILE = COMMUNITY_CHATBOT_PROFILE;
 export const OWNER_ROUTER_PROFILE = ASTRA_LOW;
-export const SOCIAL_ACTION_PROFILE = ASTRA_LOW;
-export const FX_LAB_RESEARCH_PROFILE = COMMUNITY_CHATBOT_PROFILE;
-export const X_POST_DIGEST_PROFILE = ASTRA_LOW;
+const SOCIAL_ACTION_PROFILE = ASTRA_LOW;
+const FX_LAB_RESEARCH_PROFILE = COMMUNITY_CHATBOT_PROFILE;
+const X_POST_DIGEST_PROFILE = ASTRA_LOW;
 export const CHATBOT_MODEL_VERBOSITY = "medium";
 
 type CodexRunOptions = {

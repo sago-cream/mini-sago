@@ -8,10 +8,7 @@ import type { ServerWebSocket } from "bun";
 import { macAgentBridge, type MacAgentSocketData } from "./bridge";
 import { CHATBOT_PROTOCOL_VERSION } from "../../contracts/worker-contract";
 import { createDeveloperThread, DeveloperTaskRegistry } from "./t3-coding";
-import {
-  DeveloperThreadStore,
-  type SavedDeveloperThread,
-} from "./developer-thread-store";
+import { DeveloperThreadStore } from "./developer-thread-store";
 import { handleChatbotMention, withDeveloperMcpSession } from "./chatbot";
 import type { T3Connection, T3ThreadRead } from "./t3-client";
 import {
@@ -1432,7 +1429,7 @@ test.each(["started", "failed", "empty-chat"] as const)(
         expect(f.calls.some((call) => call.name === "t3_thread_send")).toBe(
           true,
         );
-        expect(f.registry.has("discord-thread")).toBe(true);
+        expect(Boolean(f.registry.saved("discord-thread"))).toBe(true);
         expect(JSON.stringify(replies)).not.toContain("我剛剛卡住了");
         expect(JSON.stringify(replies)).not.toContain("我這次沒完成");
       } else {
@@ -1826,7 +1823,7 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
     ).status,
   ).toBe(401);
   expect(f.store.list()).toHaveLength(2);
-  expect(f.registry.has("discord-thread")).toBe(true);
+  expect(Boolean(f.registry.saved("discord-thread"))).toBe(true);
   expect(
     f.calls.filter((call) => call.name === "t3_thread_launch"),
   ).toHaveLength(2);

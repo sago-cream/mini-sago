@@ -1,6 +1,6 @@
 import { FX_CURRENCIES, type FxCurrency } from "../../../contracts/fx-lab";
 
-export const ECB_SOURCE =
+const ECB_SOURCE =
   "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml";
 export const ECB_REFERENCE =
   "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html";

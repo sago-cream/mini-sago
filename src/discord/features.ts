@@ -11,7 +11,7 @@ export const DRIVE_SERVER_CONTEXT = {
 } as const;
 export const DRIVE_CONTEXT_DESCRIPTION = `This server represents ${DRIVE_SERVER_CONTEXT.organization}, 第${DRIVE_SERVER_CONTEXT.currentTerm}屆. Interpret this term as term ${DRIVE_SERVER_CONTEXT.currentTerm}; honor requests for other terms or historical material. Folder structures differ between shared drives: inspect each drive's actual folders and parentIds when term matters. Do not assume every drive has a numeric term folder, or infer a document's term from its modification date. State when its term cannot be verified.`;
 export const INITIAL_DRIVE_GUILD_ID = "1514899496797212683";
-export type FeatureRegistration = {
+type FeatureRegistration = {
   scopes: readonly FeatureScope[];
   dm: "policy" | "owner" | "none";
   voice: boolean;
@@ -141,7 +141,7 @@ export const FEATURE_DEFINITIONS = {
       voice: true,
       allowDefaultEnabled: true,
       legacyRequired: true,
-      initialPolicy: (environment: NodeJS.ProcessEnv): FeaturePolicy => ({
+      initialPolicy: (): FeaturePolicy => ({
         defaultEnabled: false,
         rules: guildRules([TARGET_GUILD_ID]),
       }),
@@ -163,7 +163,7 @@ export const FEATURE_DEFINITIONS = {
       dm: "none",
       voice: true,
       allowDefaultEnabled: false,
-      initialPolicy: (environment: NodeJS.ProcessEnv): FeaturePolicy => ({
+      initialPolicy: (): FeaturePolicy => ({
         defaultEnabled: false,
         rules: guildRules(["1394943277836402779", "1000249491494019092"]),
       }),
@@ -280,7 +280,7 @@ export const FEATURE_DEFINITIONS = {
       dm: "owner",
       voice: false,
       allowDefaultEnabled: false,
-      initialPolicy: (environment: NodeJS.ProcessEnv): FeaturePolicy => ({
+      initialPolicy: (): FeaturePolicy => ({
         defaultEnabled: false,
         rules: [],
       }),
@@ -306,7 +306,7 @@ export const FEATURE_DEFINITIONS = {
       dm: "none",
       voice: true,
       allowDefaultEnabled: false,
-      initialPolicy: (environment: NodeJS.ProcessEnv): FeaturePolicy => ({
+      initialPolicy: (): FeaturePolicy => ({
         defaultEnabled: false,
         rules: guildRules([INITIAL_DRIVE_GUILD_ID]),
       }),

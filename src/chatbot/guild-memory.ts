@@ -10,8 +10,8 @@ import {
 } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-export const GUILD_MEMORY_MAX_CHARACTERS = 4_000;
-export const GUILD_MEMORY_MAX_ENTRY_CHARACTERS = 400;
+const GUILD_MEMORY_MAX_CHARACTERS = 4_000;
+const GUILD_MEMORY_MAX_ENTRY_CHARACTERS = 400;
 
 const GUILD_ID_PATTERN = /^\d{17,20}$/u;
 const ENTRY_ID_PATTERN = /^mem_[a-f0-9]{12}$/u;
@@ -19,7 +19,7 @@ const MESSAGE_ID_PATTERN = /^\d{17,20}$/u;
 const INVISIBLE_UNICODE_PATTERN =
   /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
 
-export type GuildMemoryEntry = {
+type GuildMemoryEntry = {
   id: string;
   content: string;
   evidenceMessageIds: string[];

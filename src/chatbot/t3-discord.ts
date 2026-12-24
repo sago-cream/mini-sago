@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const t3Question = z.object({
+const t3Question = z.object({
   id: z.string(),
   header: z.string().optional(),
   question: z.string(),
@@ -42,7 +42,7 @@ export function questionText(questions: T3Question[]) {
     .join("\n\n");
 }
 
-export const questionControlId = (token: string, index: number) =>
+const questionControlId = (token: string, index: number) =>
   `t3-question:${token}:${index}`;
 
 export function t3Card(

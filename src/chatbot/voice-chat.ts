@@ -20,7 +20,7 @@ import type {
 import { macAgentBridge } from "./bridge";
 import { registerChatbotMcpSession } from "./mcp";
 
-export const THINKING_FEEDBACK = "うーん…。";
+const THINKING_FEEDBACK = "うーん…。";
 export const THINKING_GAP_MS = 2_000;
 const FAILURE_FEEDBACK = "ごめん、うまくいかなかった。もう一度お願い。";
 const feedbackSpeech = new SpeechCache((text) =>

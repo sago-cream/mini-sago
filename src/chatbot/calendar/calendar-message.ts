@@ -11,7 +11,7 @@ export type CalendarPreview = {
   office: boolean;
   changes: { name: string; before: string; after: string }[];
 };
-export type CalendarMessageState =
+type CalendarMessageState =
   | "draft"
   | "saving"
   | "complete"
@@ -38,7 +38,7 @@ export type CalendarMessageDraft = {
 };
 const safe = (value: unknown) =>
   String(value ?? "").replace(/([\\`*_~|<>])/g, "\\$1");
-export function scheduleText(start: string, end: string, allDay: boolean) {
+function scheduleText(start: string, end: string, allDay: boolean) {
   if (allDay) {
     const last = new Date(Date.parse(end) - 86400000)
       .toISOString()

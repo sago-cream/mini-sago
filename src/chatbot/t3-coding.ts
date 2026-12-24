@@ -238,17 +238,11 @@ export class DeveloperTaskRegistry {
         this.projectLookup = undefined;
       }));
   }
-  has(threadId: string) {
-    return Boolean(this.store.get(threadId));
-  }
   saved(threadId: string) {
     return this.store.get(threadId);
   }
   currentRequester(threadId: string) {
     return this.saved(threadId)?.requesterUserId;
-  }
-  recovering(threadId: string) {
-    return this.queues.has(threadId);
   }
   async recover<T>(threadId: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(threadId) ?? Promise.resolve();

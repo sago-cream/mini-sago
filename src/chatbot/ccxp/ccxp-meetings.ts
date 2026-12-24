@@ -36,7 +36,7 @@ export const ccxpSchemas = {
     .strict(),
 };
 export type CcxpToolName = keyof typeof ccxpSchemas;
-export const ccxpContextDescription =
+const ccxpContextDescription =
   featureDefinition("ccxp_meetings").capability?.description ??
   featureDefinition("ccxp_meetings").description;
 export const ccxpDescriptions: Record<CcxpToolName, string> = {

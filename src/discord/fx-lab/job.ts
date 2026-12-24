@@ -122,7 +122,7 @@ async function propose(
     session.revoke();
   }
 }
-const usd = (value: number) => value.toFixed(2);
+
 const safeRationale = (value: string) =>
   value
     .replace(/https?:\/\/\S+/gi, "[link omitted]")

@@ -4,7 +4,6 @@ import { buildPromptPlan } from "./prompts";
 import type { ChatbotAccessConfig } from "../../src/chatbot/access";
 import type {
   ChatAnswerJob,
-  ChatbotMcpTraceCall,
   CodexJob,
   ExecutionRouteJob,
   MacAnswerJob,

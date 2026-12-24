@@ -7,7 +7,7 @@ import {
 } from "./cli-broker";
 import { identity, fingerprint, type CliIdentity } from "./cli-session";
 
-export function serveCli(socket: string, id: CliIdentity) {
+function serveCli(socket: string, id: CliIdentity) {
   let busy = false;
   const server = Bun.serve({
     unix: socket,

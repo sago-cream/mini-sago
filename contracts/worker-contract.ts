@@ -37,7 +37,7 @@ export type ChatbotOutgoingFile = {
   data: string;
 };
 
-export type ChatbotReaction = {
+type ChatbotReaction = {
   emoji: string;
   count: number;
   me?: boolean;
@@ -217,7 +217,7 @@ export type ExecutionRouteJob = ChatbotJobBase &
     socialActionCandidateMessageIds?: never;
   };
 
-export type TraceLookupJob = ChatbotJobBase &
+type TraceLookupJob = ChatbotJobBase &
   NonAnswerJob &
   NonRoutingJob & {
     purpose: "trace_lookup";

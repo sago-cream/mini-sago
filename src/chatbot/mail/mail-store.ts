@@ -9,8 +9,8 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailSettings } from "./mail-settings";
 
-export const opaqueToken = () => randomBytes(32).toString("base64url");
-export const tokenHash = (value: string) =>
+const opaqueToken = () => randomBytes(32).toString("base64url");
+const tokenHash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 type Invite = { hash: string; email: string; expires: number };
 type Flow = {
