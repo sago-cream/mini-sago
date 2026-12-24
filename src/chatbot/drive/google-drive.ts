@@ -294,15 +294,23 @@ export function createGoogleDriveClient(
             );
         };
         const accessible = async <T extends { id: string }>(items: T[]) => {
-          const result: T[] = [];
-          for (let offset = 0; offset < items.length; offset += 5) {
-            const batch = items.slice(offset, offset + 5);
-            const allowed = await Promise.all(
-              batch.map((item) => permitted(item.id)),
-            );
-            result.push(...batch.filter((_, index) => allowed[index]));
+          let next = 0;
+          const allowed: boolean[] = [];
+          async function checkItems() {
+            while (next < items.length) {
+              const index = next++;
+              try {
+                allowed[index] = await permitted(items[index]!.id);
+              } catch (error) {
+                next = items.length;
+                throw error;
+              }
+            }
           }
-          return result;
+          await Promise.all(
+            Array.from({ length: Math.min(5, items.length) }, checkItems),
+          );
+          return items.filter((_, i) => allowed[i]);
         };
         if (name === "lookup_calendar_contacts") {
           const input = contactsSchema.parse(raw);

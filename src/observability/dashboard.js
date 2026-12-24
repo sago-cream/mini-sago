@@ -152,9 +152,10 @@ function render() {
     "#8d679a",
     "#9daaa9",
   ];
-  const guilds = group(rows, "guild")
-    .slice(0, 6)
-    .map((g) => g.name);
+  const columns = group(rows, "guild");
+  const byDay = Map.groupBy(rows, (row) => row.day);
+  const byTool = Map.groupBy(rows, (row) => row.tool || "Shared / no tool");
+  const guilds = columns.slice(0, 6).map((g) => g.name);
   const days = credit?.days ?? Number($("#days").value);
   const date = (i) =>
     new Date(Date.now() + 28800000 - i * 86400000).toISOString().slice(0, 10);
@@ -164,10 +165,7 @@ function render() {
       bar = make($("#chart"), "div");
     bar.title = day;
     let daily = 0;
-    for (const g of group(
-      rows.filter((r) => r.day === day),
-      "guild",
-    )) {
+    for (const g of group(byDay.get(day) ?? [], "guild")) {
       daily += g[metric];
       const part = make(bar, "div");
       part.style.height = (g[metric] / max) * 145 + "px";
@@ -183,7 +181,7 @@ function render() {
   }
   for (const d of new Set([date(days - 1), date(0)]))
     make($("#dates"), "small", d);
-  if (group(rows, "guild").length > 6) guilds.push("Others");
+  if (columns.length > 6) guilds.push("Others");
   guilds.forEach((name, i) => {
     const item = make($("#legend"), "span");
     make(item, "i").style.background = colors[i];
@@ -215,7 +213,7 @@ function render() {
       "Est. USD",
     ])
       make(head, "th", label);
-    const groups = group(rows, key);
+    const groups = key === "guild" ? columns : group(rows, key);
     for (const g of groups) {
       const tr = make(table, "tr");
       for (const v of [
@@ -243,15 +241,12 @@ function render() {
   const table = make(block, "table"),
     head = make(table, "tr");
   make(head, "th", "Tool");
-  const columns = group(rows, "guild");
+
   for (const g of columns) make(head, "th", g.name);
   const cells = group(rows, "tool").map((t) => [
     t.name,
     new Map(
-      group(
-        rows.filter((r) => (r.tool || "Shared / no tool") === t.name),
-        "guild",
-      ).map((g) => [g.name, g[metric]]),
+      group(byTool.get(t.name) ?? [], "guild").map((g) => [g.name, g[metric]]),
     ),
   ]);
   const peak = Math.max(1e-10, ...cells.flatMap(([, v]) => [...v.values()]));
