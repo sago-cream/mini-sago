@@ -25,6 +25,11 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | -------------------------------------- | --------- | ---------------------------------------------------------------------- |
 | `DISCORD_APPLICATION_ID`               | Yes       | Discord application ID                                                 |
 | `DISCORD_CUSTOM_STATUS`                | No        | Initial text when no saved status exists                               |
+| `MINISAGO_USAGE_PATH`                  | No        | Daily API usage SQLite file, defaults to the state directory           |
+| `MINISAGO_USAGE_TOKEN`                 | No        | Private [usage dashboard](operations.md#api-usage) bearer token        |
+| `MINISAGO_MONTHLY_CREDIT_USD`          | No        | Shared monthly OpenAI allowance in USD, default 100                    |
+| `MINISAGO_CREDIT_RESET_DAY`            | No        | Day of month at midnight Taipei time, 1–28, default 21                 |
+| `MINISAGO_API_PRICES`                  | No        | Optional per-model USD rates for estimated token costs                 |
 | `MINISAGO_DEVELOPER_THREADS_PATH`      | No        | Persistent development-thread recovery metadata                        |
 | `MINISAGO_BOT_STATUS_FILE`             | No        | Persistent bot status; `/app/state/bot-status.json`                    |
 | `DISCORD_BOT_TOKEN`                    | Yes       | Discord REST and Gateway authentication                                |

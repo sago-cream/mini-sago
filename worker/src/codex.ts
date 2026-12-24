@@ -93,6 +93,7 @@ type CodexRunOptions = {
   mcpUrl: string;
   sandboxUrl: string;
   chatbotAccess: ChatbotAccessConfig;
+  onUsage?: (usage: import("../../contracts/worker-contract").ApiUsage) => void;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
   onPromptCompiled?: (telemetry: ChatbotPromptTelemetry) => void;
   onProgress?: (progress: ChatbotTaskProgress) => void;
@@ -409,6 +410,7 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
             prepared.outputsDirectory,
             apiImageGeneration({
               apiKey: options.chatApiKey,
+              onUsage: options.onUsage,
               model: options.imageModel,
               client: options.chatClient,
             }),
@@ -451,6 +453,7 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
     );
     const content = await runOpenAIChat({
       apiKey: options.chatApiKey,
+      onUsage: options.onUsage,
       client: options.chatClient,
       ...profile,
       instructions: prompt.developerInstructions,
@@ -482,6 +485,7 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
             JSON.parse(
               await runOpenAIChat({
                 apiKey: options.chatApiKey,
+                onUsage: options.onUsage,
                 client: options.chatClient,
                 ...profile,
                 instructions: IDENTITY_REPAIR_INSTRUCTIONS,

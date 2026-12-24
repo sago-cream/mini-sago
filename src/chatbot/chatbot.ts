@@ -762,6 +762,7 @@ async function handleChatbotMentionRequest({
         const routeJob: ChatbotJob = {
           id: randomUUID(),
           requesterUserId,
+          guildId: message.guild_id,
           purpose: "execution_route",
           channelId: message.channel_id,
           requestMessageId: message.id,
@@ -874,6 +875,7 @@ async function handleChatbotMentionRequest({
         ...(fxPortfolio ? { fxPortfolio } : {}),
         id: randomUUID(),
         requesterUserId,
+        guildId: message.guild_id,
         purpose: "answer" as const,
         visibility: invocation?.visibility ?? ("channel" as const),
         channelId: message.channel_id,

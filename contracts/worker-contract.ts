@@ -165,7 +165,19 @@ export type ChatbotServerMemory = {
   }>;
 };
 
+export type ApiUsage = {
+  service: "responses" | "images" | "tool" | "web_search";
+  model: string;
+  tool?: string;
+  input?: number;
+  cached?: number;
+  imageInput?: number;
+  output?: number;
+  failed: boolean;
+  ms: number;
+};
 type ChatbotJobBase = {
+  guildId?: string;
   visibility?: "channel" | "private";
   id: string;
   requesterUserId: string;
@@ -565,6 +577,7 @@ export function parseChatbotJob(value: unknown): ChatbotJob | null {
 }
 
 export type MacAgentClientMessage =
+  | { type: "usage"; jobId: string; usage: ApiUsage }
   | {
       type: "authenticate";
       protocolVersion: number;

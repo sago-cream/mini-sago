@@ -1,3 +1,4 @@
+import { usageStore } from "../observability/usage";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 
@@ -176,6 +177,7 @@ describe("Mac agent bridge", () => {
     const { socket, sent } = connectWorker(bridge);
     const job: ChatbotJob = {
       id: "job-1",
+      guildId: "usage-test",
       requesterUserId: "test-user",
       purpose: "answer",
       executionRoute: "chat",
@@ -193,6 +195,29 @@ describe("Mac agent bridge", () => {
     expect(dispatch.status).toBe("accepted");
     expect(bridge.dispatch({ ...job, id: "job-2" }).status).toBe("busy");
     expect(JSON.parse(sent.at(-1)!)).toEqual({ type: "job", job });
+    for (const jobId of [job.id, "absent"]) {
+      bridge.message(
+        socket,
+        JSON.stringify({
+          type: "usage",
+          jobId,
+          usage: {
+            service: "responses",
+            guild: "forged",
+            model: "test",
+            failed: false,
+            ms: 10,
+            input: 10,
+            cached: 2,
+            output: 3,
+          },
+        }),
+      );
+    }
+    expect(usageStore().summary("usage-test", 1).usage).toMatchObject([
+      { requests: 1, inputTokens: 10, cachedInputTokens: 2, outputTokens: 3 },
+    ]);
+    expect(usageStore().summary("forged", 1).usage).toEqual([]);
 
     bridge.message(
       socket,

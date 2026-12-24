@@ -1,3 +1,4 @@
+import { measuredFetch } from "../observability/usage";
 const MAX_READER_BYTES = 256_000;
 
 export class PublicPageReadError extends Error {}
@@ -21,15 +22,18 @@ export async function fetchReaderPage(
   url: string,
   readerBaseUrl = publicPageReaderBaseUrl(),
 ) {
-  const response = await fetch(buildReaderUrl(url, readerBaseUrl), {
-    headers: {
-      "User-Agent": "MiniSago/0.1",
-      "X-Cache-Tolerance": "300",
-      "X-Respond-With": "markdown",
+  const response = await measuredFetch("Reader")(
+    buildReaderUrl(url, readerBaseUrl),
+    {
+      headers: {
+        "User-Agent": "MiniSago/0.1",
+        "X-Cache-Tolerance": "300",
+        "X-Respond-With": "markdown",
+      },
+      signal: AbortSignal.timeout(30_000),
+      redirect: "error",
     },
-    signal: AbortSignal.timeout(30_000),
-    redirect: "error",
-  });
+  );
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new PublicPageReadError(

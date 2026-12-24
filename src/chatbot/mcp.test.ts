@@ -2518,3 +2518,35 @@ test("split exposes its listed tools and rejects model-supplied Discord identity
   await client.close();
   session.revoke();
 });
+
+test("member API consumption is bound to the host guild and unavailable in DMs", async () => {
+  for (const usageGuild of [undefined, "guild-a"]) {
+    const session = registerChatbotMcpSession(
+      { ...handlers(), usageGuild },
+      {
+        featureAccess: (feature) =>
+          createFeatureAccess(feature, {
+            guildId: usageGuild,
+            requesterId: "member",
+            ownerId: "owner",
+          }),
+      },
+    );
+    const client = await connect(session.token);
+    const name = "get_guild_api_usage";
+    const tool = (await client.listTools()).tools.find((t) => t.name === name);
+    expect(!!tool).toBe(!!usageGuild);
+    if (tool) {
+      expect(Object.keys(tool.inputSchema.properties ?? {})).toEqual(["days"]);
+      expect(
+        (await client.callTool({ name, arguments: { days: 91 } })).isError,
+      ).toBe(true);
+      expect(
+        (await client.callTool({ name, arguments: { days: 3 } }))
+          .structuredContent,
+      ).toMatchObject({ timezone: "Asia/Taipei", usage: [] });
+    }
+    await client.close();
+    session.revoke();
+  }
+});

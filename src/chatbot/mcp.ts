@@ -1,3 +1,4 @@
+import { toolContext, usageStore } from "../observability/usage";
 import type { SplitHandlers } from "./split/split";
 import { listChannelsSchema } from "../discord/api/guild-channels";
 import {
@@ -338,6 +339,7 @@ export type ChatbotGuildStickerDeleteInput = {
 };
 
 export type ChatbotMcpSessionHandlers = {
+  usageGuild?: string;
   listGuildStickers?: (guild?: string) => ReturnType<typeof listGuildStickers>;
   deleteGuildSticker?: (
     input: ChatbotGuildStickerDeleteInput,
@@ -607,6 +609,7 @@ function availableCapabilities(
     featureCapability("discord_context", { availability: "available" }),
   ];
 
+  if (handlers.usageGuild) capabilities.push(featureCapability("guild_usage"));
   if (handlers.readMessageReactions) {
     capabilities.push(
       featureCapability("reaction_lookup", { availability: "available" }),
@@ -813,7 +816,11 @@ function createServer(session: ChatbotMcpSession) {
         return toolResult({ status: "forbidden" });
       return result;
     };
-    const tool = server.registerTool(name, config, guarded as typeof callback);
+    const measured = (...args: Parameters<typeof callback>) =>
+      toolContext.run({ guild: session.handlers.usageGuild, tool: name }, () =>
+        guarded(...args),
+      );
+    const tool = server.registerTool(name, config, measured as typeof callback);
     if (!session.featureAccess(feature).available()) tool.disable();
     return tool;
   };
@@ -824,6 +831,18 @@ function createServer(session: ChatbotMcpSession) {
     openWorldHint: false,
   } as const;
 
+  const guild = session.handlers.usageGuild;
+  if (guild)
+    registerFeatureTool(
+      "get_guild_api_usage",
+      {
+        description:
+          "Show the current Discord server's recorded AI API consumption by service and purpose for the last 1–90 Taipei calendar days including today. Includes this guild’s estimated percentage of the shared monthly OpenAI credit for the current cycle. Explain partial coverage. Never infer a provider balance.",
+        inputSchema: { days: z.number().int().min(1).max(90).default(7) },
+        annotations: readAnnotations,
+      },
+      async ({ days }) => toolResult(usageStore().summary(guild, days)),
+    );
   if (session.handlers.mirrorChannel) {
     registerFeatureTool(
       "mirror_channel",

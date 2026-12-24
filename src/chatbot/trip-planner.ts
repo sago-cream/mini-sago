@@ -1,3 +1,4 @@
+import { measuredFetch } from "../observability/usage";
 import { randomUUID } from "node:crypto";
 
 export const KYUSHU_TRIP_GUILD_ID = "1282936453134815275";
@@ -311,7 +312,7 @@ export function createTripPlannerClient(
   const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
 
   const load = async () => {
-    const response = await fetch(url, {
+    const response = await measuredFetch("Trip planner")(url, {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
@@ -336,7 +337,7 @@ export function createTripPlannerClient(
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const envelope = await load();
       const changed = applyEdit(envelope.data, input);
-      const response = await fetch(url, {
+      const response = await measuredFetch("Trip planner")(url, {
         method: "PUT",
         headers: {
           ...headers,

@@ -1,3 +1,4 @@
+import { recordUsage } from "../observability/usage";
 import { hasContextAttachments } from "../../contracts/message-context";
 import { requestsNewDeveloperThread } from "./developer-thread-control";
 import { z } from "zod";
@@ -90,6 +91,8 @@ export async function routeWithJev(
     return undefined;
   const key = options.apiKey ?? process.env.TYPESAFE_API_KEY?.trim();
   if (!key) return undefined;
+  const start = Date.now();
+  let usage: { input_tokens: number; output_tokens: number } | undefined;
   try {
     const response = await (options.fetch ?? fetch)(
       "https://api.typesafe.ai/v1/systemone",
@@ -106,6 +109,7 @@ export async function routeWithJev(
     );
     if (!response.ok) return undefined;
     const parsed = parseJevResponse(await response.json());
+    usage = parsed.usage;
     const route = parsed.answers.route;
     if (route.confidence < 0.8 || route.choice === "oracle") return undefined;
     return JSON.stringify({
@@ -116,5 +120,14 @@ export async function routeWithJev(
     });
   } catch {
     return undefined;
+  } finally {
+    recordUsage(job.guildId, job.purpose, {
+      service: "jev",
+      model: "jev-latest",
+      input: usage?.input_tokens,
+      output: usage?.output_tokens,
+      failed: !usage,
+      ms: Date.now() - start,
+    });
   }
 }

@@ -34,6 +34,9 @@ export function apiImageGeneration(options: {
   apiKey: string;
   model?: string;
   client?: OpenAI;
+  onUsage?: (
+    usage: import("../../../contracts/worker-contract").ApiUsage,
+  ) => void;
 }): ImageGenerationRunner {
   const client = options.client ?? new OpenAI({ apiKey: options.apiKey });
   return async (input, signal) => {
@@ -52,21 +55,43 @@ export function apiImageGeneration(options: {
         : ("auto" as const),
     };
     const requestOptions = { signal: requestSignal, maxRetries: 0 };
-    const result = input.imagePaths.length
-      ? await client.images.edit(
-          {
-            ...body,
-            image: await Promise.all(
-              input.imagePaths.map(async (path, index) =>
-                toFile(await readFile(path), `reference-${index}.png`, {
-                  type: "image/png",
-                }),
+    const start = Date.now();
+    const result = await (
+      input.imagePaths.length
+        ? client.images.edit(
+            {
+              ...body,
+              image: await Promise.all(
+                input.imagePaths.map(async (path, index) =>
+                  toFile(await readFile(path), `reference-${index}.png`, {
+                    type: "image/png",
+                  }),
+                ),
               ),
-            ),
-          },
-          requestOptions,
-        )
-      : await client.images.generate(body, requestOptions);
+            },
+            requestOptions,
+          )
+        : client.images.generate(body, requestOptions)
+    ).catch((error) => {
+      options.onUsage?.({
+        service: "images",
+        tool: "generate_image",
+        model: body.model,
+        failed: true,
+        ms: Date.now() - start,
+      });
+      throw error;
+    });
+    options.onUsage?.({
+      service: "images",
+      tool: "generate_image",
+      model: body.model,
+      failed: false,
+      ms: Date.now() - start,
+      input: result.usage?.input_tokens,
+      imageInput: result.usage?.input_tokens_details?.image_tokens,
+      output: result.usage?.output_tokens,
+    });
     requestSignal.throwIfAborted();
     const encoded = result.data?.[0]?.b64_json;
     if (result.data?.length !== 1 || !encoded)

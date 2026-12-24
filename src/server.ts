@@ -1,3 +1,4 @@
+import { usageRequest } from "./observability/http";
 import { startFxLab } from "./discord/fx-lab/job";
 import { fxLabEnabled } from "./discord/fx-lab/store";
 import { ctraderPracticeEnabled } from "./discord/fx-lab/ctrader-transport";
@@ -73,6 +74,8 @@ function buildHealthResponse() {
 
 function handleRequest(request: Request, server: Server<MacAgentSocketData>) {
   const { pathname } = new URL(request.url);
+  if (["/usage", "/dashboard.js", "/api/usage"].includes(pathname))
+    return usageRequest(request);
   const calendarPage = handleCalendarPage(request);
   if (calendarPage) return calendarPage;
   const mailResponse = handleMailRequest(request);

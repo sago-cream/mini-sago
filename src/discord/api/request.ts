@@ -1,3 +1,4 @@
+import { measuredFetch } from "../../observability/usage";
 import { timing, type TimingSink } from "../../observability/timing";
 import { setTimeout as delay } from "node:timers/promises";
 const DISCORD_API_BASE_URL = "https://discord.com/api/v10";
@@ -33,7 +34,7 @@ export function createDiscordRequest(
     }
 
     const response = await clock.span("http.response_headers", () =>
-      fetch(`${DISCORD_API_BASE_URL}${path}`, {
+      measuredFetch("Discord")(`${DISCORD_API_BASE_URL}${path}`, {
         signal,
         method: options.method ?? "GET",
         headers,
