@@ -356,3 +356,37 @@ test("checkpoints each post before attempting the next", async () => {
   await scheduler.tick();
   expect(saved.map((r) => r.content)).toEqual(["second"]);
 });
+
+test("stop during load or delivery invalidates old timers and restart schedules once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "reminder-timer-"));
+  directories.push(directory);
+  const pending: Array<() => void> = [];
+  let now = Date.now();
+  const scheduler: ReminderScheduler = new ReminderScheduler({
+    stateFile: join(directory, "state.json"),
+    now: () => new Date(now),
+    schedule: (fn) => {
+      pending.push(fn);
+      return setTimeout(() => {}, 60000).unref();
+    },
+    post: async () => scheduler.stop(),
+  });
+  schedulers.push(scheduler);
+  const loading = scheduler.start();
+  scheduler.stop();
+  await loading;
+  expect(pending).toHaveLength(0);
+  await scheduler.create({
+    requesterUserId: "u",
+    channelId: "c",
+    content: "x",
+    runAt: new Date(now + 1000).toISOString(),
+  });
+  now += 2000;
+  pending.shift()!();
+  await scheduler.cancel("c", "missing");
+  await Bun.sleep(0);
+  expect(pending).toHaveLength(0);
+  await Promise.all([scheduler.start(), scheduler.start()]);
+  expect(pending).toHaveLength(1);
+});

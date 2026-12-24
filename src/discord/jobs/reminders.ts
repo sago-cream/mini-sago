@@ -111,8 +111,47 @@ function parseState(value: unknown): ReminderState {
   return { version: 1, reminders: state.reminders };
 }
 
+function parseSchedule(
+  input: CreateReminderInput | EditReminderInput,
+  now: Date,
+  current?: Reminder,
+) {
+  const timezone =
+    input.timezone?.trim() ||
+    (input.cron && current
+      ? current.timezone || LEGACY_DEFAULT_TIMEZONE
+      : undefined);
+  let nextRun: Date;
+  if (input.cron) {
+    if (!timezone) {
+      throw new Error("Recurring reminders require an IANA timezone.");
+    }
+    ensureTimezone(timezone);
+    nextRun = cronNextRun(input.cron.trim(), timezone, now);
+  } else {
+    if (timezone) ensureTimezone(timezone);
+    nextRun = new Date(input.runAt!);
+    if (!Number.isFinite(nextRun.getTime())) {
+      throw new Error("runAt must be an ISO 8601 timestamp with an offset.");
+    }
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/u.test(input.runAt!)) {
+      throw new Error("runAt must include Z or a UTC offset.");
+    }
+    if (nextRun.getTime() <= now.getTime()) {
+      throw new Error("runAt must be in the future.");
+    }
+  }
+
+  return {
+    nextRunAt: nextRun.toISOString(),
+    ...(input.cron ? { cron: input.cron.trim() } : {}),
+    ...(timezone ? { timezone } : {}),
+  };
+}
 export class ReminderScheduler {
   private reminders: Reminder[] = [];
+  private generation = 0;
+  private running = false;
   private started?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
   private operation = Promise.resolve();
@@ -126,9 +165,14 @@ export class ReminderScheduler {
   }
 
   start() {
-    this.started ??= this.load()
-      .then(() => this.scheduleNextTick())
+    if (this.running) return this.started!;
+    this.running = true;
+    const generation = ++this.generation;
+    const loaded = this.started ?? this.load();
+    this.started = loaded
+      .then(() => this.scheduleNextTick(generation))
       .catch((error) => {
+        this.running = false;
         this.started = undefined;
         throw error;
       });
@@ -136,6 +180,8 @@ export class ReminderScheduler {
   }
 
   stop() {
+    this.running = false;
+    this.generation++;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -161,39 +207,13 @@ export class ReminderScheduler {
       }
 
       const now = this.now();
-      const timezone = input.timezone?.trim();
-      let nextRun: Date;
-      if (input.cron) {
-        if (!timezone) {
-          throw new Error("Recurring reminders require an IANA timezone.");
-        }
-        ensureTimezone(timezone);
-        nextRun = cronNextRun(input.cron.trim(), timezone, now);
-      } else {
-        if (timezone) ensureTimezone(timezone);
-        nextRun = new Date(input.runAt!);
-        if (!Number.isFinite(nextRun.getTime())) {
-          throw new Error(
-            "runAt must be an ISO 8601 timestamp with an offset.",
-          );
-        }
-        if (!/(?:Z|[+-]\d{2}:\d{2})$/u.test(input.runAt!)) {
-          throw new Error("runAt must include Z or a UTC offset.");
-        }
-        if (nextRun.getTime() <= now.getTime()) {
-          throw new Error("runAt must be in the future.");
-        }
-      }
-
       const reminder: Reminder = {
         id: randomUUID(),
         requesterUserId: input.requesterUserId,
         channelId: input.channelId,
         content,
         createdAt: now.toISOString(),
-        nextRunAt: nextRun.toISOString(),
-        ...(input.cron ? { cron: input.cron.trim() } : {}),
-        ...(timezone ? { timezone } : {}),
+        ...parseSchedule(input, now),
       };
       const reminders = [...this.reminders, reminder];
       await this.write(reminders);
@@ -232,49 +252,14 @@ export class ReminderScheduler {
         throw new Error("Provide at most one of runAt or cron.");
       }
 
-      const now = this.now();
-      const timezone = input.timezone?.trim();
-      let schedule: Pick<Reminder, "nextRunAt"> &
-        Partial<Pick<Reminder, "cron" | "timezone">>;
-      if (input.cron) {
-        const cronTimezone =
-          timezone || current.timezone || LEGACY_DEFAULT_TIMEZONE;
-        ensureTimezone(cronTimezone);
-        schedule = {
-          nextRunAt: cronNextRun(
-            input.cron.trim(),
-            cronTimezone,
-            now,
-          ).toISOString(),
-          cron: input.cron.trim(),
-          timezone: cronTimezone,
-        };
-      } else if (input.runAt) {
-        if (timezone) ensureTimezone(timezone);
-        const nextRun = new Date(input.runAt);
-        if (!Number.isFinite(nextRun.getTime())) {
-          throw new Error(
-            "runAt must be an ISO 8601 timestamp with an offset.",
-          );
-        }
-        if (!/(?:Z|[+-]\d{2}:\d{2})$/u.test(input.runAt)) {
-          throw new Error("runAt must include Z or a UTC offset.");
-        }
-        if (nextRun.getTime() <= now.getTime()) {
-          throw new Error("runAt must be in the future.");
-        }
-        schedule = {
-          nextRunAt: nextRun.toISOString(),
-          ...(timezone ? { timezone } : {}),
-        };
-      } else {
-        schedule = {
-          nextRunAt: current.nextRunAt,
-          ...(current.cron ? { cron: current.cron } : {}),
-          ...(current.timezone ? { timezone: current.timezone } : {}),
-        };
-      }
-
+      const schedule =
+        input.cron || input.runAt
+          ? parseSchedule(input, this.now(), current)
+          : {
+              nextRunAt: current.nextRunAt,
+              ...(current.cron ? { cron: current.cron } : {}),
+              ...(current.timezone ? { timezone: current.timezone } : {}),
+            };
       const reminder: Reminder = {
         id: current.id,
         requesterUserId: current.requesterUserId,
@@ -315,17 +300,25 @@ export class ReminderScheduler {
 
   async tick() {
     await this.start();
-    await this.runExclusive(async () => {
-      const now = this.now();
-      const due = this.reminders.filter((reminder) => {
-        const failedAt = this.failedAttempts.get(reminder.id);
-        return (
-          Date.parse(reminder.nextRunAt) <= now.getTime() &&
-          (!failedAt || now.getTime() - failedAt >= FAILED_ATTEMPT_BACKOFF_MS)
-        );
-      });
+    const now = this.now();
+    const due = this.reminders.filter((reminder) => {
+      const failedAt = this.failedAttempts.get(reminder.id);
+      return (
+        Date.parse(reminder.nextRunAt) <= now.getTime() &&
+        (!failedAt || now.getTime() - failedAt >= FAILED_ATTEMPT_BACKOFF_MS)
+      );
+    });
 
-      for (const reminder of due) {
+    for (const reminder of due) {
+      await this.runExclusive(async () => {
+        // An edit, cancellation or concurrent tick may have run while waiting.
+        if (
+          !this.reminders.includes(reminder) ||
+          Date.parse(reminder.nextRunAt) > now.getTime() ||
+          (this.failedAttempts.get(reminder.id) ?? -Infinity) >
+            now.getTime() - FAILED_ATTEMPT_BACKOFF_MS
+        )
+          return;
         try {
           await this.options.post(reminder);
           this.failedAttempts.delete(reminder.id);
@@ -343,11 +336,11 @@ export class ReminderScheduler {
         } catch (error) {
           this.failedAttempts.set(reminder.id, now.getTime());
           console.error(`Failed to post reminder ${reminder.id}:`, error);
-          continue;
+          return;
         }
         await this.write();
-      }
-    });
+      });
+    }
   }
 
   private async load() {
@@ -361,9 +354,14 @@ export class ReminderScheduler {
     }
   }
 
-  private scheduleNextTick() {
+  private scheduleNextTick(generation: number) {
+    if (generation !== this.generation) return;
     this.timer = this.schedule(() => {
-      void this.tick().finally(() => this.scheduleNextTick());
+      if (generation !== this.generation) return;
+      this.timer = undefined;
+      void this.tick()
+        .catch((error) => console.error("Reminder tick failed", error))
+        .finally(() => this.scheduleNextTick(generation));
     }, CHECK_INTERVAL_MS);
   }
 
