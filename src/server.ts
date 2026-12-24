@@ -154,7 +154,14 @@ if (reminderBotToken) {
 }
 
 if (process.env.DISCORD_GATEWAY_DISABLED !== "true") {
-  startInstagramGateway();
+  const gateway = startInstagramGateway();
+  if (gateway) {
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+      process.once(signal, () => {
+        gateway.stop();
+        process.exit(0);
+      });
+  }
 }
 
 startFxLab();

@@ -5,6 +5,10 @@ const MAX_WEBHOOK_RESPONSES = 4;
 export class WebhookLoopTracker {
   private channels = new Map<string, Map<string, number>>();
 
+  removeChannel(id: string) {
+    this.channels.delete(id);
+  }
+
   observe(message: DiscordMessage, botUserId: string) {
     if (
       message.author?.id &&

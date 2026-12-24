@@ -107,7 +107,7 @@ export {
 const TYPING_REFRESH_MS = 8_000;
 const ACTIVE_CONVERSATION_TTL_MS = 90_000;
 
-const webhookLoops = new WebhookLoopTracker();
+export const webhookLoops = new WebhookLoopTracker();
 
 export function chatbotFailureReply(kind: ChatbotFailureKind) {
   if (kind === "unavailable") {

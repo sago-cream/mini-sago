@@ -32,6 +32,7 @@ import {
 } from "./social/social-proxy";
 import {
   ChatbotConversationTracker,
+  webhookLoops,
   handleChatbotMention,
   extractChatbotRequest,
   handleDeveloperInteraction,
@@ -468,8 +469,11 @@ export class InstagramGatewayClient implements VoiceGateway {
       return;
     }
 
-    if (payload.t === "CHANNEL_DELETE")
-      this.mirrors.removeChannel((payload.d as { id: string }).id);
+    if (payload.t === "CHANNEL_DELETE" || payload.t === "THREAD_DELETE") {
+      const id = (payload.d as { id: string }).id;
+      this.mirrors.removeChannel(id);
+      webhookLoops.removeChannel(id);
+    }
     if (payload.t === "GUILD_DELETE") {
       this.mirrors.removeGuild((payload.d as { id: string }).id);
     }
