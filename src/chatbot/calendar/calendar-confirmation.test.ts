@@ -659,3 +659,37 @@ test("long event titles and additional answers stay within Discord message limit
   expect(cancelled.embeds[0].description).toContain("已取消");
   expect(cancelled.components).toEqual([]);
 });
+
+test("expiry isolates failed edits, retries them and preserves concurrent discussion", async () => {
+  const f = fixture();
+  await f.wrapped.call("create_calendar_event", booking);
+  const [first] = JSON.parse(readFileSync(f.path, "utf8"));
+  first.expires = Date.now() - 1;
+  writeFileSync(
+    f.path,
+    JSON.stringify([
+      first,
+      { ...first, id: "second", responseMessageId: "second" },
+    ]),
+  );
+  await expireCalendarDrafts(async (path, options) => {
+    if (path.endsWith("/preview1")) {
+      await updateCalendarDraftDiscussion(
+        "second",
+        "new discussion",
+        f.discord,
+      );
+      throw new Error("503 unavailable");
+    }
+    return f.discord(path, options);
+  });
+  const [, second] = JSON.parse(readFileSync(f.path, "utf8"));
+  expect(second.discussion).toBe("new discussion");
+  expect(second.result).toContain("已過期");
+  const count = f.messages.length;
+  await expireCalendarDrafts(f.discord);
+  await expireCalendarDrafts(f.discord);
+  expect(f.messages.slice(count).map((m) => m.path)).toEqual([
+    "/channels/channel1/messages/preview1",
+  ]);
+});

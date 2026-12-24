@@ -36,6 +36,7 @@ const draftSchema = z.object({
   input: z.record(z.string(), z.unknown()),
   preview: z.string(),
   result: z.string().optional(),
+  expiryNoticePending: z.boolean().optional(),
   details: z
     .object({
       title: z.string(),
@@ -104,11 +105,13 @@ function load(): Draft[] {
     throw new Error("Calendar draft storage is unavailable.");
   }
 }
+let revision = 0;
 function save(drafts: Draft[]) {
   const path = statePath();
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path + ".tmp", JSON.stringify(drafts), { mode: 0o600 });
   renameSync(path + ".tmp", path);
+  revision++;
 }
 function put(draft: Draft) {
   save([...load().filter((d) => d.id !== draft.id), draft]);
@@ -150,22 +153,51 @@ export async function expireCalendarDrafts(
   discord: DiscordRequest,
   now = Date.now(),
 ) {
-  for (const draft of load()) {
+  let drafts = load();
+  let changed = false;
+  for (const draft of drafts) {
     if (draft.result || busy.has(draft.id)) continue;
-    const interrupted = draft.state === "saving";
-    if (!interrupted && (draft.expires > now || draft.state === "uncertain"))
-      continue;
-    busy.add(draft.id);
-    try {
-      if (interrupted) {
-        draft.state = "uncertain";
-        draft.error = "未收到 Google 的回覆。";
-      } else draft.result = `「${title(draft)}」草稿已過期。`;
-      await update(draft, discord);
-      put(draft);
-    } finally {
-      await release(draft.id);
+    if (draft.state === "saving") {
+      draft.state = "uncertain";
+      draft.error = "未收到 Google 的回覆。";
+    } else {
+      if (draft.expires > now || draft.state === "uncertain") continue;
+      draft.result = `「${title(draft)}」草稿已過期。`;
     }
+    draft.expiryNoticePending = true;
+    changed = true;
+  }
+  // Persist transitions before network I/O. Retrying a PATCH after restart is safe.
+  if (changed) save(drafts);
+  let snapshot = revision;
+  let byId = new Map(drafts.map((d) => [d.id, d]));
+  const delivered = new Set<string>();
+  for (const { id, expiryNoticePending } of drafts) {
+    if (!expiryNoticePending || busy.has(id)) continue;
+    if (snapshot !== revision) {
+      byId = new Map(load().map((d) => [d.id, d]));
+      snapshot = revision;
+    }
+    const draft = byId.get(id);
+    if (!draft?.expiryNoticePending) continue;
+    busy.add(id);
+    try {
+      await update(draft, discord);
+      delivered.add(id);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("404 "))
+        delivered.add(id);
+      else console.warn("Calendar draft notice will be retried.");
+    } finally {
+      await release(id);
+    }
+  }
+  if (delivered.size) {
+    if (snapshot !== revision) drafts = load();
+    else drafts = [...byId.values()];
+    for (const draft of drafts)
+      if (delivered.has(draft.id)) delete draft.expiryNoticePending;
+    save(drafts);
   }
 }
 
@@ -517,6 +549,7 @@ export async function handleCalendarConfirmation(
         const details = await prepare(draft.name, input, client);
         const fresh: Draft = {
           ...draft,
+          expiryNoticePending: undefined,
           id: hash(randomUUID()).slice(0, 40),
           input,
           details,
