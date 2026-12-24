@@ -795,3 +795,42 @@ test("Drive revocation also closes already-issued document media", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("search keeps five permission checks in flight and preserves result order", async () => {
+  const files = Array.from({ length: 9 }, (_, i) => ({
+    ...file,
+    id: "file_" + i,
+  }));
+  let active = 0,
+    peak = 0;
+  const slow = Promise.withResolvers<void>();
+  const sixth = Promise.withResolvers<void>();
+  const { client } = fixture(
+    () => Response.json({ files }),
+    async (url) => {
+      peak = Math.max(peak, ++active);
+      if (url.pathname.includes("/file_0/")) await slow.promise;
+      if (url.pathname.includes("/file_5/")) sixth.resolve();
+      await Bun.sleep(0);
+      active--;
+      return Response.json({
+        permissions: [
+          { id: DRIVE_ROLE_MAPPINGS[0].groupId, type: "group", role: "reader" },
+        ],
+      });
+    },
+  );
+  const search = client.call("search_drive_files", { driveId });
+  try {
+    await Promise.race([
+      sixth.promise,
+      Bun.sleep(1000).then(() => {
+        throw Error("permission queue stalled");
+      }),
+    ]);
+  } finally {
+    slow.resolve();
+  }
+  expect(peak).toBe(5);
+  expect((await search).files).toMatchObject(files.map(({ id }) => ({ id })));
+});

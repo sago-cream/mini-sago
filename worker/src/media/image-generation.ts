@@ -6,7 +6,7 @@ import { MediaProcessor } from "./media";
 import { recordGeneratedImage } from "./generated-image";
 import type { ChatLocalTool } from "../openai-chat";
 
-export const IMAGE_GENERATION_TIMEOUT_MS = 240_000;
+const IMAGE_GENERATION_TIMEOUT_MS = 240_000;
 export const imageGenerationSchema = {
   prompt: z.string().trim().min(1).max(8_000),
   mediaIds: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
@@ -26,7 +26,7 @@ export type ImageGenerationRunner = (
 ) => Promise<Uint8Array>;
 
 export const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-flare";
-export const IMAGE_GENERATION_DESCRIPTION =
+const IMAGE_GENERATION_DESCRIPTION =
   "Generate an image from a prompt or edit referenced request-local images. Supply mediaIds from attachments, avatars, read_guild_emoji, or prior media outputs; omit them for a new image. Uses the OpenAI Image API. purpose emoji creates a transparent 128×128 PNG under 256 KiB; sticker creates a transparent 320×320 PNG under 512 KiB. transparentBackground overrides the purpose default. Editing produces a still image and preserves the source. Returns a reusable mediaId for add_guild_expression and subsequent edits. The host automatically attaches the latest generated result to the Discord answer. Do not claim success without a complete result, and do not add or replace an expression unless explicitly requested.";
 
 /** API credentials stay in the worker; only reference image bytes leave the host. */

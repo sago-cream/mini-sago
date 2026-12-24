@@ -255,9 +255,9 @@ const searchQuery = z
     "At least one search filter is required.",
   );
 
-export type ChatbotMcpSearchQuery = z.infer<typeof searchQuery>;
+type ChatbotMcpSearchQuery = z.infer<typeof searchQuery>;
 
-export type ChatbotMcpStatus = "complete" | "not_found" | "unavailable";
+type ChatbotMcpStatus = "complete" | "not_found" | "unavailable";
 
 export type ChatbotMcpContextResult = {
   history: {

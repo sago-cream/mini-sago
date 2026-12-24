@@ -37,8 +37,6 @@ export {
   PROMPT_VERSION,
   VOICE_ANSWER_OUTPUT_SCHEMA,
 } from "./answer";
-export { EXECUTION_ROUTE_OUTPUT_SCHEMA } from "./execution-route";
-export { SOCIAL_ACTION_OUTPUT_SCHEMA } from "./social-action";
 
 export const PROMPT_PLAN_VERSIONS = {
   policy: 22,

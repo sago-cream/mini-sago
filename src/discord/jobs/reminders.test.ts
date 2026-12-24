@@ -356,3 +356,69 @@ test("checkpoints each post before attempting the next", async () => {
   await scheduler.tick();
   expect(saved.map((r) => r.content)).toEqual(["second"]);
 });
+
+test("stop during load or delivery invalidates old timers and restart schedules once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "reminder-timer-"));
+  directories.push(directory);
+  const pending: Array<() => void> = [];
+  let now = Date.now();
+  const scheduler: ReminderScheduler = new ReminderScheduler({
+    stateFile: join(directory, "state.json"),
+    now: () => new Date(now),
+    schedule: (fn) => {
+      pending.push(fn);
+      return setTimeout(() => {}, 60000).unref();
+    },
+    post: async () => scheduler.stop(),
+  });
+  schedulers.push(scheduler);
+  const loading = scheduler.start();
+  scheduler.stop();
+  await loading;
+  expect(pending).toHaveLength(0);
+  await scheduler.create({
+    requesterUserId: "u",
+    channelId: "c",
+    content: "x",
+    runAt: new Date(now + 1000).toISOString(),
+  });
+  now += 2000;
+  await pending.shift()!();
+  expect(pending).toHaveLength(0);
+  await Promise.all([scheduler.start(), scheduler.start()]);
+  expect(pending).toHaveLength(1);
+});
+
+test("a slow delivery allows unrelated cancellations and serializes duplicate ticks", async () => {
+  const sending = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const posts: string[] = [];
+  const { scheduler, setNow } = await setup(
+    new Date("2026-01-01"),
+    async (r) => {
+      posts.push(r.content);
+      sending.resolve();
+      await release.promise;
+    },
+  );
+  const create = (content: string) =>
+    scheduler.create({
+      requesterUserId: "u",
+      channelId: "c",
+      content,
+      runAt: "2026-01-02T00:00:00Z",
+    });
+  await create("first");
+  const second = await create("second");
+  setNow(new Date("2026-01-03"));
+  const firstTick = scheduler.tick();
+  await sending.promise;
+  const otherTick = scheduler.tick();
+  try {
+    expect(await scheduler.cancel("c", second.id)).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await Promise.all([firstTick, otherTick]);
+  expect(posts).toEqual(["first"]);
+});

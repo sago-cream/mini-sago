@@ -2,7 +2,7 @@ import { measuredFetch } from "../observability/usage";
 import { randomUUID } from "node:crypto";
 
 export const KYUSHU_TRIP_GUILD_ID = "1282936453134815275";
-export const DEFAULT_KYUSHU_WORKSPACE_URL =
+const DEFAULT_KYUSHU_WORKSPACE_URL =
   "https://kyushu.hsichen.dev/api/workspaces/kyushu-2026";
 
 type ScheduleKind =

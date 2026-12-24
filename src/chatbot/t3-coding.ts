@@ -187,6 +187,7 @@ export class DeveloperTaskRegistry {
   private queues = new Map<string, Promise<unknown>>();
   private timer?: ReturnType<typeof setTimeout>;
   private wakeRelay?: () => void;
+  private idleDelay = new Map<string, number>();
   private nextPoll = new Map<string, number>();
   private client?: T3Connection;
   private repositories: string[] = [];
@@ -238,17 +239,11 @@ export class DeveloperTaskRegistry {
         this.projectLookup = undefined;
       }));
   }
-  has(threadId: string) {
-    return Boolean(this.store.get(threadId));
-  }
   saved(threadId: string) {
     return this.store.get(threadId);
   }
   currentRequester(threadId: string) {
     return this.saved(threadId)?.requesterUserId;
-  }
-  recovering(threadId: string) {
-    return this.queues.has(threadId);
   }
   async recover<T>(threadId: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(threadId) ?? Promise.resolve();
@@ -345,20 +340,19 @@ export class DeveloperTaskRegistry {
     return this.recover(
       `start:${message.channel_id}:${message.id}`,
       async () => {
-        if (
+        const previous =
           newThread &&
           this.store
             .list()
-            .some(
+            .find(
               (task) =>
                 task.guildId === (message.guild_id ?? "") &&
                 task.requesterUserId === job.requesterUserId &&
                 task.source?.channelId === message.channel_id &&
                 task.source.messageId === message.id &&
                 task.source.requestKey === siblingRequestKey,
-            )
-        )
-          return;
+            );
+        if (previous) return previous;
         const client = this.connection();
         const candidates = (await this.availableProjects()).filter(
           (project) =>
@@ -374,7 +368,7 @@ export class DeveloperTaskRegistry {
           discord,
           newThread,
         );
-        await this.recover(threadId, async () => {
+        return this.recover(threadId, async () => {
           const existing = this.saved(threadId);
           if (existing?.t3)
             throw new Error(
@@ -459,6 +453,7 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
             await this.sync(task, discord).catch(() =>
               this.nextPoll.delete(threadId),
             );
+          return task;
         }).finally(() => this.wakeRelay?.());
       },
     );
@@ -947,6 +942,7 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
         "T3 message delivery could not be confirmed. Check the T3 session before resending; Sago will not replay it automatically.",
       );
     }
+    this.idleDelay.delete(task.threadId);
     this.nextPoll.delete(task.threadId);
   }
 
@@ -1015,6 +1011,7 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
         this.store.save(task);
       }
       let blocked = false;
+      let checkpoint = state.cursor;
       for (const item of read.items) {
         // Discord sends arrive via MCP. Only mirror direct, human T3 input.
         const directInput =
@@ -1125,15 +1122,22 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
         }
         state.cursor = item.position;
         delete state.relay;
-        this.store.save(task);
+        if (visible) {
+          this.store.save(task);
+          checkpoint = state.cursor;
+        }
       }
-      this.nextPoll.set(
-        task.threadId,
-        Date.now() +
-          (terminal.has(read.thread.status) || read.thread.status === "idle"
-            ? 15_000
-            : 3_000),
-      );
+      if (state.cursor !== checkpoint && !state.relay) this.store.save(task);
+      const idle =
+        terminal.has(read.thread.status) || read.thread.status === "idle";
+      const delay = idle
+        ? read.items.length
+          ? 15000
+          : Math.min(120000, (this.idleDelay.get(task.threadId) ?? 7500) * 2)
+        : 3000;
+      if (idle) this.idleDelay.set(task.threadId, delay);
+      else this.idleDelay.delete(task.threadId);
+      this.nextPoll.set(task.threadId, Date.now() + delay);
       if (blocked || !read.hasMore || !read.items.length) break;
     }
   }
@@ -1288,54 +1292,61 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
 
   startRelay(discord: DiscordRequest, ownerUserId: string) {
     if (this.wakeRelay) return;
-    let polling = false;
-    let woken = false;
+    const active = new Set<string>();
+    let scheduledAt = Infinity;
+    let backlog = false;
     const schedule = (delay: number) => {
       if (this.wakeRelay !== wake) return;
+      const at = Date.now() + delay;
+      if (this.timer && scheduledAt <= at) return;
+      scheduledAt = at;
       if (this.timer) this.relayTimers.cancel(this.timer);
       this.timer = this.relayTimers.schedule(() => void poll(), delay);
       this.timer.unref?.();
     };
-    const wake = () => {
-      if (polling) woken = true;
-      else schedule(0);
-    };
-    const poll = async () => {
+    const wake = () => schedule(0);
+    const poll = () => {
       this.timer = undefined;
-      polling = true;
+      backlog = false;
       let delay = 30_000;
       try {
-        const tasks = this.store
-          .list()
-          .filter((task) => task.t3 && task.requesterUserId === ownerUserId);
-        await Promise.allSettled(
-          tasks
-            .filter(
-              (task) => (this.nextPoll.get(task.threadId) ?? 0) <= Date.now(),
-            )
-            .map((task) =>
-              this.recover(task.threadId, async () => {
-                const current = this.saved(task.threadId);
-                if (current) await this.sync(current, discord);
-              }).catch(() => {
-                this.nextPoll.set(task.threadId, Date.now() + 30_000);
-              }),
-            ),
-        );
-        for (const task of tasks)
-          delay = Math.min(
-            delay,
-            Math.max(0, (this.nextPoll.get(task.threadId) ?? 0) - Date.now()),
-          );
+        const ids = new Set(this.store.relayIds(ownerUserId));
+        for (const map of [this.nextPoll, this.idleDelay])
+          for (const id of map.keys()) if (!ids.has(id)) map.delete(id);
+        const now = Date.now();
+        const deadline = (id: string) => this.nextPoll.get(id) ?? 0;
+        const waiting = [...ids]
+          .filter((id) => !active.has(id))
+          .sort((a, b) => deadline(a) - deadline(b));
+        for (const id of waiting) {
+          if (active.size >= 5) {
+            backlog = true;
+            break;
+          }
+          if (deadline(id) > now) {
+            delay = Math.min(delay, deadline(id) - now);
+            break;
+          }
+          active.add(id);
+          void this.recover(id, async () => {
+            const current = this.saved(id);
+            if (current?.t3 && current.requesterUserId === ownerUserId)
+              await this.sync(current, discord);
+          })
+            .catch(() => {
+              this.nextPoll.set(id, Date.now() + 30_000);
+            })
+            .finally(() => {
+              active.delete(id);
+              schedule(backlog ? 0 : Math.max(0, deadline(id) - Date.now()));
+            });
+        }
       } catch {
         console.warn(
           "T3 relay storage is unavailable; retrying in 30 seconds.",
         );
-      } finally {
-        polling = false;
-        schedule(woken ? 0 : delay);
-        woken = false;
       }
+      schedule(delay);
     };
     this.wakeRelay = wake;
     void poll();

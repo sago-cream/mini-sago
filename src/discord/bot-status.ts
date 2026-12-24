@@ -9,7 +9,7 @@ export const BOT_PRESENCE_STATUSES = [
   "dnd",
   "invisible",
 ] as const;
-export type BotPresenceStatus = (typeof BOT_PRESENCE_STATUSES)[number];
+type BotPresenceStatus = (typeof BOT_PRESENCE_STATUSES)[number];
 export type BotStatus = { text: string; presence: BotPresenceStatus };
 export interface BotStatusPersistence {
   load(): BotStatus;

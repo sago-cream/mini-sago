@@ -20,7 +20,7 @@ export type ContextOmission = {
   messageId?: string;
 };
 
-export function truncateContextText(value: string, maximum: number) {
+function truncateContextText(value: string, maximum: number) {
   if (value.length <= maximum) return value;
   if (maximum <= 0) return "";
   return `${value.slice(0, Math.max(0, maximum - 1))}\u2026`;

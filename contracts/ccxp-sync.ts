@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type CcxpSyncRequest = {
+type CcxpSyncRequest = {
   id: string;
   requestedAt: string;
   startedAt: string | null;

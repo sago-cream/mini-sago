@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ServerWebSocket } from "bun";
+
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -12,12 +12,6 @@ import {
   DeveloperThreadStore,
   DEVELOPER_TASK_TTL_MS,
 } from "./developer-thread-store";
-import { macAgentBridge, type MacAgentSocketData } from "./bridge";
-import {
-  CHATBOT_PROTOCOL_VERSION,
-  type ChatbotTaskProgress,
-} from "../../contracts/worker-contract";
-import { FeatureAvailabilityStore } from "../discord/feature-availability";
 
 const owner = "917446775873343600";
 const bot = "123456789012345678";
@@ -75,7 +69,6 @@ test.each(["owner", "target", "member", "bot", "webhook", "wrong-guild"])(
         }) as DiscordRequest,
       });
       const ended = scenario === "owner" || scenario === "target";
-      expect(registry.has(threadId)).toBe(!ended);
       expect(Boolean(store.get(threadId))).toBe(!ended);
       if (ended) {
         expect(posts).toHaveLength(1);

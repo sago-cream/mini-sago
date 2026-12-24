@@ -8,10 +8,7 @@ import type { ServerWebSocket } from "bun";
 import { macAgentBridge, type MacAgentSocketData } from "./bridge";
 import { CHATBOT_PROTOCOL_VERSION } from "../../contracts/worker-contract";
 import { createDeveloperThread, DeveloperTaskRegistry } from "./t3-coding";
-import {
-  DeveloperThreadStore,
-  type SavedDeveloperThread,
-} from "./developer-thread-store";
+import { DeveloperThreadStore } from "./developer-thread-store";
 import { handleChatbotMention, withDeveloperMcpSession } from "./chatbot";
 import type { T3Connection, T3ThreadRead } from "./t3-client";
 import {
@@ -1432,7 +1429,7 @@ test.each(["started", "failed", "empty-chat"] as const)(
         expect(f.calls.some((call) => call.name === "t3_thread_send")).toBe(
           true,
         );
-        expect(f.registry.has("discord-thread")).toBe(true);
+        expect(Boolean(f.registry.saved("discord-thread"))).toBe(true);
         expect(JSON.stringify(replies)).not.toContain("我剛剛卡住了");
         expect(JSON.stringify(replies)).not.toContain("我這次沒完成");
       } else {
@@ -1756,9 +1753,9 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   }) as DiscordRequest;
   let response: any;
   let token = "";
-  const request = () =>
+  const request = (origin = "origin") =>
     withDeveloperMcpSession(
-      message("open sibling", "origin"),
+      message("open sibling", origin),
       "bot",
       discord,
       access,
@@ -1826,7 +1823,7 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
     ).status,
   ).toBe(401);
   expect(f.store.list()).toHaveLength(2);
-  expect(f.registry.has("discord-thread")).toBe(true);
+  expect(Boolean(f.registry.saved("discord-thread"))).toBe(true);
   expect(
     f.calls.filter((call) => call.name === "t3_thread_launch"),
   ).toHaveLength(2);
@@ -1837,6 +1834,14 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   expect(JSON.stringify(sent.at(-1))).toContain("Fix server memory access");
   await request();
   expect(f.store.list()).toHaveLength(2);
+  expect(response.result.structuredContent.threadId).toBe(siblingId);
+  await request("another-origin");
+  const second = response.result.structuredContent.threadId;
+  expect(second).toBeTruthy();
+  expect(second).not.toBe(siblingId);
+  await request("another-origin");
+  expect(response.result.structuredContent.threadId).toBe(second);
+  expect(f.store.list()).toHaveLength(3);
   f.store.close();
 });
 
@@ -2051,6 +2056,39 @@ test("accepted work stays accepted if the first activity read fails", async () =
     expect(f.calls.filter((c) => c.name === "t3_thread_send")).toHaveLength(1);
     expect(f.store.get("discord-thread")?.t3?.threadId).toBe("t3-thread");
   } finally {
+    f.store.close();
+  }
+});
+
+test("relay limits concurrent reads and refills capacity before a slow read finishes", async () => {
+  const clock = relayClock();
+  const f = fixture(clock.timers);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const task = await f.start();
+    for (let i = 0; i < 6; i++) f.store.save({ ...task, threadId: String(i) });
+    const registry = new DeveloperTaskRegistry(
+      f.client,
+      f.store,
+      undefined,
+      clock.timers,
+    );
+    const original = f.client.call.bind(f.client);
+    let reads = 0;
+    f.client.call = async (name, args) => {
+      if (name === "t3_thread_read" && ++reads === 1) await gate.promise;
+      return original(name, args);
+    };
+    registry.startRelay(f.discord, "owner");
+    await Bun.sleep(0);
+    expect(reads).toBe(5);
+    await clock.run();
+    expect(reads).toBe(7);
+    gate.resolve();
+    await Bun.sleep(0);
+    registry.close();
+  } finally {
+    gate.resolve();
     f.store.close();
   }
 });

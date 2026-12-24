@@ -166,10 +166,11 @@ Associations remain until explicitly ended. Undelivered output is retried;
 ambiguous outbound messages are reported for inspection rather than replayed.
 A different environment URL never starts a replacement task automatically.
 
-The Discord relay schedules the next due refresh: active sessions every three
-seconds, idle or finished sessions every 15 seconds, and failed reads after 30
-seconds. With no connected sessions, it checks storage every 30 seconds. New
-Discord requests wake the relay immediately.
+The Discord relay refreshes up to five sessions concurrently. Active sessions
+refresh every three seconds. Idle and finished sessions start at 15 seconds
+and double the interval after each empty read, up to two minutes. New Discord
+requests wake the relay immediately. Failed reads retry after 30 seconds.
+With no connected sessions, the relay checks storage every 30 seconds.
 
 A T3 worktree avoids checkout conflicts; it is not a filesystem or credential
 sandbox. The agent runs with the T3 account's access and selected permission

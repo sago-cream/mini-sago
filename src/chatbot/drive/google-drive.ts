@@ -10,7 +10,6 @@ import {
 import {
   INITIAL_DRIVE_GUILD_ID,
   DRIVE_SERVER_CONTEXT,
-  DRIVE_CONTEXT_DESCRIPTION,
 } from "../../discord/features";
 import { createPrivateKey, sign, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -29,8 +28,7 @@ import {
 export const DRIVE_GUILD_ID = INITIAL_DRIVE_GUILD_ID;
 export const DRIVE_SERVICE_ACCOUNT =
   "discord-drive@nthusa-discord-drive.iam.gserviceaccount.com";
-export { DRIVE_SERVER_CONTEXT };
-export const driveContextDescription = DRIVE_CONTEXT_DESCRIPTION;
+
 export const APPROVED_DRIVES = {
   "0AC2l8G4mW9Y0Uk9PVA": "行政中心 | 社群小組",
   "0AISARuEUwgm0Uk9PVA": "行政中心 | 活動規劃部",
@@ -296,15 +294,23 @@ export function createGoogleDriveClient(
             );
         };
         const accessible = async <T extends { id: string }>(items: T[]) => {
-          const result: T[] = [];
-          for (let offset = 0; offset < items.length; offset += 5) {
-            const batch = items.slice(offset, offset + 5);
-            const allowed = await Promise.all(
-              batch.map((item) => permitted(item.id)),
-            );
-            result.push(...batch.filter((_, index) => allowed[index]));
+          let next = 0;
+          const allowed: boolean[] = [];
+          async function checkItems() {
+            while (next < items.length) {
+              const index = next++;
+              try {
+                allowed[index] = await permitted(items[index]!.id);
+              } catch (error) {
+                next = items.length;
+                throw error;
+              }
+            }
           }
-          return result;
+          await Promise.all(
+            Array.from({ length: Math.min(5, items.length) }, checkItems),
+          );
+          return items.filter((_, i) => allowed[i]);
         };
         if (name === "lookup_calendar_contacts") {
           const input = contactsSchema.parse(raw);

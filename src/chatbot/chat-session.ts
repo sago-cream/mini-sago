@@ -744,7 +744,7 @@ export async function prepareChatSession({
                   const siblingRequestKey = createHash("sha256")
                     .update(JSON.stringify({ task, selected, title }))
                     .digest("hex");
-                  await developerTaskRegistry.start({
+                  const created = await developerTaskRegistry.start({
                     message: { ...message, content: task },
                     title,
                     newThread: true,
@@ -765,15 +765,6 @@ export async function prepareChatSession({
                       mcpAccessToken: "",
                     } satisfies OracleAnswerJob,
                   });
-                  const created = developerTaskRegistry.store
-                    .list()
-                    .find(
-                      (entry) =>
-                        entry.source?.requestKey === siblingRequestKey &&
-                        entry.source?.channelId === message.channel_id &&
-                        entry.guildId === message.guild_id &&
-                        entry.requesterUserId === requesterUserId,
-                    );
                   return {
                     status: created ? "complete" : "unavailable",
                     threadId: created?.threadId,

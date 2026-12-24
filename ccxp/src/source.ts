@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import {
-  CCXP_CATEGORIES,
   CCXP_LOGIN,
   CCXP_ORIGIN,
   CCXP_MEETINGS_PATH,
@@ -24,7 +23,7 @@ export type MeetingLink = {
   sourceUrl: string;
   revision: string;
 };
-export const documentId = (category: string, title: string) =>
+const documentId = (category: string, title: string) =>
   createHash("sha256")
     .update(`${category}\n${title}`)
     .digest("hex")
@@ -126,7 +125,7 @@ export class CcxpSource {
   private constructor(
     private context: BrowserContext,
     private page: Page,
-    private stateDir: string,
+
     private token: string,
   ) {}
 
@@ -169,7 +168,7 @@ export class CcxpSource {
         if (stored.credentialHash === credentialHash)
           token = stored.token ?? "";
       } catch {}
-      const source = new CcxpSource(context, page, options.stateDir, token);
+      const source = new CcxpSource(context, page, token);
       if (token) {
         try {
           await source.list("1");

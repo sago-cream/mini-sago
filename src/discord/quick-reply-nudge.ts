@@ -49,6 +49,10 @@ export class QuickReplyNudgeTracker {
       authorId && !message.author?.bot && !message.webhook_id,
     );
     const previous = this.recentByChannel.get(message.channel_id);
+    if (previous && previous.timestampMs > timestampMs) return false;
+    this.recentByChannel.delete(message.channel_id);
+    if (this.recentByChannel.size >= 2000)
+      this.recentByChannel.delete(this.recentByChannel.keys().next().value!);
     this.recentByChannel.set(message.channel_id, {
       authorId,
       isHuman,

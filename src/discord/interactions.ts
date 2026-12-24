@@ -1,10 +1,10 @@
 import type { ChatbotOutgoingFile } from "../../contracts/worker-contract";
 import type { DiscordRequest } from "../chatbot/chatbot-context";
 
-export const ASK_COMMAND_NAME = "ask";
+const ASK_COMMAND_NAME = "ask";
 export const EPHEMERAL_MESSAGE_FLAG = 1 << 6;
 
-export type DiscordSubmittedComponent = {
+type DiscordSubmittedComponent = {
   type: number;
   custom_id?: string;
   value?: string;

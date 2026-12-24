@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { submitLogin, AuthRequired } from "./source";
+import { submitLogin } from "./source";
 import { CCXP_LOGIN } from "../../contracts/ccxp-meetings";
 
 const extension = process.env.CCXP_TEST_EXTENSION;

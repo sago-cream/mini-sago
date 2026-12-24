@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, relative } from "node:path";
+import { basename, extname, join } from "node:path";
 
-import { z } from "zod";
+import {
+  inside,
+  MAX_INPUT_BYTES,
+  resolveManifest,
+  type MediaManifest,
+} from "./manifest";
 
 import {
   mediaContentType,
@@ -10,31 +15,11 @@ import {
   type RemoteMedia,
 } from "./media-client";
 
-const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const MAX_DIMENSION = 8_192;
 const MAX_PIXELS = 40_000_000;
 const MAX_DURATION_SECONDS = 600;
 const COMMAND_TIMEOUT_MS = 45_000;
-
-const manifestSchema = z.object({
-  version: z.literal(1),
-  root: z.string().min(1),
-  outputDirectory: z.string().min(1),
-  attachments: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(100),
-        filename: z.string().min(1).max(255),
-        contentType: z.string().max(100).optional(),
-        size: z.number().int().nonnegative().max(MAX_INPUT_BYTES),
-        storedFilename: z.string().min(1).max(255),
-      }),
-    )
-    .max(10),
-});
-
-export type MediaManifest = z.infer<typeof manifestSchema>;
 
 type CommandResult = { stdout: string; stderr: string };
 export type MediaCommandRunner = (
@@ -56,14 +41,6 @@ type ProbeOutput = {
   format?: { duration?: string; size?: string; format_name?: string };
   streams?: ProbeStream[];
 };
-
-function inside(root: string, candidate: string) {
-  const pathFromRoot = relative(root, candidate);
-  return (
-    pathFromRoot === "" ||
-    (!pathFromRoot.startsWith("..") && !isAbsolute(pathFromRoot))
-  );
-}
 
 async function runCommand(
   command: string,
@@ -186,14 +163,8 @@ export class MediaProcessor {
       mediaClient?: MediaClient;
     } = {},
   ) {
-    const manifest = manifestSchema.parse(value);
-    const root = await realpath(manifest.root);
-    const outputDirectory = await realpath(manifest.outputDirectory);
-    if (!inside(root, outputDirectory)) {
-      throw new Error("Media output folder is outside the request root.");
-    }
     return new MediaProcessor(
-      { ...manifest, root, outputDirectory },
+      await resolveManifest(value, "Media"),
       options.runner ?? runCommand,
       options.idFactory ?? randomUUID,
       options.mediaClient,

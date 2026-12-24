@@ -59,7 +59,7 @@ export class VoiceStateTracker {
   }
 }
 
-export type VoiceChannelActionResult =
+type VoiceChannelActionResult =
   | { status: "joined"; channelId: string }
   | { status: "left" }
   | { status: "member_not_in_voice" }

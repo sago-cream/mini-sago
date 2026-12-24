@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { recognizeSpeech, DEFAULT_RECOGNITION } from "../local-speech";
-export const profileSchema = z
+const profileSchema = z
   .object({
     model: z.enum(["small", "small-q5_1", "base"]).optional(),
     language: z.enum(["auto", "zh", "ja", "en"]),

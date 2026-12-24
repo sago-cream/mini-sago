@@ -1601,12 +1601,11 @@ describe("Discord chatbot", () => {
       author: { id: BOT_ID, username: "MiniSago", bot: true },
     };
 
-    expect(isConversationContextMessage(base, "request", BOT_ID)).toBe(true);
+    expect(isConversationContextMessage(base, "request")).toBe(true);
     expect(
       isConversationContextMessage(
         { ...base, author: { ...base.author, id: "other-bot" } },
         "request",
-        BOT_ID,
       ),
     ).toBe(true);
     expect(toChatbotMessage(base, BOT_ID).role).toBe("assistant");

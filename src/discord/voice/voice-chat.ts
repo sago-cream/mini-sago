@@ -17,7 +17,6 @@ import {
   type VoiceChatResponse,
 } from "./voice-conversation";
 import { VoiceOutput } from "./voice-output";
-export type { VoiceChatTurn, VoiceChatResponse } from "./voice-conversation";
 
 const DISCORD_SAMPLE_RATE = 48_000;
 const OPUS_FRAME_SIZE = 960;

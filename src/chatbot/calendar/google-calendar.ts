@@ -13,7 +13,6 @@ import {
 import { calendarSettings } from "./calendar-settings";
 export {
   CALENDAR_GUILD_ID,
-  CALENDAR_USER_ACCOUNT,
   OFFICE_CALENDAR_ID as CALENDAR_ID,
 } from "./calendar-settings";
 export const CALENDAR_SERVICE_ACCOUNT =

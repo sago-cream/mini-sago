@@ -3,7 +3,7 @@ import { z } from "zod";
 export const CALENDAR_GUILD_ID = "1514899496797212683";
 export const OFFICE_CALENDAR_ID =
   "c_14bf5641071c6089c46061dda50e795027b7bd66885861a4f6d0a72a68cd3703@group.calendar.google.com";
-export const CALENDAR_USER_ACCOUNT = "nthusa@gapp.nthu.edu.tw";
+const CALENDAR_USER_ACCOUNT = "nthusa@gapp.nthu.edu.tw";
 const secondaryCalendar = z
   .string()
   .regex(/^[a-zA-Z0-9_]+@group\.calendar\.google\.com$/u);
@@ -29,4 +29,3 @@ export function calendarSettings(env: Record<string, string | undefined>) {
   });
   return parsed.success ? parsed.data : undefined;
 }
-export type CalendarSettings = NonNullable<ReturnType<typeof calendarSettings>>;

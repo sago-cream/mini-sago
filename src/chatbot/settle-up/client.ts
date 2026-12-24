@@ -13,7 +13,7 @@ export const settleUpWriteTools = [
   "add_transfer",
   "add_member",
 ] as const;
-export type SettleUpReadTool = (typeof settleUpReadTools)[number];
+type SettleUpReadTool = (typeof settleUpReadTools)[number];
 export type SettleUpWriteTool = (typeof settleUpWriteTools)[number];
 type GroupTool = SettleUpReadTool | SettleUpWriteTool;
 

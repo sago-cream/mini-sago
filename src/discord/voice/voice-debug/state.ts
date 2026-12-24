@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-export const voiceSettingsSchema = z
+const voiceSettingsSchema = z
   .object({
     speechStartMs: z.number().int().min(40).max(500).multipleOf(20),
     silenceMs: z.number().int().min(200).max(2000).multipleOf(20),
