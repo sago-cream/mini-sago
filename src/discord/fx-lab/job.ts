@@ -3,6 +3,7 @@ import {
   cycleKey,
   drawdown,
   formatReview,
+  formatRisk,
   MINUTE,
   trigger,
   type Mark,
@@ -65,7 +66,7 @@ async function propose(
   destination: ServiceDestination,
 ): Promise<FxDecision> {
   const requesterUserId = process.env.MINISAGO_CHATBOT_OWNER_USER_ID?.trim();
-  if (!requesterUserId) return hold("尚未設定研究服務的身分。");
+  if (!requesterUserId) return hold("我的研究服務還沒設定好，先不下單。");
   const id = randomUUID();
   const dispatch = macAgentBridge.dispatch(
     {
@@ -80,9 +81,9 @@ async function propose(
     ["chat"],
   );
   if (dispatch.status !== "accepted")
-    return hold("研究服務忙碌或離線，本次不下單。");
+    return hold("我這邊暫時用不了研究服務，先不下單。");
   const result = await dispatch.result;
-  if (!result.ok) return hold("研究服務未完成分析，本次不下單。");
+  if (!result.ok) return hold("我這次沒能完成分析，先不下單。");
   return fxDecisionSchema.parse(JSON.parse(result.content));
 }
 const usd = (value: number) => value.toFixed(2);
@@ -190,7 +191,7 @@ export async function runFxCycle(deps: Dependencies) {
   if (!broker) {
     await fanOut(
       `practice-config:${now().toISOString().slice(0, 10)}`,
-      "**FX Lab · 觀望**｜尚未啟用 cTrader 模擬帳戶，暫停研究與下單。",
+      "我的 cTrader 模擬帳戶還沒啟用，研究和下單都先等等。",
     );
     return;
   }
@@ -258,7 +259,7 @@ export async function runFxCycle(deps: Dependencies) {
   } catch {
     await fanOut(
       "practice-unavailable:" + now().toISOString().slice(0, 10),
-      "**FX Lab · 暫停下單**｜市場休市、報價過期或模擬帳戶未通過檢查。恢復前不會呼叫模型或下單。",
+      "我還沒辦法確認模擬帳戶和最新報價，可能是休市了。等兩邊都確認好了，我再繼續看盤，這段時間先不下單。",
     );
     console.warn("FX Lab practice account preflight failed.");
     deps.backoff?.();
@@ -273,10 +274,7 @@ export async function runFxCycle(deps: Dependencies) {
     drawdown(mark) >= 10 ||
     mark.gross > Math.min(mark.nav, account.balance, INITIAL_USD) * 0.5
   ) {
-    await fanOut(
-      "risk:" + day,
-      `**FX Lab · 風控提醒**｜淨值回撤 ${drawdown(mark).toFixed(2)}%，總曝險 $${usd(mark.gross)}。已限制新增部位，仍可減碼。`,
-    );
+    await fanOut("risk:" + day, formatRisk(mark));
   }
   const change15Pct = changes(
     mark,
@@ -303,7 +301,7 @@ export async function runFxCycle(deps: Dependencies) {
     console.warn("FX Lab reference rates unavailable or stale.");
     await fanOut(
       "rate-error:" + day,
-      "**FX Lab · 觀望**｜歐洲央行參考匯率未更新或無法驗證，暫停下單。",
+      "歐洲央行最新的參考匯率我還沒核對到，先等等，確認後再考慮下單。",
     );
     deps.delayResearch?.();
     return;
@@ -331,9 +329,9 @@ export async function runFxCycle(deps: Dependencies) {
         await deps.propose(record, destination),
       );
       if (!/\p{Script=Han}/u.test(decision.rationale))
-        decision = hold("未取得中文研究摘要，本次觀望。");
+        decision = hold("這次沒能把分析整理成中文，我先觀望。");
     } catch {
-      decision = hold("暫時無法取得有效的研究結果，本次觀望。");
+      decision = hold("這次分析沒能順利完成，我先不動。");
       console.warn("FX Lab research failed; recorded HOLD.");
     }
   }

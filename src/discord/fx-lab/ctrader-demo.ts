@@ -781,8 +781,8 @@ export class PracticeAccount {
       if (!intent)
         return skip(
           record.decision.action === "hold"
-            ? "本次不交易。"
-            : "未符合最小交易量、持倉或風控限制。",
+            ? "我想再看看，這次先不交易。"
+            : "我先不下單了。這筆交易沒通過最小交易量、持倉或風險檢查。",
           state.snapshot,
           "hold",
         );
@@ -859,7 +859,11 @@ export function formatPracticeReport(record: BrokerRecord) {
       ? `，平倉毛損益 $${f.grossProfit.toFixed(2)}，隔夜利息 $${f.swap.toFixed(2)}`
       : "";
     const nav = s ? `，帳戶淨值 $${s.nav.toFixed(2)}` : "";
-    return `cTrader 模擬帳戶已成交 · ${trade}，成交價 ${f.vwap}，${f.commissionScope === "round-trip" ? "來回佣金" : "佣金"} $${f.commission.toFixed(2)}${close}${nav}。\n-# <t:${Math.floor(Date.parse(f.time) / 1000)}:T> · 訂單 ${record.transactionId ?? "未提供"} · 金額為美元`;
+    return `這筆模擬單在 cTrader 已成交。我${trade}，成交價 ${f.vwap}，${f.commissionScope === "round-trip" ? "來回佣金" : "佣金"} $${f.commission.toFixed(2)}${close}${nav}。\n-# <t:${Math.floor(Date.parse(f.time) / 1000)}:T> · 訂單 ${record.transactionId ?? "未提供"} · 金額為美元`;
   }
-  return `cTrader 模擬帳戶 · ${trade ? trade + "，" : ""}${status}。${record.reason}`;
+  if (record.status === "pending")
+    return `我還在等 cTrader 確認這筆模擬單${trade ? "（" + trade + "）" : ""}有沒有成交，先不重送。`;
+  if (!i && (record.status === "hold" || record.status === "skipped"))
+    return record.reason;
+  return `這筆模擬單${trade ? "（" + trade + "）" : ""}${status}。${record.reason}`;
 }

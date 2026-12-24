@@ -61,11 +61,37 @@ export function trigger(
   )
     return "move";
 }
-export function formatReview(label: string, r: Review) {
-  const delta = r.endNav - r.startNav;
-  return [
-    `**FX Lab · ${label}回顧｜${r.from} 至 ${r.until}（UTC，不含結束日）**`,
-    `觀測淨值 $${r.startNav.toFixed(2)} → $${r.endNav.toFixed(2)}（${delta >= 0 ? "+" : ""}${delta.toFixed(2)} 美元）｜最大回撤 ${r.worstDrawdownPct.toFixed(2)}%`,
-    `${r.decisions} 次決策、${r.holds} 次觀望、${r.fills} 筆成交。`,
-  ].join("\n");
+const dollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
+export function formatReview(period: "每日" | "每週", r: Review) {
+  const delta = Number((r.endNav - r.startNav).toFixed(2));
+  const end = new Date(Date.parse(r.until) - 1).toISOString().slice(0, 10);
+  const dates = period === "每日" ? r.from : r.from + " 至 " + end;
+  const opening =
+    period === "每日" ? "來回顧一下昨天吧。" : "一起看看上週的交易吧。";
+  const activity =
+    r.decisions === 0
+      ? "這段時間我沒有做新的決定。"
+      : r.holds === r.decisions && r.fills === 0
+        ? `我想了 ${r.decisions} 次要不要出手，最後都選擇觀望，沒有成交。`
+        : `我做了 ${r.decisions} 次決定，其中 ${r.holds} 次選擇觀望，${r.fills ? "有 " + r.fills + " 筆成交" : "沒有成交"}。`;
+  const change =
+    delta === 0
+      ? `模擬帳戶的淨值一開始和最後都是 ${dollars.format(r.endNav)}`
+      : `模擬帳戶的淨值從 ${dollars.format(r.startNav)} ${delta > 0 ? "升" : "降"}到 ${dollars.format(r.endNav)}，${delta > 0 ? "多" : "少"}了 ${dollars.format(Math.abs(delta))}`;
+  const dip =
+    r.worstDrawdownPct === 0
+      ? "這段時間沒有回撤。"
+      : `最低的時候，淨值比先前的高點低了 ${r.worstDrawdownPct.toFixed(2)}%。`;
+  return `${opening}${activity}\n${change}。${dip}\n-# ${dates}（UTC）`;
+}
+
+export function formatRisk(mark: Mark) {
+  const dip = drawdown(mark);
+  const exposure = `現在的總曝險是 ${dollars.format(mark.gross)}`;
+  return dip >= 10
+    ? `嗯，先不加碼了。模擬帳戶的淨值已經比高點低了 ${dip.toFixed(2)}%，${exposure}。如果要調整部位，我會先考慮減碼。`
+    : `嗯，這樣的部位有點大了。${exposure}，已經超過上限。淨值離高點差 ${dip.toFixed(2)}%，我先不加碼，還可以減碼。`;
 }
