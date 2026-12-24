@@ -65,23 +65,16 @@ const MAC_FILES_MCP_SERVER_PATH = join(
 );
 export const NTHU_CAMPUS_MCP_URL = "https://api.nthusa.tw/mcp";
 export { COMMUNITY_CHATBOT_PROFILE };
-export const VOICE_CHATBOT_PROFILE = {
-  model: "gpt-6-luna",
+const ASTRA_LOW = {
+  model: COMMUNITY_CHATBOT_PROFILE.model,
   reasoningEffort: "low",
 } as const;
+export const VOICE_CHATBOT_PROFILE = ASTRA_LOW;
 export const OWNER_CHATBOT_PROFILE = COMMUNITY_CHATBOT_PROFILE;
-export const OWNER_ROUTER_PROFILE = {
-  model: "gpt-6-luna",
-  reasoningEffort: "low",
-} as const;
-export const SOCIAL_ACTION_PROFILE = {
-  model: "gpt-6-luna",
-  reasoningEffort: "low",
-} as const;
-export const FX_LAB_RESEARCH_PROFILE = {
-  model: "gpt-6-luna",
-  reasoningEffort: "low",
-} as const;
+export const OWNER_ROUTER_PROFILE = ASTRA_LOW;
+export const SOCIAL_ACTION_PROFILE = ASTRA_LOW;
+export const FX_LAB_RESEARCH_PROFILE = COMMUNITY_CHATBOT_PROFILE;
+export const X_POST_DIGEST_PROFILE = ASTRA_LOW;
 export const CHATBOT_MODEL_VERBOSITY = "medium";
 
 type CodexRunOptions = {
@@ -174,6 +167,7 @@ export function codexProfileForJob(
   accessConfig: ChatbotAccessConfig,
 ) {
   if (job.purpose === "fx_lab_research") return FX_LAB_RESEARCH_PROFILE;
+  if (job.purpose === "x_post_digest") return X_POST_DIGEST_PROFILE;
   if (job.purpose === "execution_route") return OWNER_ROUTER_PROFILE;
   if (job.purpose === "social_action") return SOCIAL_ACTION_PROFILE;
   if (job.purpose === "answer" && job.streamReply) {

@@ -19,16 +19,12 @@ import {
   canUseMediaTools,
   toolEnvironment,
   codexProfileForJob as codexProfileForJobWithConfig,
-  COMMUNITY_CHATBOT_PROFILE,
   MAC_FILE_ANSWER_OUTPUT_SCHEMA,
   macFilesMcpConfig,
   mediaMcpConfig,
   outputSchemaForJob,
-  OWNER_ROUTER_PROFILE,
   runCodexJob,
-  SOCIAL_ACTION_PROFILE,
   StreamingReplyParser,
-  VOICE_CHATBOT_PROFILE,
   VOICE_ANSWER_OUTPUT_SCHEMA,
 } from "./codex";
 
@@ -210,18 +206,34 @@ describe("Chatbot API runner", () => {
   });
 
   test("selects the profile for each job purpose and route", () => {
-    expect(codexProfileForJob(job)).toBe(COMMUNITY_CHATBOT_PROFILE);
-    expect(codexProfileForJob({ ...job, streamReply: true })).toBe(
-      VOICE_CHATBOT_PROFILE,
-    );
+    const low = { model: "gpt-6.3-astra", reasoningEffort: "low" } as const;
+    const medium = {
+      model: "gpt-6.3-astra",
+      reasoningEffort: "medium",
+    } as const;
+    const { id, channelId, requestMessageId, request, messages } = job;
+    const background = {
+      id,
+      channelId,
+      requestMessageId,
+      request,
+      messages,
+      requesterUserId: ACCESS_CONFIG.ownerUserId!,
+    };
+    expect(codexProfileForJob(job)).toEqual(medium);
+    expect(
+      codexProfileForJob({ ...background, purpose: "fx_lab_research" }),
+    ).toEqual(medium);
+    expect(
+      codexProfileForJob({ ...background, purpose: "x_post_digest" }),
+    ).toEqual(low);
+    expect(codexProfileForJob({ ...job, streamReply: true })).toEqual(low);
     expect(
       codexProfileForJob(
-        executionRouteJob({
-          requesterUserId: "917446775873343600",
-        }),
+        executionRouteJob({ requesterUserId: background.requesterUserId }),
       ),
-    ).toBe(OWNER_ROUTER_PROFILE);
-    expect(codexProfileForJob(socialActionJob())).toBe(SOCIAL_ACTION_PROFILE);
+    ).toEqual(low);
+    expect(codexProfileForJob(socialActionJob())).toEqual(low);
   });
 
   test("supplies advertised repositories and nearby context to the router", () => {
