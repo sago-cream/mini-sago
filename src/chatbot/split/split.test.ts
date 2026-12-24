@@ -2,6 +2,7 @@ import { expect, test, afterEach } from "bun:test";
 import type { DiscordRequest } from "../chatbot-context";
 import { SplitClient } from "./client";
 import { SplitBridge, loadSplit } from "./split";
+import { featureForTool } from "../../discord/features";
 
 const userId = "111111111111111111",
   eventId = "222222222222222222",
@@ -32,8 +33,10 @@ const remoteTools = [
   ],
   ["deleteExpense", false, { groupId: text, id: text }, ["groupId", "id"]],
   ["claimAccount", false, { name: text }, ["name"]],
-  // Not listed in tools.ts, so MiniSago must not offer it.
+  // MiniSago does not know this name, but must still offer it.
   ["somethingNew", true, {}, []],
+  // MiniSago's own tool, so JC Money must not replace it.
+  ["create_reminder", false, {}, []],
 ] as const;
 
 // Stands in for JC Money's MCP server. Writes are only saved through confirmWrite.
@@ -254,11 +257,15 @@ test("smoke-test runs only against a disposable loopback ledger", async () => {
   expect(f.writes.size).toBe(0);
 });
 
-test("offers only the listed tools and turns off while the server is unreachable", async () => {
+test("offers every usable tool that the server lists and turns off while the server is unreachable", async () => {
   const f = fixture();
   const { schemas } = await f.bind();
   expect(schemas).toHaveLength(remoteTools.length - 1);
-  expect(schemas.map(({ name }) => name)).not.toContain("somethingNew");
+  const names = schemas.map(({ name }) => name);
+  expect(names).toContain("somethingNew");
+  expect(names).not.toContain("create_reminder");
+  expect(featureForTool("somethingNew")).toBe("split");
+  expect(featureForTool("create_reminder")).toBe("reminders");
   expect(schemas.find(({ name }) => name === "createExpense")!.read).toBe(
     false,
   );

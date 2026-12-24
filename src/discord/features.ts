@@ -1,4 +1,3 @@
-import { splitToolNames } from "../chatbot/split/tools";
 import { THREADS_SEARCH_INSTRUCTIONS } from "../../contracts/link-reading";
 import type { ChatbotCapability } from "../../contracts/worker-contract";
 import type { FeaturePolicy, FeatureScope } from "./feature-availability";
@@ -238,7 +237,6 @@ export const FEATURE_DEFINITIONS = {
       category: "system",
       description:
         "Use JC Money only on explicit requests in approved channels. Answers are visible to the channel. The host shows a draft only to the requester and announces the saved action, so never repeat a draft or mention its button. Never infer membership or supply actor identity. Writes require the requester's Discord button. Awaiting confirmation is not success. Never retry uncertain writes or store financial data in server memory. Record a repayment with createExpense: the person paying back is payerId and the person receiving it is the only participant. Never ask for, accept or repeat a JC Money verification secret; the host collects it from the requester in a private form.",
-      tools: splitToolNames,
     },
   },
   calendar: {
@@ -674,10 +672,24 @@ export function featureRegistrationListing() {
   );
 }
 
-export function featureForTool(tool: string): FeatureId {
-  const feature = (Object.keys(FEATURE_DEFINITIONS) as FeatureId[]).find((id) =>
-    featureDefinition(id).capability?.tools?.includes(tool),
+// Tools that a connected server lists at run time instead of FEATURE_DEFINITIONS.
+const remoteTools = new Map<string, FeatureId>();
+export function findFeatureForTool(tool: string): FeatureId | undefined {
+  return (
+    (Object.keys(FEATURE_DEFINITIONS) as FeatureId[]).find((id) =>
+      featureDefinition(id).capability?.tools?.includes(tool),
+    ) ?? remoteTools.get(tool)
   );
+}
+// Refuses a name that another feature uses, so a server cannot replace its tools or access rules.
+export function claimRemoteTool(tool: string, feature: FeatureId) {
+  const owner = findFeatureForTool(tool);
+  if (!owner) remoteTools.set(tool, feature);
+  return !owner || owner === feature;
+}
+
+export function featureForTool(tool: string): FeatureId {
+  const feature = findFeatureForTool(tool);
   if (!feature)
     throw new Error(`Tool ${tool} must declare a feature access mode.`);
   return feature;

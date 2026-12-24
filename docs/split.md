@@ -33,10 +33,12 @@ sends it once to JC Money and never posts, logs or stores it, or passes it to th
 model. Ask anyone who types the secret in the channel to delete that message.
 
 The host connects to JC Money's MCP server and reads the tool descriptions and
-arguments from it. Only [listed tools](../src/chatbot/split/tools.ts) are exposed:
-groups, members, expenses, balances and the requester's own account. A tool added
-to JC Money stays hidden until it is listed here. While the server is
-unreachable, the split tools are left out and other features keep working.
+arguments from it. Every tool that JC Money lists is offered: groups, members,
+expenses, balances and the requester's own account. A tool added to JC Money
+appears here within about five minutes, without a MiniSago change. A tool is
+skipped if its arguments are unsupported or another MiniSago feature uses its
+name. While the server is unreachable, the split tools are left out and other
+features keep working.
 
 JC Money receives the Discord author's ID and a stable key per message and write
 index. It answers a write with a summary and a signed confirmation token instead

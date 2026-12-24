@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   FEATURE_DEFINITIONS,
   featureDefinition,
+  findFeatureForTool,
   type FeatureId,
 } from "../discord/features";
 
@@ -189,11 +190,16 @@ export class UsageStore {
       .query("SELECT * FROM usage WHERE day>=? ORDER BY day")
       .all(day(now - (days - 1) * 86400000))
       .map((row) => {
-        const r = row as { tool: string; purpose: string };
+        const r = row as {
+          tool: string;
+          purpose: string;
+          service: string;
+        };
         return {
           ...r,
           feature:
             tools.get(r.tool) ??
+            (r.service === "Split" ? "split" : findFeatureForTool(r.tool)) ??
             (r.tool
               ? "Other tools"
               : r.purpose === "answer"

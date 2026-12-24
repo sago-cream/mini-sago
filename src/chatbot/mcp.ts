@@ -675,7 +675,10 @@ function availableCapabilities(
   }
   if (handlers.split)
     capabilities.push(
-      featureCapability("split", { availability: "available" }),
+      featureCapability("split", {
+        availability: "available",
+        tools: handlers.split.schemas.map(({ name }) => name),
+      }),
     );
   if (handlers.calendar) {
     capabilities.push(

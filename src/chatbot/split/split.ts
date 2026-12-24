@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DiscordRequest } from "../chatbot-context";
 import type { DiscordApplicationCommandInteraction } from "../../discord/interactions";
 import { SplitClient, failure, type Field } from "./client";
-import { splitToolNames } from "./tools";
+import { claimRemoteTool } from "../../discord/features";
 
 type Context = {
   eventId: string;
@@ -90,21 +90,29 @@ export class SplitBridge {
 
   private async schemas(): Promise<SplitHandlers["schemas"]> {
     const tools = await this.client.tools();
-    return tools
-      .filter((tool) => splitToolNames.includes(tool.name))
-      .map(({ name, description, inputSchema, annotations }) => {
+    return tools.flatMap(({ name, description, inputSchema, annotations }) => {
+      // Leave out only the tool that cannot be offered, so a new one never disables the others.
+      try {
         const schema = z.fromJSONSchema(
           inputSchema as Parameters<typeof z.fromJSONSchema>[0],
         );
-        if (!(schema instanceof z.ZodObject))
-          throw Error("Expected split arguments object");
-        return {
-          name,
-          description,
-          inputSchema: schema.strict(),
-          read: annotations?.readOnlyHint === true,
-        };
-      });
+        if (!(schema instanceof z.ZodObject) || !claimRemoteTool(name, "split"))
+          throw Error("Unusable split tool");
+        return [
+          {
+            name,
+            description,
+            inputSchema: schema.strict(),
+            read: annotations?.readOnlyHint === true,
+          },
+        ];
+      } catch {
+        console.warn(
+          "Skipped a split tool with an unsupported schema or a name already in use.",
+        );
+        return [];
+      }
+    });
   }
 
   // Undefined while JC Money is unreachable, so the rest of the chat keeps working.
