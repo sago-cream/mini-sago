@@ -38,6 +38,8 @@ const event = z.object({
   input: count.optional(),
   output: count.optional(),
   cached: count.optional(),
+  write30m: count.optional(),
+  write12h: count.optional(),
   imageInput: count.optional(),
   failed: z.boolean(),
   ms: count,
@@ -99,7 +101,11 @@ function estimate(e: z.infer<typeof event>, overrides: z.infer<typeof prices>) {
       );
   }
   return rates
-    ? ((input - cached) * rates[0] + cached * rates[1] + output * rates[2]) /
+    ? // Input already includes writes. Add only the premium for each lifetime.
+      ((input - cached + 0.25 * (e.write30m ?? 0) + 1.5 * (e.write12h ?? 0)) *
+        rates[0] +
+        cached * rates[1] +
+        output * rates[2]) /
         1e6
     : null;
 }
@@ -118,6 +124,15 @@ export class UsageStore {
  day TEXT,guild TEXT,purpose TEXT,service TEXT,model TEXT,tool TEXT,
  calls INTEGER, failures INTEGER, ms INTEGER, input INTEGER,cached INTEGER,output INTEGER, missing INTEGER,cost REAL,priced INTEGER,
  PRIMARY KEY(day,guild,purpose,service,model,tool)) WITHOUT ROWID`);
+    const columns = this.db
+      .query<{ name: string }, []>("PRAGMA table_info(usage)")
+      .all();
+    for (const name of ["write30m", "write12h"]) {
+      if (!columns.some((c) => c.name === name))
+        this.db.exec(
+          `ALTER TABLE usage ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`,
+        );
+    }
   }
   add(
     guild: string | undefined,
@@ -126,7 +141,10 @@ export class UsageStore {
     now = Date.now(),
   ) {
     const e = event.parse(value);
-    if ((e.cached ?? 0) > (e.input ?? 0))
+    if (
+      (e.cached ?? 0) + (e.write30m ?? 0) + (e.write12h ?? 0) >
+      (e.input ?? 0)
+    )
       throw Error("Invalid cached input count");
     const { input = 0, cached = 0, output = 0 } = e;
     const missing = Number(
@@ -141,8 +159,8 @@ export class UsageStore {
       .run(now);
     this.db
       .query(
-        `INSERT INTO usage VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)
- ON CONFLICT DO UPDATE SET calls=calls+1,failures=failures+excluded.failures,ms=ms+excluded.ms,input=input+excluded.input,cached=cached+excluded.cached,output=output+excluded.output,missing=missing+excluded.missing,cost=cost+excluded.cost,priced=priced+excluded.priced`,
+        `INSERT INTO usage(day,guild,purpose,service,model,tool,calls,failures,ms,input,cached,output,missing,cost,priced,write30m,write12h) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT DO UPDATE SET calls=calls+1,failures=failures+excluded.failures,ms=ms+excluded.ms,input=input+excluded.input,cached=cached+excluded.cached,output=output+excluded.output,missing=missing+excluded.missing,cost=cost+excluded.cost,priced=priced+excluded.priced,write30m=write30m+excluded.write30m,write12h=write12h+excluded.write12h`,
       )
       .run(
         day(now),
@@ -159,6 +177,8 @@ export class UsageStore {
         missing,
         cost ?? 0,
         Number(cost !== null),
+        e.write30m ?? 0,
+        e.write12h ?? 0,
       );
     this.db
       .query("DELETE FROM usage WHERE day < ?")
@@ -232,7 +252,7 @@ export class UsageStore {
     const from = day(now - (days - 1) * 86400000);
     const usage = this.db
       .query(
-        `SELECT service,purpose,min(day) firstRecordedDay,sum(calls) requests,sum(failures) failures,sum(input) inputTokens,sum(cached) cachedInputTokens,sum(output) outputTokens,sum(missing) missingUsage FROM usage WHERE guild=? AND day>=? AND service IN ('responses','images','jev','web_search') GROUP BY service,purpose ORDER BY sum(input+output) DESC`,
+        `SELECT service,purpose,min(day) firstRecordedDay,sum(calls) requests,sum(failures) failures,sum(input) inputTokens,sum(cached) cachedInputTokens,sum(write30m) cacheWrite30mTokens,sum(write12h) cacheWrite12hTokens,sum(output) outputTokens,sum(missing) missingUsage FROM usage WHERE guild=? AND day>=? AND service IN ('responses','images','jev','web_search') GROUP BY service,purpose ORDER BY sum(input+output) DESC`,
       )
       .all(guild, from);
     return {

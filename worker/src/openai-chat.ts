@@ -183,6 +183,8 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         });
         throw error;
       });
+      const details = response.usage?.input_tokens_details;
+      const writes = details?.cache_write_tokens_details;
       options.onUsage?.({
         service: "responses",
         model: options.model,
@@ -190,7 +192,9 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         failed: response.status !== "completed",
         ms: Date.now() - start,
         input: response.usage?.input_tokens,
-        cached: response.usage?.input_tokens_details?.cached_tokens,
+        cached: details?.cached_tokens,
+        write30m: writes?.ttl_30m_tokens ?? details?.cache_write_tokens,
+        write12h: writes?.ttl_12h_tokens,
         output: response.usage?.output_tokens,
       });
       for (const item of response.output)

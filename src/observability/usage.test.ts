@@ -51,6 +51,8 @@ test("daily aggregation separates guilds, tools, missing usage and cached input"
       failures: 1,
       inputTokens: 200,
       cachedInputTokens: 60,
+      cacheWrite30mTokens: 0,
+      cacheWrite12hTokens: 0,
       outputTokens: 12,
       missingUsage: 1,
     },
@@ -198,5 +200,29 @@ test("cash estimates include cached Luna tokens, image inputs and hosted searche
   expect(store.credit().estimatedPercent).toBeCloseTo(
     (0.002 + 0.71 + 0.01) * 2,
   );
+  store.db.close();
+});
+
+test("cache writes replace ordinary input billing and aggregate across calls", () => {
+  const store = new UsageStore(":memory:", {});
+  const usage = {
+    service: "responses",
+    model: "gpt-6.3-astra",
+    failed: false,
+    ms: 1,
+    input: 10000,
+    cached: 4000,
+    write30m: 2000,
+    write12h: 3000,
+    output: 100,
+  };
+  for (let i = 0; i < 2; i++) store.add("a", "answer", usage);
+  const row = store.rows(1)[0] as any;
+  expect(row.cost).toBeCloseTo(
+    (2 * (1000 * 8 + 4000 * 0.4 + 2000 * 10 + 3000 * 20 + 100 * 40)) / 1e6,
+    8,
+  );
+  expect(row).toMatchObject({ input: 20000, write30m: 4000, write12h: 6000 });
+  expect(() => store.add("a", "answer", { ...usage, input: 8999 })).toThrow();
   store.db.close();
 });
