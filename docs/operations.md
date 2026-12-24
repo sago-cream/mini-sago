@@ -194,6 +194,48 @@ The Oracle container also exposes an internal `GET /health` endpoint on port
 `8081`. Its Docker health check verifies the bridge connection and API-key
 configuration; the port is not published publicly.
 
+## API usage
+
+After updating both the core and worker, ask MiniSago “How many API tokens did
+this server use in the last three days?” Anyone who can chat in the guild can
+use `get_guild_api_usage`. The host binds the guild. DMs have no lookup.
+Results cover the last 1–90 Taipei calendar days including today (default 7),
+grouped by AI service and source. A query can include its own first round.
+No quota is enforced. Empty periods may predate tracking.
+
+For the owner's cross-guild view, set a dedicated random `MINISAGO_USAGE_TOKEN`
+of at least 32 characters in the core environment. Open `/usage` over HTTPS
+and enter the token. Anyone with it can view all guilds and combined DM totals.
+The page keeps the token in memory until reload. Leave it unset to disable
+the data endpoint. Collection continues independently. The dashboard reads
+`GET /api/usage?days=7` with bearer authentication.
+
+Daily aggregates in `MINISAGO_USAGE_PATH` are pruned on writes after 90 calendar
+days. They contain guild IDs, job purposes, model, service and tool names,
+counts, timing and estimated costs. There are no user IDs, messages, tool
+arguments or responses in this database. Existing worker traces are separate.
+
+- Responses, Images and Jev record reported input and output. Cached input
+  is already included in input. Missing reports are counted separately.
+  Hosted web searches and MCP tool executions have separate counts.
+- FX Lab makes one research request per claimed window and can publish
+  the result to several destinations. It counts once under the first
+  destination guild selected for that request.
+- A tool row includes the next model round following a single tool call.
+  That round includes shared context. Initial rounds stay under the job source,
+  and multiple simultaneous tools share one continuation. This grouping helps
+  find expensive workflows without counting a model round twice.
+- Integration counts cover HTTP calls made inside instrumented Discord tools
+  for Discord, Calendar, Drive, Mail, Split, Settle Up, trip planning and
+  public readers. Background HTTP traffic, local speech, T3 sessions, internal
+  SDK retries and disconnected workers can fall outside the totals.
+- For optional cost estimates, set `MINISAGO_API_PRICES` to a JSON object
+  such as `{"example-model":[2,0.5,8]}`. Each tuple gives illustrative USD
+  per million uncached input, cached input and output tokens. Use your actual
+  rates. Only newly recorded usage with matching rates is priced. Flat fees,
+  search charges and modality-specific rates are excluded. Consult provider
+  billing for authoritative spend and account balances.
+
 ## Voice diagnostics dashboard
 
 Open `/voice-debug` on the bot's origin to inspect live voice sessions. Set a
