@@ -52,6 +52,7 @@ export class FxLabStore {
       CREATE TABLE IF NOT EXISTS practice_research (date TEXT PRIMARY KEY, record TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_binding (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_journal (date TEXT PRIMARY KEY, record TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS fx_announcements (event TEXT PRIMARY KEY, at INTEGER, content TEXT);
       CREATE TABLE IF NOT EXISTS delivery (
         key TEXT PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL
       );
@@ -71,6 +72,55 @@ export class FxLabStore {
     const record = JSON.parse(row.record) as FxJournal;
     record.decision = fxDecisionSchema.parse(record.decision);
     return record;
+  }
+  // Rebuild a small chronological thread from committed reviews only. Older
+  // turns stay searchable without retaining a second copy of broker snapshots.
+  conversation() {
+    return this.db
+      .query<{ record: string; status: string }, []>(
+        `
+      SELECT p.record,json_extract(b.record,'$.status') status
+      FROM practice_research p JOIN broker_journal b USING(date)
+      WHERE json_extract(p.record,'$.pending')=0 ORDER BY p.date DESC LIMIT 3`,
+      )
+      .all()
+      .reverse()
+      .map((row) => {
+        const { observedAt, signals, decision } = JSON.parse(
+          row.record,
+        ) as FxJournal;
+        return {
+          observation: JSON.stringify({
+            observedAt,
+            trigger: signals?.trigger,
+            prices: signals?.usdPerUnit,
+          }),
+          reply: JSON.stringify({
+            action: decision.action,
+            currency: decision.currency,
+            why: decision.rationale.slice(0, 200),
+            note: decision.nextReview?.note.slice(0, 160),
+          }),
+          outcome: row.status,
+        };
+      });
+  }
+  recall(keyword = "", limit = 6) {
+    return this.db
+      .query<{ at: string; note: string }, [string, number]>(
+        `
+      SELECT p.date at,j.value note FROM practice_research p,json_each(p.record,'$.memories') j
+      WHERE instr(lower(j.value),lower(?))>0 ORDER BY p.date DESC,j.key DESC LIMIT ?`,
+      )
+      .all(keyword, limit);
+  }
+  announcements(limit = 6) {
+    return this.db
+      .query<
+        { at: number; content: string },
+        [number]
+      >("SELECT at,content FROM fx_announcements ORDER BY at DESC LIMIT ?")
+      .all(limit);
   }
   // Share only decision notes and verified outcomes. Never serialize broker
   // identifiers, credentials, Discord messages or earlier research inputs.
@@ -353,7 +403,12 @@ export class FxLabStore {
       })
       .immediate();
   }
-  finish(date: string, decision: FxDecision, now: Date) {
+  finish(
+    date: string,
+    decision: FxDecision,
+    now: Date,
+    draft?: Pick<FxJournal, "memories" | "commentary">,
+  ) {
     return this.db
       .transaction(() => {
         const record = this.latest();
@@ -361,6 +416,8 @@ export class FxLabStore {
         record.decision = fxDecisionSchema.parse(decision);
         record.decidedAt = now.toISOString();
         record.pending = false;
+        if (draft?.commentary) record.commentary = draft.commentary;
+        if (draft?.memories?.length) record.memories = draft.memories;
         this.db.run("UPDATE practice_research SET record = ? WHERE date = ?", [
           JSON.stringify(record),
           date,
@@ -486,7 +543,17 @@ export class FxLabStore {
       ]).changes === 1
     );
   }
-  finishDelivery(key: string, ok: boolean) {
+  finishDelivery(
+    key: string,
+    ok: boolean,
+    report?: { event: string; at: number; content: string },
+  ) {
+    if (ok && report)
+      this.db.run("INSERT OR IGNORE INTO fx_announcements VALUES(?,?,?)", [
+        report.event,
+        report.at,
+        report.content,
+      ]);
     this.db.run(
       "UPDATE delivery SET status = CASE WHEN status='retrying' AND ?='failed' THEN 'exhausted' ELSE ? END WHERE key = ?",
       [ok ? "sent" : "failed", ok ? "sent" : "failed", key],

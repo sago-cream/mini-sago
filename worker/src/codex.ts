@@ -469,6 +469,7 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
         ? {
             maxOutputTokens: 1500,
             singleAttempt: true,
+            fxTurns: job.fxResearchToken ? (job.fxTurns ?? []) : undefined,
             maxRounds: job.fxResearchToken ? 5 : 1,
           }
         : {}),

@@ -2394,7 +2394,7 @@ export async function handleChatbotMcpRequest(request: Request) {
     authInfo: {
       token: token!,
       clientId: "minisago-worker",
-      scopes: fx ? ["fx:read"] : ["discord:context"],
+      scopes: fx ? ["fx:review"] : ["discord:context"],
       expiresAt: Math.floor((fx ?? session!).expiresAt / 1_000),
     },
   });

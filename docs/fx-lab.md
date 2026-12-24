@@ -277,7 +277,26 @@ A review can finish in one model call or use up to four tool rounds followed
 by a decision (1,500 output tokens per call). The default budget therefore
 allows up to 140 model calls per UTC day. Credit use depends on token volume.
 
-The review has four optional read-only tools.
+The conversation lives in the FX SQLite journal. The worker replays the
+last three completed reviews as compact observation, decision and broker
+outcome turns. Older reviews remain in the journal. No extra model call
+summarizes them. The Responses API uses `store: false` and a 12-hour explicit
+cache boundary after the stable developer instructions. Live quotes, private
+notes and the conversation follow that boundary. Cache reuse depends on the
+eligible prefix length and timing.
+
+Four tools support memory and communication.
+
+- `remember` stages private notes of up to 400 characters each. A successful
+  review commits them with the decision. Two recent notes accompany new reviews.
+- `recall` searches older notes by literal keyword, returning up to six.
+- `announce` drafts a public update during a review. The final draft replaces
+  a HOLD post. Trade rationales and broker receipts still publish separately.
+- `announcement_history` reads the six latest bot reports delivered to at least
+  one subscribed channel since tracking began. The latest excerpt accompanies
+  each review. Relayed human messages never enter the trading conversation.
+
+The four market research tools remain read-only.
 
 - `price_history` returns up to 48 OHLC bars per page from sampled broker
   midpoints over 15 days, in USD per foreign unit. Bar widths range from one
@@ -370,8 +389,8 @@ Keep `MINISAGO_FX_LAB_PATH` on the bot-core persistent volume (default
 `/app/state/fx-lab.sqlite` in production and `.data/fx-lab.sqlite` locally).
 The SQLite table `fx_marks` keeps 15 days of minute observations. Journal keys
 use UTC minutes (`YYYY-MM-DDTHH:mm`), separate from the ECB date. Earlier
-date-only keys remain readable. The SQLite database retains research decisions and broker snapshots in
-`practice_research`, and broker order intents, statuses, confirmed fill
+date-only keys remain readable. The SQLite database retains research decisions and broker snapshots and private notes in
+`practice_research`, delivered bot reports in `fx_announcements`, and broker order intents, statuses, confirmed fill
 transactions and account snapshots in `broker_journal`. Any earlier local
 simulator `journal` table is retained as historical data only; no simulated
 cash, positions or proposals are migrated into the broker account.

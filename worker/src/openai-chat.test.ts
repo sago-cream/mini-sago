@@ -927,6 +927,17 @@ test("FX reviews can query only the isolated research desk and finish after four
     apiKey: "test-key",
     fetch: async (_url, init) => {
       const body = JSON.parse(String(init?.body));
+      expect(body.prompt_cache_options).toEqual({
+        mode: "explicit",
+        ttl: "12h",
+      });
+      expect(body.input[0].role).toBe("developer");
+      expect(body.input[0].content[0].prompt_cache_breakpoint).toEqual({
+        mode: "explicit",
+      });
+      expect(body.input[2].role).toBe("assistant");
+      expect(body.input[2].content).toContain("entry thesis");
+      expect(body.input[3].content).toContain("filled");
       expect(JSON.stringify(body)).not.toContain(session.token);
       expect(JSON.stringify(body)).not.toContain("secret-order");
       expect(JSON.stringify(body)).not.toContain("hidden.invalid");
@@ -935,11 +946,17 @@ test("FX reviews can query only the isolated research desk and finish after four
           requests[round - 1]![2],
         );
       if (round === 4) {
-        expect(body.tools).toEqual([]);
+        expect(body.tool_choice).toBe("none");
         return streamResponse(answer(JSON.stringify(decision)));
       }
       expect(body.tools.map((t: { name: string }) => t.name).sort()).toEqual(
-        requests.map(([name]) => "fx__" + name).sort(),
+        [
+          ...requests.map(([name]) => "fx__" + name),
+          "fx__announce",
+          "fx__announcement_history",
+          "fx__remember",
+          "fx__recall",
+        ].sort(),
       );
       const [name, args] = requests[round++]!;
       return streamResponse([
@@ -963,6 +980,7 @@ test("FX reviews can query only the isolated research desk and finish after four
         messages: [],
         request: "{}",
         fxResearchToken: session.token,
+        fxTurns: store.conversation(),
       },
       {
         chatApiKey: "test-key",

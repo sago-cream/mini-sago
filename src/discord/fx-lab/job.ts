@@ -42,7 +42,13 @@ import { fxLabEnabled, getFxLabStore, type FxLabStore } from "./store";
 export function researchInput(record: FxJournal, store: FxLabStore) {
   const { signals, research, account, benchmark } = record;
   const { positions: _, ...summary } = account;
-  const experience = store.experience(account);
+  const experience = store
+    .experience(account)
+    .filter((item) => item.status !== "hold");
+  const memories = store.recall("", 2);
+  const lastAnnouncement = store
+    .announcements(1)
+    .map((a) => ({ at: a.at, content: a.content.slice(0, 240) }));
   // A sampled price history gives the model context beyond fixed return windows.
   const recent = [5, 15, 30, 60, 120, 240, 480, 720, 1440].flatMap(
     (minutes) => {
@@ -68,11 +74,15 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
       benchmark,
       signals: { ...signals, events },
       experience,
+      memories,
+      lastAnnouncement,
       recent,
     });
   while (serialize().length > 16000 && experience.length > 4) experience.pop();
   while (serialize().length > 16000 && recent.length) recent.pop();
   while (serialize().length > 16000 && events?.length) events.pop();
+  while (serialize().length > 16000 && memories.length) memories.pop();
+  if (serialize().length > 16000) lastAnnouncement.pop();
   return serialize();
 }
 
@@ -96,6 +106,7 @@ async function propose(
         requestMessageId: id,
         request: researchInput(record, store),
         fxResearchToken: session.token,
+        fxTurns: store.conversation(),
         messages: [],
       },
       ["chat"],
@@ -104,7 +115,9 @@ async function propose(
       return hold("我這邊暫時用不了研究服務，先不下單。");
     const result = await dispatch.result;
     if (!result.ok) return hold("我這次沒能完成分析，先不下單。");
-    return fxDecisionSchema.parse(JSON.parse(result.content));
+    const decision = fxDecisionSchema.parse(JSON.parse(result.content));
+    Object.assign(record, session.draft);
+    return decision;
   } finally {
     session.revoke();
   }
@@ -200,7 +213,11 @@ export async function runFxCycle(deps: Dependencies) {
           content,
           createHash("sha256").update(deliveryKey).digest("hex").slice(0, 24),
         );
-        store.finishDelivery(deliveryKey, true);
+        store.finishDelivery(deliveryKey, true, {
+          event: key,
+          at: now().getTime(),
+          content,
+        });
       } catch {
         store.finishDelivery(deliveryKey, false);
         console.warn(
@@ -247,6 +264,11 @@ export async function runFxCycle(deps: Dependencies) {
       result = store.brokerRecord(key);
     if (record.pending || !result) return;
     const held = result.status === "hold" && record.decision.action === "hold";
+    if (record.commentary) {
+      const content = safeRationale(record.commentary);
+      if (content) await fanOut("commentary:" + key, content);
+      if (held) return;
+    }
     if (held && record.decision.shareHold === false) return;
     const quiet =
       held &&
@@ -358,6 +380,7 @@ export async function runFxCycle(deps: Dependencies) {
   if (!record) return;
   let decision = hold("沒有可用的頻道，本次不下單。");
   const destination = destinations()[0];
+  let draft: FxJournal | undefined;
   if (destination) {
     try {
       decision = fxDecisionSchema.parse(
@@ -365,13 +388,19 @@ export async function runFxCycle(deps: Dependencies) {
       );
       if (!/\p{Script=Han}/u.test(decision.rationale))
         decision = hold("這次沒能把分析整理成中文，我先觀望。");
+      else draft = record;
     } catch {
       decision = hold("這次分析沒能順利完成，我先不動。");
       console.warn("FX Lab research failed; recorded HOLD.");
     }
   }
   if (!destinations().length) decision = hold("沒有可用的頻道，本次不下單。");
-  const finalized = store.finish(cycleKey(record), decision, now());
+  const finalized = store.finish(
+    cycleKey(record),
+    decision,
+    now(),
+    destinations().length ? draft : undefined,
+  );
   if (!finalized) return;
   await broker.execute(finalized, () => destinations().length > 0);
   console.info("FX Lab practice journal updated", cycleKey(record), reason);

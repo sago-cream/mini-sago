@@ -870,3 +870,89 @@ test("planned reviews respect the shared daily allowance and reject invalid plan
     else process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY = old;
   }
 });
+
+test("FX notes and announcements commit only with successful reviews and survive a restart", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } =
+    await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { openFxResearch, fxResearchServer } = await import("./research");
+  const dir = mkdtempSync(join(tmpdir(), "fx-memory-")),
+    path = join(dir, "journal.sqlite");
+  let store = new FxLabStore(path);
+  const posts: string[] = [];
+  let n = 0;
+  let recalled = "",
+    announced = "";
+  const tick = async () => {
+    const now = new Date(+observed("2026-06-25") + n * 3600000);
+    const broker = mockBroker(store);
+    await runFxCycle({
+      store,
+      now: () => now,
+      destinations: () => [{ guildId: "g", channelId: "c" }],
+      broker: {
+        ...broker,
+        observe: async () => {
+          const o = await broker.observe();
+          o.mark.at = +now;
+          return o;
+        },
+      },
+      fetchHistory: async () => history("2026-06-25"),
+      propose: async (record) => {
+        const session = openFxResearch(store, record);
+        const { server } = fxResearchServer(session.token)!;
+        const client = new Client({ name: "test", version: "1" });
+        const [a, b] = InMemoryTransport.createLinkedPair();
+        try {
+          await Promise.all([server.connect(a), client.connect(b)]);
+          const call = async (name: string, args = {}) =>
+            JSON.stringify(
+              (await client.callTool({ name, arguments: args })).content,
+            );
+          if (n === 1) {
+            recalled = await call("recall", { keyword: "eur" });
+            announced = await call("announcement_history");
+          }
+          if (n < 2) {
+            await call("remember", { note: n ? "discarded" : "EUR private" });
+            await call("announce", {
+              text: n ? "不該發送" : "歐元觀察 @everyone",
+            });
+            Object.assign(record, session.draft);
+          }
+          if (n === 1) throw Error("review failed");
+          return { ...hold("觀望"), shareHold: false };
+        } finally {
+          session.revoke();
+          await client.close();
+          await server.close();
+        }
+      },
+      deliver: async (_, s) => {
+        posts.push(s);
+      },
+    });
+    n++;
+  };
+  try {
+    await tick();
+    expect(posts).toEqual(["歐元觀察  everyone"]);
+    store.close();
+    store = new FxLabStore(path);
+    expect(store.announcements()).toHaveLength(1);
+    expect(store.recall("EUR")).toHaveLength(1);
+    expect(JSON.stringify(store.portfolio())).not.toContain("EUR private");
+    for (let i = 0; i < 4; i++) await tick();
+    expect(recalled).toContain("EUR private");
+    expect(announced).toContain("歐元觀察");
+    expect(store.recall("discarded")).toEqual([]);
+    expect(posts.join("")).not.toContain("不該發送");
+    expect(store.conversation()).toHaveLength(3);
+    expect(store.conversation()[0]?.observation).toContain("19:00");
+    expect(store.conversation()[2]?.observation).toContain("21:00");
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

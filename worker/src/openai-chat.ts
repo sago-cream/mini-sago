@@ -52,6 +52,7 @@ type ChatOptions = {
   maxOutputTokens?: number;
   singleAttempt?: boolean;
   maxRounds?: number;
+  fxTurns?: import("../../contracts/worker-contract").FxLabResearchJob["fxTurns"];
 
   onUsage?: (usage: ApiUsage) => void;
   onInputTokens?: (tokens: number) => void;
@@ -130,7 +131,34 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
       });
     }
     let previousTool: string | undefined;
-    const input: ResponseInput = [{ role: "user", content }];
+    const instructions = [options.instructions, ...serverInstructions].join(
+      "\n\n",
+    );
+    const input: ResponseInput = [];
+    if (options.fxTurns) {
+      // Only stable policy and tool definitions get the extended write rate.
+      input.push({
+        role: "developer",
+        content: [
+          {
+            type: "input_text",
+            text: instructions,
+            prompt_cache_breakpoint: { mode: "explicit" },
+          },
+        ],
+      });
+      for (const turn of options.fxTurns) {
+        input.push(
+          { role: "user", content: turn.observation },
+          { role: "assistant", content: turn.reply },
+          {
+            role: "user",
+            content: JSON.stringify({ brokerOutcome: turn.outcome }),
+          },
+        );
+      }
+    }
+    input.push({ role: "user", content });
     const rounds =
       options.maxRounds ?? (options.singleAttempt ? 1 : MAX_TOOL_ROUNDS);
     for (let round = 0; round < rounds; round++) {
@@ -143,12 +171,20 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
             ...(options.maxOutputTokens
               ? { max_output_tokens: options.maxOutputTokens }
               : {}),
-            instructions: [options.instructions, ...serverInstructions].join(
-              "\n\n",
-            ),
+            ...(options.fxTurns
+              ? {
+                  prompt_cache_options: {
+                    mode: "explicit" as const,
+                    ttl: "12h" as const,
+                  },
+                }
+              : { instructions }),
             input,
             // Reserve the last bounded research round for the structured decision.
-            tools: options.maxRounds && round === rounds - 1 ? [] : tools,
+            tools,
+            ...(options.fxTurns && round === rounds - 1
+              ? { tool_choice: "none" as const }
+              : {}),
             // Retain encrypted reasoning locally for stateless tool continuations.
             store: false,
             include: ["reasoning.encrypted_content"],
@@ -193,8 +229,12 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         ms: Date.now() - start,
         input: response.usage?.input_tokens,
         cached: details?.cached_tokens,
-        write30m: writes?.ttl_30m_tokens ?? details?.cache_write_tokens,
-        write12h: writes?.ttl_12h_tokens,
+        write30m:
+          writes?.ttl_30m_tokens ??
+          (options.fxTurns ? undefined : details?.cache_write_tokens),
+        write12h:
+          writes?.ttl_12h_tokens ??
+          (options.fxTurns ? details?.cache_write_tokens : undefined),
         output: response.usage?.output_tokens,
       });
       for (const item of response.output)
