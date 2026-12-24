@@ -42,6 +42,8 @@ test("daily aggregation separates guilds, tools, missing usage and cached input"
     },
     now,
   );
+  // A request to JC Money is what marks listGroups as a split tool.
+  store.add("c", "answer", { ...event, service: "Split" }, now);
   expect(store.summary("a", 1, now).usage).toEqual([
     {
       purpose: "answer",

@@ -6,7 +6,6 @@ import { z } from "zod";
 import {
   FEATURE_DEFINITIONS,
   featureDefinition,
-  findFeatureForTool,
   type FeatureId,
 } from "../discord/features";
 
@@ -186,20 +185,25 @@ export class UsageStore {
       .run(day(now - 89 * 86400000));
   }
   rows(days: number, now = Date.now()) {
+    // JC Money's server names its own tools. Each call to one also records a request to Split.
+    const splitTools = new Set(
+      this.db
+        .query(
+          "SELECT DISTINCT tool FROM usage WHERE service='Split' AND tool<>''",
+        )
+        .all()
+        .map((row) => (row as { tool: string }).tool),
+    );
     return this.db
       .query("SELECT * FROM usage WHERE day>=? ORDER BY day")
       .all(day(now - (days - 1) * 86400000))
       .map((row) => {
-        const r = row as {
-          tool: string;
-          purpose: string;
-          service: string;
-        };
+        const r = row as { tool: string; purpose: string };
         return {
           ...r,
           feature:
             tools.get(r.tool) ??
-            (r.service === "Split" ? "split" : findFeatureForTool(r.tool)) ??
+            (splitTools.has(r.tool) ? "split" : undefined) ??
             (r.tool
               ? "Other tools"
               : r.purpose === "answer"

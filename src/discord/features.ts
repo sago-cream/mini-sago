@@ -674,7 +674,7 @@ export function featureRegistrationListing() {
 
 // Tools that a connected server lists at run time instead of FEATURE_DEFINITIONS.
 const remoteTools = new Map<string, FeatureId>();
-export function findFeatureForTool(tool: string): FeatureId | undefined {
+function findFeatureForTool(tool: string): FeatureId | undefined {
   return (
     (Object.keys(FEATURE_DEFINITIONS) as FeatureId[]).find((id) =>
       featureDefinition(id).capability?.tools?.includes(tool),
