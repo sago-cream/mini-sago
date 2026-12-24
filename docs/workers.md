@@ -23,11 +23,12 @@ monitoring, and chat availability do not wait for GitHub. Health and availabilit
 reports still include the current sync status and failures.
 
 FX Lab requires no additional worker credentials. The core dispatches
-`fx_lab_research` to a chat-capable worker, using one low-effort, tool-free,
-token-bounded request per hourly or move-triggered review (28 maximum per UTC day, no automatic retries). Research input is capped at 16,000 characters. The model proposes action, currency and USD
-notional, but has no broker tools or token. Upgrade core and worker together before
-[enabling FX Lab](fx-lab.md); the practice broker implementation expects the
-size field and never submits invalid proposals.
+`fx_lab_research` to a chat-capable worker for a single tool-free Astra Medium
+request per review, with no automatic retries. Research input is capped at
+16,000 characters. The model proposes a demo action and its next review plan.
+Only the host can submit orders. Upgrade core and worker together before
+[enabling FX Lab](fx-lab.md). A legacy response without a plan uses the
+fallback schedule.
 
 ## Oracle worker
 

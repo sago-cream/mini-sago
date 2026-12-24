@@ -1,3 +1,4 @@
+import { reviewLimit } from "./fx-lab/intraday";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
@@ -47,6 +48,7 @@ export type ManagedServiceListing = {
     name: string;
     enabled?: boolean;
     practiceEnabled?: boolean;
+    reviewsPerUtcDay?: number;
     destinations: Array<
       ServiceDestination & {
         channelMention: string;
@@ -178,6 +180,7 @@ export function formatManagedServices(
       ...(id === "fx_lab"
         ? {
             enabled: environment.MINISAGO_FX_LAB_ENABLED === "true",
+            reviewsPerUtcDay: reviewLimit(environment),
             practiceEnabled:
               environment.MINISAGO_FX_LAB_PRACTICE_ENABLED === "true",
           }

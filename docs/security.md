@@ -98,7 +98,7 @@ copied messages remain in Discord if the original is edited or deleted.
 Local human mentions and follow-ups can start community chat, including for the owner.
 Responses stay local. Relay webhooks cannot start chat.
 The lab database keeps only delivery IDs/status, not chat text or webhook
-tokens. The isolated research job receives numeric rate changes, bounded excerpts from allowlisted sources, dates, public decision notes, performance summaries
+tokens. The isolated research job receives sampled midpoints, numeric rate changes, bounded excerpts from allowlisted sources, dates, decision history, the prior review plan and note, performance summaries
 and sanitized practice account snapshots, never messages, credentials or privileged tools.
 The Spotware CLI service holds a private demo-only ID password and verifies the selected demo before each operation. Only core should access its private Unix socket. Never link a live account to this ID. In Open API mode the core holds cTrader app credentials and rotating tokens in a private
 file separate from the journal. OAuth uses the fixed HTTPS token endpoint without

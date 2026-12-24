@@ -5,6 +5,7 @@ import {
   formatReview,
   formatRisk,
   MINUTE,
+  reviewLimit,
   trigger,
   type Mark,
 } from "./intraday";
@@ -40,6 +41,16 @@ import { fxLabEnabled, getFxLabStore, type FxLabStore } from "./store";
 export function researchInput(record: FxJournal, store: FxLabStore) {
   const { signals, research, account, benchmark } = record;
   const experience = store.experience(account);
+  // A sampled price history gives the model context beyond fixed return windows.
+  const recent = [5, 15, 30, 60, 120, 240, 480, 720, 1440].flatMap(
+    (minutes) => {
+      const target = Date.parse(record.observedAt) - minutes * MINUTE;
+      const mark = store.markBefore(target);
+      return mark && target - mark.at <= 2 * MINUTE
+        ? [{ at: new Date(mark.at).toISOString(), usdPerUnit: mark.prices }]
+        : [];
+    },
+  );
   // Article links are host-only. Cap the whole request even for highly
   // escaped excerpts, dropping older notes before shrinking current data.
   const events = signals?.events.map(({ date, source, event, excerpt }) => ({
@@ -55,8 +66,10 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
       benchmark,
       signals: { ...signals, events },
       experience,
+      recent,
     });
   while (serialize().length > 16000 && experience.length > 4) experience.pop();
+  while (serialize().length > 16000 && recent.length) recent.pop();
   while (serialize().length > 16000 && events?.length) events.pop();
   return serialize();
 }
@@ -224,15 +237,17 @@ export async function runFxCycle(deps: Dependencies) {
     const key = cycleKey(record),
       result = store.brokerRecord(key);
     if (record.pending || !result) return;
+    const held = result.status === "hold" && record.decision.action === "hold";
+    if (held && record.decision.shareHold === false) return;
     const quiet =
-      result.status === "hold" &&
-      record.decision.action === "hold" &&
+      held &&
+      record.decision.shareHold === undefined &&
       record.signals?.trigger === "hourly";
     const reportKey = quiet
       ? "daily-hold:" + key.slice(0, 10)
       : "practice-research:" + key;
     await fanOut(reportKey, formatFxReport(record));
-    if (result.status !== "hold" || record.decision.action !== "hold")
+    if (!held)
       await fanOut(
         `practice:${key}:${result.status}`,
         formatPracticeReport(result),
@@ -287,7 +302,14 @@ export async function runFxCycle(deps: Dependencies) {
     store.markBefore(mark.at - 60 * MINUTE),
     60,
   );
-  const reason = trigger(mark, latest, store.moveCount(day), change15Pct);
+  const remaining = reviewLimit() - store.reviewCount(day);
+  if (remaining <= 0) return;
+  const reason = trigger(
+    mark,
+    latest,
+    latest?.decision.nextReview ? 0 : store.moveCount(day),
+    change15Pct,
+  );
   if (!reason || deps.researchReady?.() === false) return;
   let history: FxFixing[];
   try {
@@ -312,6 +334,9 @@ export async function runFxCycle(deps: Dependencies) {
   const record = store.begin(history, observed, account, {
     key: observed.toISOString().slice(0, 16),
     trigger: reason,
+    usdPerUnit: mark.prices,
+    previousPlan: latest?.decision.nextReview,
+    reviewsRemainingToday: remaining - 1,
     change15Pct,
     change60Pct,
     events,

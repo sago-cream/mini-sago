@@ -1,5 +1,8 @@
 import {
   cycleKey,
+  nextReviewAt,
+  reviewLimit,
+  trigger,
   drawdown,
   MINUTE,
   type Mark,
@@ -153,7 +156,15 @@ export class FxLabStore {
       )
       .all()
       .map(({ day, nav }) => ({ day, nav }));
+    const due = journal && nextReviewAt(journal);
     return {
+      nextReview: due
+        ? {
+            reviewAtOrAfter: new Date(due).toISOString(),
+            watches: journal?.decision.nextReview?.watches,
+            referenceUsdPerUnit: journal?.signals?.usdPerUnit,
+          }
+        : undefined,
       observedAt,
       nav,
       balance,
@@ -187,6 +198,14 @@ export class FxLabStore {
       >("SELECT record FROM fx_marks WHERE at<=? ORDER BY at DESC LIMIT 1")
       .get(at);
     return row ? JSON.parse(row.record) : undefined;
+  }
+  reviewCount(day: string) {
+    return this.db
+      .query<
+        { n: number },
+        [string]
+      >("SELECT count(*) n FROM practice_research WHERE date LIKE ?")
+      .get(day + "%")!.n;
   }
   moveCount(day: string) {
     return this.db
@@ -250,7 +269,16 @@ export class FxLabStore {
         if (
           signals &&
           (key !== now.toISOString().slice(0, 16) ||
+            this.reviewCount(key.slice(0, 10)) >= reviewLimit() ||
+            (previous?.decision.nextReview &&
+              (!signals.usdPerUnit ||
+                trigger(
+                  { at: +now, prices: signals.usdPerUnit },
+                  previous,
+                  0,
+                ) !== signals.trigger)) ||
             (previous &&
+              !previous.decision.nextReview &&
               (+now - Date.parse(previous.observedAt) < 15 * MINUTE ||
                 (signals.trigger === "hourly" &&
                   previous.observedAt.slice(0, 13) === key.slice(0, 13)))) ||

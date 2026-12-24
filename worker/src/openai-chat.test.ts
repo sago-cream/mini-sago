@@ -653,6 +653,8 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
     currency: null,
     notionalUsd: 0,
     rationale: "The observed EUR change is not enough evidence.",
+    nextReview: { minutes: 90, watches: [], note: "" },
+    shareHold: false,
   };
   const client = new OpenAI({
     apiKey: "test-key",
@@ -672,6 +674,11 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       expect(body.instructions).toContain(
         "Never claim an order was sent or filled",
       );
+      expect(body.instructions).not.toContain("Prefer holding");
+      expect(
+        body.text.format.schema.properties.nextReview.properties.minutes.type,
+      ).toBe("integer");
+      expect(body.text.format.schema.required).toContain("shareHold");
       expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(2000);
       expect(JSON.stringify(body.input)).toContain("2026-06-25");
       return streamResponse(answer(JSON.stringify(decision)));
