@@ -462,6 +462,7 @@ export class AmbientReactionController {
     const job: ChatbotJob = {
       id: randomUUID(),
       requesterUserId,
+      guildId: latest.guild_id,
       purpose: "social_action",
       channelId,
       requestMessageId: latest.id,

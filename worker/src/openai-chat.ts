@@ -12,7 +12,10 @@ import {
   type CallToolResult,
   CallToolResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { ChatbotMcpTraceCall } from "../../contracts/worker-contract";
+import type {
+  ApiUsage,
+  ChatbotMcpTraceCall,
+} from "../../contracts/worker-contract";
 
 export type ChatToolServer = {
   name: string;
@@ -49,6 +52,7 @@ type ChatOptions = {
   maxOutputTokens?: number;
   singleAttempt?: boolean;
 
+  onUsage?: (usage: ApiUsage) => void;
   onInputTokens?: (tokens: number) => void;
   onTextDelta?: (delta: string) => void;
   onMcpToolCall?: (call: ChatbotMcpTraceCall) => void;
@@ -124,6 +128,7 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         detail: "auto",
       });
     }
+    let previousTool: string | undefined;
     const input: ResponseInput = [{ role: "user", content }];
     for (
       let round = 0;
@@ -131,41 +136,72 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
       round++
     ) {
       options.signal?.throwIfAborted();
-      const stream = openai.responses.stream(
-        {
-          model: options.model,
-          ...(options.maxOutputTokens
-            ? { max_output_tokens: options.maxOutputTokens }
-            : {}),
-          instructions: [options.instructions, ...serverInstructions].join(
-            "\n\n",
-          ),
-          input,
-          tools,
-          // Retain encrypted reasoning locally for stateless tool continuations.
-          store: false,
-          include: ["reasoning.encrypted_content"],
-          reasoning: { effort: options.reasoningEffort },
-          parallel_tool_calls: false,
-          text: {
-            verbosity: "medium",
-            format: {
-              type: "json_schema",
-              name: "minisago_reply",
-              schema: options.schema,
-              strict: true,
+      const start = Date.now();
+      const response = await (async () => {
+        const stream = openai.responses.stream(
+          {
+            model: options.model,
+            ...(options.maxOutputTokens
+              ? { max_output_tokens: options.maxOutputTokens }
+              : {}),
+            instructions: [options.instructions, ...serverInstructions].join(
+              "\n\n",
+            ),
+            input,
+            tools,
+            // Retain encrypted reasoning locally for stateless tool continuations.
+            store: false,
+            include: ["reasoning.encrypted_content"],
+            reasoning: { effort: options.reasoningEffort },
+            parallel_tool_calls: false,
+            text: {
+              verbosity: "medium",
+              format: {
+                type: "json_schema",
+                name: "minisago_reply",
+                schema: options.schema,
+                strict: true,
+              },
             },
           },
-        },
-        {
-          signal: options.signal,
-          ...(options.singleAttempt ? { maxRetries: 0 } : {}),
-        },
-      );
-      stream.on("response.output_text.delta", (event) =>
-        options.onTextDelta?.(event.delta),
-      );
-      const response = await stream.finalResponse();
+          {
+            signal: options.signal,
+            ...(options.singleAttempt ? { maxRetries: 0 } : {}),
+          },
+        );
+        stream.on("response.output_text.delta", (event) =>
+          options.onTextDelta?.(event.delta),
+        );
+        return stream.finalResponse();
+      })().catch((error) => {
+        options.onUsage?.({
+          service: "responses",
+          model: options.model,
+          tool: previousTool,
+          failed: true,
+          ms: Date.now() - start,
+        });
+        throw error;
+      });
+      options.onUsage?.({
+        service: "responses",
+        model: options.model,
+        tool: previousTool,
+        failed: response.status !== "completed",
+        ms: Date.now() - start,
+        input: response.usage?.input_tokens,
+        cached: response.usage?.input_tokens_details?.cached_tokens,
+        output: response.usage?.output_tokens,
+      });
+      for (const item of response.output)
+        if (item.type === "web_search_call")
+          options.onUsage?.({
+            service: "web_search",
+            model: options.model,
+            tool: "web_search",
+            failed: item.status !== "completed",
+            ms: 0,
+          });
       if (response.usage) options.onInputTokens?.(response.usage.input_tokens);
       if (response.status !== "completed")
         throw new Error(`OpenAI chat response ${response.status}.`);
@@ -186,9 +222,36 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
         if (!args || typeof args !== "object" || Array.isArray(args))
           throw new Error("OpenAI returned invalid tool arguments.");
         const arguments_ = args as Record<string, unknown>;
-        const result = CallToolResultSchema.parse(
-          await tool.call(arguments_, options.signal),
-        );
+        const toolStart = Date.now();
+        const result = await (async () =>
+          CallToolResultSchema.parse(
+            await tool.call(arguments_, options.signal),
+          ))().catch((error) => {
+          options.onUsage?.({
+            service: "tool",
+            tool: tool.name,
+            model: options.model,
+            failed: true,
+            ms: Date.now() - toolStart,
+          });
+          throw error;
+        });
+        previousTool = calls.length === 1 ? tool.name : "multiple_tools";
+        options.onUsage?.({
+          service: "tool",
+          tool: tool.name,
+          model: options.model,
+          failed:
+            !!result.isError ||
+            [
+              "error",
+              "failed",
+              "unavailable",
+              "forbidden",
+              "cancelled",
+            ].includes(String(result.structuredContent?.status)),
+          ms: Date.now() - toolStart,
+        });
         const structured = result.structuredContent as
           | Record<string, unknown>
           | undefined;

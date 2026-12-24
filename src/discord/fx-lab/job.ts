@@ -71,6 +71,7 @@ async function propose(
   const dispatch = macAgentBridge.dispatch(
     {
       id,
+      guildId: destination.guildId,
       purpose: "fx_lab_research",
       requesterUserId,
       channelId: destination.channelId,

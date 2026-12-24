@@ -92,6 +92,7 @@ export async function summarizeXPosts(
   const dispatch = macAgentBridge.dispatch(
     {
       id,
+      guildId: destination.guildId,
       purpose: "x_post_digest",
       requesterUserId,
       channelId: destination.channelId,

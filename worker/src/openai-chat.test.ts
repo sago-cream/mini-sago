@@ -272,6 +272,7 @@ test("shared Discord context reaches the actual worker model requests", async ()
 test("runs only advertised MCP tools with request-bound context and preserves reasoning", async () => {
   const requests: any[] = [];
   const traces: ChatbotMcpTraceCall[] = [];
+  const usage: import("../../contracts/worker-contract").ApiUsage[] = [];
   const client = new OpenAI({
     apiKey: "test-key",
     fetch: async (_url, init) => {
@@ -323,9 +324,15 @@ test("runs only advertised MCP tools with request-bound context and preserves re
           env: { PATH: process.env.PATH!, TEST_REQUESTER: "member-1" },
         },
       ],
+      onUsage: (e) => usage.push(e),
       onMcpToolCall: (call) => traces.push(call),
     }),
   ).toBe('{"reply":"Found"}');
+  expect(usage.map((e) => [e.service, e.tool, e.input])).toEqual([
+    ["responses", undefined, 42],
+    ["tool", "lookup", undefined],
+    ["responses", "lookup", 42],
+  ]);
   expect(traces).toEqual([
     { name: "lookup", arguments: { query: "plan" }, status: "complete" },
   ]);

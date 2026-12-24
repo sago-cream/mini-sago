@@ -189,6 +189,7 @@ export async function respondToVoiceChat(
   const job: AnswerJob = {
     id: randomUUID(),
     requesterUserId: input.userId,
+    guildId: input.guildId,
     purpose: "answer",
     channelId: input.channelId,
     requestMessageId,

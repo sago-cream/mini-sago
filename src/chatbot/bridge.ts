@@ -1,3 +1,4 @@
+import { recordUsage } from "../observability/usage";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, ServerWebSocket } from "bun";
 
@@ -21,6 +22,8 @@ export type MacAgentSocketData = {
 };
 
 type PendingJob = {
+  guild?: string;
+  purpose: string;
   id: string;
   workerId: string;
   workflowId?: string;
@@ -450,6 +453,12 @@ export class MacAgentBridge {
       return;
     }
 
+    if (message.type === "usage") {
+      const job = this.pendingJobs.get(message.jobId);
+      if (job?.workerId === worker.id)
+        recordUsage(job.guild, job.purpose, message.usage);
+      return;
+    }
     if (message.type === "progress") {
       const pendingJob = this.pendingJobs.get(message.jobId);
       if (
@@ -564,6 +573,8 @@ export class MacAgentBridge {
           : setTimeout(onTimeout, CHATBOT_JOB_TIMEOUT_MS);
 
       const pendingJob = {
+        guild: job.guildId,
+        purpose: job.purpose,
         id: job.id,
         workerId,
         workflowId,

@@ -351,6 +351,8 @@ export class MacAgentClient {
         });
         const answer = await runCodexJob(job, {
           ...this.config,
+          onUsage: (usage) =>
+            this.send({ type: "usage", jobId: job.id, usage }),
           onMcpToolCall: (call) => toolCalls.push(call),
           onPromptCompiled: (prompt) =>
             this.traceStore.recordPrompt(job.id, prompt),
