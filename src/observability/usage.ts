@@ -185,6 +185,15 @@ export class UsageStore {
       .run(day(now - 89 * 86400000));
   }
   rows(days: number, now = Date.now()) {
+    // JC Money's server names its own tools. Each call to one also records a request to Split.
+    const splitTools = new Set(
+      this.db
+        .query(
+          "SELECT DISTINCT tool FROM usage WHERE service='Split' AND tool<>''",
+        )
+        .all()
+        .map((row) => (row as { tool: string }).tool),
+    );
     return this.db
       .query("SELECT * FROM usage WHERE day>=? ORDER BY day")
       .all(day(now - (days - 1) * 86400000))
@@ -194,6 +203,7 @@ export class UsageStore {
           ...r,
           feature:
             tools.get(r.tool) ??
+            (splitTools.has(r.tool) ? "split" : undefined) ??
             (r.tool
               ? "Other tools"
               : r.purpose === "answer"

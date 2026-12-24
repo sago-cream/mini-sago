@@ -2450,16 +2450,29 @@ test("action fallback distinguishes confirmed, partial and ambiguous operations"
   expect(summary).toContain("結果尚未確認，請先查核再重試：發送訊息");
 });
 
-test("split exposes its listed tools and rejects model-supplied Discord identity", async () => {
+test("split exposes the tools its server lists and rejects model-supplied Discord identity", async () => {
   const { SplitBridge } = await import("./split/split");
   const { SplitClient } = await import("./split/client");
-  const { splitToolNames } = await import("./split/tools");
+  const listed = [
+    "listGroups",
+    "listMembers",
+    "listExpenses",
+    "getBalances",
+    "createExpense",
+    "deleteExpense",
+    "updateExpense",
+    "createGroup",
+    "deleteGroup",
+    "removeMember",
+    "claimAccount",
+    "addedLater",
+  ];
   const remote = new SplitClient({
     baseUrl: "http://127.0.0.1:1",
     apiKey: crypto.randomUUID(),
   });
   remote.tools = async () =>
-    splitToolNames.map((name) => ({
+    listed.map((name) => ({
       name,
       inputSchema: {
         type: "object" as const,
@@ -2485,21 +2498,7 @@ test("split exposes its listed tools and rejects model-supplied Discord identity
   const client = await connect(session.token);
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name);
-  for (const name of [
-    "listGroups",
-    "listMembers",
-    "listExpenses",
-    "getBalances",
-    "createExpense",
-    "deleteExpense",
-    "updateExpense",
-    "createGroup",
-    "deleteGroup",
-    "removeMember",
-    "claimAccount",
-  ])
-    expect(names).toContain(name);
-  expect(names).not.toContain("createSettlement");
+  for (const name of listed) expect(names).toContain(name);
   for (const name of ["deleteExpense", "deleteGroup", "removeMember"])
     expect(
       tools.find((t) => t.name === name)!.annotations?.destructiveHint,
