@@ -171,6 +171,8 @@ export type ApiUsage = {
   tool?: string;
   input?: number;
   cached?: number;
+  write30m?: number;
+  write12h?: number;
   imageInput?: number;
   output?: number;
   failed: boolean;

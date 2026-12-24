@@ -30,7 +30,14 @@ const options = {
 function streamResponse(output: unknown[], text?: string) {
   const response = {
     id: "resp-test",
-    usage: { input_tokens: 42 },
+    usage: {
+      input_tokens: 42,
+      input_tokens_details: {
+        cached_tokens: 2,
+        cache_write_tokens: 30,
+        cache_write_tokens_details: { ttl_30m_tokens: 10, ttl_12h_tokens: 20 },
+      },
+    },
     object: "response",
     status: "completed",
     output,
@@ -328,6 +335,7 @@ test("runs only advertised MCP tools with request-bound context and preserves re
       onMcpToolCall: (call) => traces.push(call),
     }),
   ).toBe('{"reply":"Found"}');
+  expect(usage[0]).toMatchObject({ cached: 2, write30m: 10, write12h: 20 });
   expect(usage.map((e) => [e.service, e.tool, e.input])).toEqual([
     ["responses", undefined, 42],
     ["tool", "lookup", undefined],

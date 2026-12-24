@@ -219,10 +219,13 @@ counts, timing and estimated costs. There are no user IDs, messages, tool
 arguments or responses in this database. Existing worker traces are separate.
 
 - Responses, Images and Jev record reported input and output. Cached input
-  is already included in input. Missing reports are counted separately.
+  and 30-minute and 12-hour writes are included in input. Responses estimates
+  charge writes at 1.25× and 2.5× the ordinary input rate respectively.
+  Aggregate-only writes use the requested lifetime (30 minutes by default).
+  Older rows lack write counts and retain their original cost estimates. Missing reports are counted separately.
   Hosted web searches and MCP tool executions have separate counts.
-- FX Lab makes one research request per claimed window and can publish
-  the result to several destinations. It counts once under the first
+- FX Lab makes up to five model requests per claimed review and can publish
+  the result to several destinations. Each request counts once under the first
   destination guild selected for that request.
 - A tool row includes the next model round following a single tool call.
   That round includes shared context. Initial rounds stay under the job source,
