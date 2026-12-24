@@ -656,6 +656,9 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       expect(body.max_output_tokens).toBe(1500);
       expect(body.reasoning.effort).toBe("low");
       expect(body.instructions).toContain("broker practice FX account");
+      expect(body.instructions).toContain("You are MiniSago (迷你西米露)");
+      expect(body.instructions).toContain("Casual: no commas or periods");
+      expect(body.instructions).not.toContain("include a personal reflection");
       expect(body.instructions).toContain("Traditional Chinese");
       expect(body.instructions).toContain("in the first person");
       expect(body.instructions).toContain(

@@ -747,7 +747,7 @@ test("risk notes lead with the actual warning and preserve both metrics", () => 
     gross: 1000,
   };
   const dip = formatRisk(mark);
-  expect(dip).toStartWith("嗯，先不加碼了");
+  expect(dip).toStartWith("嗯…我先不加碼了");
   expect(dip).toContain("12.00%");
   expect(dip).toContain("$1,000.00");
   const exposure = formatRisk({ ...mark, nav: 9900, gross: 5100 });
