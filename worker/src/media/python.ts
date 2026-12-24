@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, join } from "node:path";
 
 import { z } from "zod";
+import {
+  inside,
+  MAX_INPUT_BYTES,
+  resolveManifest,
+  type MediaManifest,
+} from "./manifest";
 
 import { mediaContentType, type MediaClient } from "./media-client";
 
 const MAX_CODE_CHARACTERS = 20_000;
-const MAX_INPUT_BYTES = 20 * 1024 * 1024;
+
 const MAX_TOTAL_INPUT_BYTES = 40 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const SANDBOX_TIMEOUT_MS = 130_000;
@@ -62,37 +68,11 @@ export const pythonSandboxResponseSchema = z.object({
     .optional(),
 });
 
-const manifestSchema = z.object({
-  version: z.literal(1),
-  root: z.string().min(1),
-  outputDirectory: z.string().min(1),
-  attachments: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(100),
-        filename: z.string().min(1).max(255),
-        contentType: z.string().max(100).optional(),
-        size: z.number().int().nonnegative().max(MAX_INPUT_BYTES),
-        storedFilename: z.string().min(1).max(255),
-      }),
-    )
-    .max(10),
-});
-
-type PythonManifest = z.infer<typeof manifestSchema>;
 type SandboxRequest = z.infer<typeof pythonSandboxRequestSchema>;
 type SandboxResponse = z.infer<typeof pythonSandboxResponseSchema>;
 export type PythonSandboxRunner = (
   request: SandboxRequest,
 ) => Promise<SandboxResponse>;
-
-function inside(root: string, candidate: string) {
-  const pathFromRoot = relative(root, candidate);
-  return (
-    pathFromRoot === "" ||
-    (!pathFromRoot.startsWith("..") && !isAbsolute(pathFromRoot))
-  );
-}
 
 export function remotePythonSandbox(
   sandboxUrl: string,
@@ -118,7 +98,7 @@ export function remotePythonSandbox(
 
 export class PythonProcessor {
   private constructor(
-    private readonly manifest: PythonManifest,
+    private readonly manifest: MediaManifest,
     private readonly runner: PythonSandboxRunner,
     private readonly idFactory: () => string,
     private readonly mediaClient?: MediaClient,
@@ -132,14 +112,8 @@ export class PythonProcessor {
       mediaClient?: MediaClient;
     },
   ) {
-    const manifest = manifestSchema.parse(value);
-    const root = await realpath(manifest.root);
-    const outputDirectory = await realpath(manifest.outputDirectory);
-    if (!inside(root, outputDirectory)) {
-      throw new Error("Python output folder is outside the request root.");
-    }
     return new PythonProcessor(
-      { ...manifest, root, outputDirectory },
+      await resolveManifest(value, "Python"),
       options.runner,
       options.idFactory ?? randomUUID,
       options.mediaClient,
