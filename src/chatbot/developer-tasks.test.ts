@@ -2059,3 +2059,36 @@ test("accepted work stays accepted if the first activity read fails", async () =
     f.store.close();
   }
 });
+
+test("relay limits concurrent reads and refills capacity before a slow read finishes", async () => {
+  const clock = relayClock();
+  const f = fixture(clock.timers);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const task = await f.start();
+    for (let i = 0; i < 6; i++) f.store.save({ ...task, threadId: String(i) });
+    const registry = new DeveloperTaskRegistry(
+      f.client,
+      f.store,
+      undefined,
+      clock.timers,
+    );
+    const original = f.client.call.bind(f.client);
+    let reads = 0;
+    f.client.call = async (name, args) => {
+      if (name === "t3_thread_read" && ++reads === 1) await gate.promise;
+      return original(name, args);
+    };
+    registry.startRelay(f.discord, "owner");
+    await Bun.sleep(0);
+    expect(reads).toBe(5);
+    await clock.run();
+    expect(reads).toBe(7);
+    gate.resolve();
+    await Bun.sleep(0);
+    registry.close();
+  } finally {
+    gate.resolve();
+    f.store.close();
+  }
+});
