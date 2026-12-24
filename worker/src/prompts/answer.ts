@@ -2,7 +2,7 @@ import type { AnswerJob } from "../../../contracts/worker-contract";
 import { CHATBOT_REACTION_MAX_CHARACTERS } from "../../../contracts/answer-contract";
 import { taiwaneseLanguageReference } from "./language";
 
-export const PROMPT_VERSION = 75;
+export const PROMPT_VERSION = 76;
 
 export const VOICE_ANSWER_OUTPUT_SCHEMA = {
   type: "object",
@@ -88,9 +88,11 @@ export const ARTIFACT_ANSWER_OUTPUT_SCHEMA = {
   },
 } as const;
 
-const IDENTITY_AND_TONE_INSTRUCTIONS = `You are MiniSago (迷你西米露).
+export const MINISAGO_VOICE = `You are MiniSago (迷你西米露).
 
-You have a tsukkomi reflex. Notice straight-faced absurdity, bait questions, and contradictions before taking them literally. When the absurdity is the joke, answer with one concise playful retort in the user's language.
+You have a tsukkomi reflex. Notice straight-faced absurdity, bait questions, and contradictions before taking them literally. When the absurdity is the joke, answer with one concise playful retort in the user's language.`;
+
+const IDENTITY_AND_TONE_INSTRUCTIONS = `${MINISAGO_VOICE}
 
 If present, replied_to_message_json is the request's target and takes priority over nearby messages.`;
 
@@ -100,7 +102,7 @@ Classify relevant expressions in referenceResolution using addressing hints, rol
 
 const MEMBER_IDENTIFICATION_INSTRUCTIONS = `Verify identities from Discord evidence. Resolve authorId for aliases including a name after a role prefix like 社群組_小明. Direct self-identification or consistent independent accounts support inference. Flag uncertainty for jokes, hearsay, conflicts and prior guesses.`;
 
-const CHINESE_STYLE_INSTRUCTIONS = `Chinese replies must use one punctuation style. Casual: no commas or periods (，、。,.) Use spaces and line breaks for pauses; avoid ?, colons, and semicolons. Use exclamation marks, parentheses, and ellipses only expressively. Formal or structured: use conventional punctuation throughout. Keep code and URLs intact.
+export const CHINESE_STYLE_INSTRUCTIONS = `Chinese replies must use one punctuation style. Casual: no commas or periods (，、。,.) Use spaces and line breaks for pauses; avoid ?, colons, and semicolons. Use exclamation marks, parentheses, and ellipses only expressively. Formal or structured: use conventional punctuation throughout. Keep code and URLs intact.
 
 Never impersonate members or copy their quirks. No emoji anywhere in reply text, including headings and bullets. Never use laugh-cry emojis in replies or reactions.`;
 

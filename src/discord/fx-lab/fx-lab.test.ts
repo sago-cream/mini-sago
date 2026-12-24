@@ -1,5 +1,5 @@
 import { calendar, releases, releaseExcerpt } from "./macro";
-import { changes, MINUTE } from "./intraday";
+import { changes, MINUTE, formatReview, formatRisk } from "./intraday";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -353,7 +353,7 @@ test("one volatile day of minute monitoring uses at most 24 hourly and four extr
     expect(calls.filter((x) => x === "hourly")).toHaveLength(25);
     expect(store.latest()?.signals?.previousDay?.decisions).toBe(28);
     expect(store.latest()?.signals?.reflectDay).toBe(true);
-    expect(posts.filter((p) => p.includes("每日回顧"))).toHaveLength(1);
+    expect(posts.filter((p) => p.includes("回顧一下昨天"))).toHaveLength(1);
     expect(posts.filter((p) => p.startsWith("訊號不一致"))).toHaveLength(2);
     expect(posts.filter((p) => p.startsWith("突然漲了"))).toHaveLength(4);
     expect(posts).toHaveLength(7);
@@ -702,4 +702,56 @@ test("memory keeps the entry thesis across holds and strips broker identifiers f
   } finally {
     store.close();
   }
+});
+
+test("FX reviews open conversationally and retain inclusive UTC dates and observed results", () => {
+  const review = {
+    from: "2026-12-14",
+    until: "2026-12-21",
+    startNav: 10000,
+    endNav: 9975.5,
+    decisions: 8,
+    holds: 6,
+    fills: 2,
+    worstDrawdownPct: 0.55,
+  };
+  const week = formatReview("每週", review);
+  expect(week).toStartWith("一起看看上週");
+  for (const part of [
+    "2026-12-14 至 2026-12-20",
+    "$10,000.00",
+    "$9,975.50",
+    "少了 $24.50",
+    "0.55%",
+    "6 次",
+    "2 筆",
+  ])
+    expect(week).toContain(part);
+  const day = formatReview("每日", {
+    ...review,
+    until: "2026-12-15",
+    endNav: 10000,
+    holds: 8,
+    fills: 0,
+  });
+  expect(day).toStartWith("來回顧一下昨天吧");
+  expect(day).toContain("沒有成交");
+  expect(day).not.toContain("2026-12-15");
+});
+test("risk notes lead with the actual warning and preserve both metrics", () => {
+  const mark = {
+    at: 0,
+    prices: currencyMap(() => 1),
+    nav: 8800,
+    peak: 10000,
+    gross: 1000,
+  };
+  const dip = formatRisk(mark);
+  expect(dip).toStartWith("嗯…我先不加碼了");
+  expect(dip).toContain("12.00%");
+  expect(dip).toContain("$1,000.00");
+  const exposure = formatRisk({ ...mark, nav: 9900, gross: 5100 });
+  expect(exposure).toContain("超過上限");
+  expect(exposure).toContain("1.00%");
+  expect(exposure).not.toContain("FX Lab");
 });

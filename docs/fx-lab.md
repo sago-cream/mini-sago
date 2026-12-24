@@ -245,7 +245,9 @@ original language. The first routine hourly HOLD per UTC day, large moves,
 order outcomes and risk warnings are shared. Other holds stay in the journal.
 At the next monitoring cycle the core summarizes the previous UTC day and
 previous Monday-to-Monday week when observations exist. Summaries use
-first and last observed NAV and drawdown against the running peak. These
+first and last observed NAV and drawdown against the running peak. Reviews
+and risk alerts open conversationally in Traditional Chinese. The host renders
+them directly from observations, with inclusive UTC dates below each review. These
 statistics inform subsequent proposals without extra AI calls or changes
 to risk rules.
 
