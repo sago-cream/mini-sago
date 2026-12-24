@@ -6,7 +6,58 @@ const make = (parent, tag, text) => {
   parent.append(node);
   return node;
 };
-let data = [];
+let data = [],
+  credit;
+function showCredit() {
+  const box = $("#credit");
+  box.replaceChildren();
+  box.hidden = !credit;
+  if (!credit) return;
+  const {
+    monthlyUSD,
+    from,
+    resets,
+    estimatedPercent,
+    partial,
+    estimatedRemainingPercent,
+    projectedExhaustion,
+    unpricedRequests,
+  } = credit;
+  make(
+    box,
+    "small",
+    "ALL GUILDS + DMs · $" + monthlyUSD + " MONTHLY · " + from + " → " + resets,
+  );
+  make(
+    box,
+    "h2",
+    estimatedPercent === null
+      ? "No priced requests recorded"
+      : number(estimatedPercent) + "% of monthly credit · estimated",
+  );
+  if (estimatedPercent !== null) {
+    const bar = make(box, "progress");
+    bar.max = 100;
+    bar.value = estimatedPercent;
+    bar.style.width = "100%";
+    bar.style.accentColor = "#147469";
+  }
+  make(
+    box,
+    "p",
+    partial
+      ? "Partial cycle or missing prices. " +
+          unpricedRequests +
+          " unpriced requests. Remaining balance unavailable."
+      : estimatedRemainingPercent === null
+        ? "No usage estimate yet."
+        : number(estimatedRemainingPercent) +
+          "% estimated remaining" +
+          (projectedExhaustion
+            ? " · projected exhaustion " + projectedExhaustion
+            : ""),
+  );
+}
 function group(rows, key) {
   const map = new Map();
   for (const row of rows) {
@@ -30,6 +81,7 @@ function group(rows, key) {
       });
     const g = map.get(name);
     g[row.service === "tool" ? "tools" : "requests"] += row.calls;
+    if (credit) g.percent = ((g.cost + row.cost) * 100) / credit.monthlyUSD;
     g.tokens += row.input + row.output;
     for (const k of [
       "input",
@@ -62,6 +114,14 @@ function render() {
   if (!rows.length) return;
   const total = group(rows, "all")[0];
   for (const [label, value] of [
+    ...(credit
+      ? [
+          [
+            "Selection · monthly credit",
+            total.priced ? number(total.percent) + "%" : "—",
+          ],
+        ]
+      : []),
     ["API requests", total.requests],
     ["Reported tokens", total.tokens],
     ["Tool calls", total.tools],
@@ -76,8 +136,12 @@ function render() {
   }
   const metric = $("#metric").value;
   $("#daily").textContent =
-    "Daily " + $("#metric").selectedOptions[0].text.toLowerCase() + " by guild";
-  if (metric === "cost" && !total.priced)
+    metric === "percent"
+      ? "Daily share of monthly credit by guild (%)"
+      : "Daily " +
+        $("#metric").selectedOptions[0].text.toLowerCase() +
+        " by guild";
+  if ((metric === "cost" || metric === "percent") && !total.priced)
     $("#status").textContent = "No token pricing recorded for this selection.";
   const colors = [
     "#197c72",
@@ -91,7 +155,7 @@ function render() {
   const guilds = group(rows, "guild")
     .slice(0, 6)
     .map((g) => g.name);
-  const days = Number($("#days").value);
+  const days = credit?.days ?? Number($("#days").value);
   const date = (i) =>
     new Date(Date.now() + 28800000 - i * 86400000).toISOString().slice(0, 10);
   const max = Math.max(1e-10, ...group(rows, "day").map((g) => g[metric]));
@@ -139,6 +203,7 @@ function render() {
       head = make(table, "tr");
     for (const label of [
       title,
+      ...(credit ? ["Credit %"] : []),
       "Requests",
       "Tool calls",
       "Tokens",
@@ -155,6 +220,7 @@ function render() {
       const tr = make(table, "tr");
       for (const v of [
         g.name,
+        ...(credit ? [g.priced ? number(g.percent) + "%" : "—"] : []),
         g.requests,
         g.tools,
         g.tokens,
@@ -215,7 +281,14 @@ async function load(e) {
             ? "Check the owner token."
             : "Usage unavailable.",
       );
-    data = await response.json();
+    const result = await response.json();
+    data = result.rows ?? result;
+    credit = result.credit;
+    showCredit();
+    $("#metric option[value=percent]").disabled = !credit;
+    if (!credit && $("#metric").value === "percent")
+      $("#metric").value = "tokens";
+    if (credit && e.target.id === "days") $("#metric").value = "percent";
     for (const key of ["guild", "model", "service"]) {
       const menu = $("#" + key),
         previous = menu.value;

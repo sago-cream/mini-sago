@@ -201,6 +201,9 @@ this server use in the last three days?” Anyone who can chat in the guild can
 use `get_guild_api_usage`. The host binds the guild. DMs have no lookup.
 Results cover the last 1–90 Taipei calendar days including today (default 7),
 grouped by AI service and source. A query can include its own first round.
+The response also gives this guild's estimated percentage of the shared
+monthly OpenAI credit for the current cycle, independent of the requested day
+range. Members cannot see other guilds or the overall balance.
 No quota is enforced. Empty periods may predate tracking.
 
 For the owner's cross-guild view, set a dedicated random `MINISAGO_USAGE_TOKEN`
@@ -229,12 +232,23 @@ arguments or responses in this database. Existing worker traces are separate.
   for Discord, Calendar, Drive, Mail, Split, Settle Up, trip planning and
   public readers. Background HTTP traffic, local speech, T3 sessions, internal
   SDK retries and disconnected workers can fall outside the totals.
-- For optional cost estimates, set `MINISAGO_API_PRICES` to a JSON object
-  such as `{"example-model":[2,0.5,8]}`. Each tuple gives illustrative USD
-  per million uncached input, cached input and output tokens. Use your actual
-  rates. Only newly recorded usage with matching rates is priced. Flat fees,
-  search charges and modality-specific rates are excluded. Consult provider
-  billing for authoritative spend and account balances.
+  The dashboard defaults to `GET /api/usage?days=cycle`. Its account summary
+  covers all recorded guilds and DMs. Filters affect the selection below it.
+  A $100 allowance resets at midnight Taipei time on the 21st by default.
+  A guild with $3 of recorded OpenAI costs therefore used an estimated 3% of
+  the allowance. The denominator stays fixed across filters. The estimate
+  excludes Jev and other providers. Missing prices or tracking that started
+  mid-cycle suppress the remaining percentage and exhaustion forecast. After
+  one full day the forecast extrapolates average cycle spend through the reset.
+
+Built-in [standard prices](https://developers.openai.com/api/docs/pricing)
+cover GPT-6.3 Astra and GPT-6 Luna including long inputs over 272,000 tokens,
+GPT Image 2.6 Flare with separate image and text inputs, and web searches.
+Override per-model token prices with `MINISAGO_API_PRICES`, for example
+`{"example-model":[2,0.5,8]}` for USD per million uncached input, cached
+input and output tokens. Overrides replace tiered rates for future records.
+The meter does not synchronize provider balances, historical charges, custom
+discounts, cache write fees, or spending outside MiniSago.
 
 ## Voice diagnostics dashboard
 

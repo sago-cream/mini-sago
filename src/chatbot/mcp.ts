@@ -837,7 +837,7 @@ function createServer(session: ChatbotMcpSession) {
       "get_guild_api_usage",
       {
         description:
-          "Show the current Discord server's recorded AI API consumption by service and purpose for the last 1–90 Taipei calendar days including today. No provider balance. Never infer a quota.",
+          "Show the current Discord server's recorded AI API consumption by service and purpose for the last 1–90 Taipei calendar days including today. Includes this guild’s estimated percentage of the shared monthly OpenAI credit for the current cycle. Explain partial coverage. Never infer a provider balance.",
         inputSchema: { days: z.number().int().min(1).max(90).default(7) },
         annotations: readAnnotations,
       },

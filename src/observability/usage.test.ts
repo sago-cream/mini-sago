@@ -117,3 +117,86 @@ test("scoped HTTP calls are attributed to the correct tool and excluded from mod
   );
   expect(usageStore().summary("one", 1).usage).toEqual([]);
 });
+
+test("the 21st in Taipei resets the shared credit and keeps member results scoped", () => {
+  const store = new UsageStore(":memory:", {}, 100);
+  const start = Date.parse("2026-12-20T16:00:00Z");
+  const call = {
+    service: "responses",
+    model: "gpt-6.3-astra",
+    input: 100000,
+    cached: 0,
+    output: 5000,
+    failed: false,
+    ms: 1,
+  };
+  store.add("a", "answer", call, start - 1);
+  expect(store.credit(start - 1)).toMatchObject({
+    from: "2026-11-21",
+    resets: "2026-12-21",
+    partial: true,
+    estimatedRemainingPercent: null,
+  });
+  expect(store.credit(start)).toMatchObject({
+    from: "2026-12-21",
+    resets: "2027-01-21",
+    estimatedPercent: null,
+  });
+  store.add("a", "answer", call, start);
+  store.add("b", "answer", { ...call, input: 300000 }, start);
+  store.add("a", "execution_route", { ...call, service: "jev" }, start);
+  expect(store.credit(start)).toMatchObject({
+    estimatedPercent: 6.1,
+    estimatedRemainingPercent: 93.9,
+    partial: false,
+  });
+  expect(store.summary("a", 1, start + 86400000).currentCycle).toEqual({
+    from: "2026-12-21",
+    resets: "2027-01-21",
+    days: 2,
+    estimatedPercent: 1,
+    unpricedRequests: 0,
+    partial: false,
+  });
+  expect(store.credit(start + 86400000)).toMatchObject({
+    projectedExhaustion: "2027-01-06",
+  });
+  store.add("b", "answer", { ...call, model: "unknown" }, start);
+  expect(store.credit(start)).toMatchObject({
+    partial: true,
+    estimatedRemainingPercent: null,
+    unpricedRequests: 1,
+  });
+  store.db.close();
+});
+
+test("cash estimates include cached Luna tokens, image inputs and hosted searches", () => {
+  const store = new UsageStore(":memory:", {}, 50);
+  const call = {
+    failed: false,
+    ms: 1,
+    input: 100000,
+    cached: 100000,
+    output: 2000,
+    model: "gpt-6-luna",
+    service: "responses",
+  };
+  store.add("a", "answer", call);
+  store.add("a", "answer", {
+    ...call,
+    model: "gpt-image-2.6-flare",
+    service: "images",
+    imageInput: 50000,
+    cached: 0,
+  });
+  store.add("a", "answer", {
+    service: "web_search",
+    model: "gpt-6-luna",
+    ms: 0,
+    failed: false,
+  });
+  expect(store.credit().estimatedPercent).toBeCloseTo(
+    (0.002 + 0.71 + 0.01) * 2,
+  );
+  store.db.close();
+});

@@ -89,6 +89,7 @@ export function apiImageGeneration(options: {
       failed: false,
       ms: Date.now() - start,
       input: result.usage?.input_tokens,
+      imageInput: result.usage?.input_tokens_details?.image_tokens,
       output: result.usage?.output_tokens,
     });
     requestSignal.throwIfAborted();

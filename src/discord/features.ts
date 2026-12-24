@@ -339,7 +339,7 @@ export const FEATURE_DEFINITIONS = {
   },
   guild_usage: {
     description:
-      "Check AI API requests and token consumption for this server only.",
+      "Check AI API requests, tokens and estimated monthly credit percentage for this server only.",
     access: "request",
     capability: {
       id: "guild_usage",

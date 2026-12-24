@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { usageStore } from "./usage";
+import { usageStore, creditCycle } from "./usage";
 
 export function usageRequest(request: Request) {
   const url = new URL(request.url);
@@ -29,11 +29,18 @@ export function usageRequest(request: Request) {
   const expected = Buffer.from("Bearer " + secret);
   if (value.length !== expected.length || !timingSafeEqual(value, expected))
     return new Response(null, { status: 401, headers });
-  const days = Number(url.searchParams.get("days") ?? 7);
+  const now = Date.now();
+  const period = url.searchParams.get("days");
+  const days = period === "cycle" ? creditCycle(now).days : Number(period ?? 7);
   if (!Number.isInteger(days) || days < 1 || days > 90)
     return new Response(null, { status: 400, headers });
   try {
-    return Response.json(usageStore().rows(days), { headers });
+    const store = usageStore();
+    const rows = store.rows(days, now);
+    return Response.json(
+      period === "cycle" ? { rows, credit: store.credit(now) } : rows,
+      { headers },
+    );
   } catch {
     return new Response(null, { status: 500, headers });
   }

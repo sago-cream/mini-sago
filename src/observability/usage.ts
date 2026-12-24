@@ -38,6 +38,7 @@ const event = z.object({
   input: count.optional(),
   output: count.optional(),
   cached: count.optional(),
+  imageInput: count.optional(),
   failed: z.boolean(),
   ms: count,
 });
@@ -52,15 +53,68 @@ function rates() {
 }
 const day = (now: number) =>
   new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+const allowance = z.coerce.number().positive().catch(100);
+const reset = z.coerce.number().int().min(1).max(28).catch(21);
+const DAY = 86400000;
+export function creditCycle(
+  now: number,
+  resetDay = reset.parse(process.env.MINISAGO_CREDIT_RESET_DAY),
+) {
+  const local = new Date(now + 8 * 3600000);
+  const month = local.getUTCMonth() - Number(local.getUTCDate() < resetDay);
+  const boundary = (offset: number) =>
+    Date.UTC(local.getUTCFullYear(), month + offset, resetDay) - 8 * 3600000;
+  const start = boundary(0),
+    end = boundary(1);
+  return {
+    from: day(start),
+    resets: day(end),
+    days: Math.floor((now - start) / DAY) + 1,
+    start,
+    end,
+  };
+}
+// Standard rates per million tokens. https://developers.openai.com/api/docs/pricing
+function estimate(e: z.infer<typeof event>, overrides: z.infer<typeof prices>) {
+  if (e.service === "web_search") return e.failed ? null : 0.01;
+  if (e.service !== "responses" && e.service !== "images") return null;
+  const { input, output, cached = 0 } = e;
+  if (input === undefined || output === undefined) return null;
+  const long = input > 272000;
+  let rates = Object.hasOwn(overrides, e.model)
+    ? overrides[e.model]
+    : undefined;
+  if (!rates) {
+    if (e.model === "gpt-6.3-astra")
+      rates = long ? [16, 0.8, 60] : [8, 0.4, 40];
+    if (e.model === "gpt-6-luna")
+      rates = long ? [0.2, 0.02, 0.75] : [0.1, 0.01, 0.5];
+    if (
+      e.model === "gpt-image-2.6-flare" &&
+      e.imageInput !== undefined &&
+      e.imageInput <= input
+    )
+      return (
+        ((input - e.imageInput) * 5 + e.imageInput * 8 + output * 30) / 1e6
+      );
+  }
+  return rates
+    ? ((input - cached) * rates[0] + cached * rates[1] + output * rates[2]) /
+        1e6
+    : null;
+}
 export class UsageStore {
   db: Database;
   constructor(
     path: string,
     private pricing = rates(),
+    private budget = allowance.parse(process.env.MINISAGO_MONTHLY_CREDIT_USD),
   ) {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new Database(path, { create: true });
-    this.db.exec(`CREATE TABLE IF NOT EXISTS usage (
+    this.db
+      .exec(`CREATE TABLE IF NOT EXISTS metering(started INTEGER PRIMARY KEY);
+ CREATE TABLE IF NOT EXISTS usage (
  day TEXT,guild TEXT,purpose TEXT,service TEXT,model TEXT,tool TEXT,
  calls INTEGER, failures INTEGER, ms INTEGER, input INTEGER,cached INTEGER,output INTEGER, missing INTEGER,cost REAL,priced INTEGER,
  PRIMARY KEY(day,guild,purpose,service,model,tool)) WITHOUT ROWID`);
@@ -79,14 +133,12 @@ export class UsageStore {
       ["responses", "images", "jev"].includes(e.service) &&
         (e.input === undefined || e.output === undefined),
     );
-    const price =
-      !missing && e.input !== undefined && Object.hasOwn(this.pricing, e.model)
-        ? this.pricing[e.model]
-        : undefined;
-    const cost = price
-      ? ((input - cached) * price[0] + cached * price[1] + output * price[2]) /
-        1e6
-      : 0;
+    const cost = estimate(e, this.pricing);
+    this.db
+      .query(
+        "INSERT INTO metering SELECT ? WHERE NOT EXISTS(SELECT 1 FROM metering)",
+      )
+      .run(now);
     this.db
       .query(
         `INSERT INTO usage VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)
@@ -105,8 +157,8 @@ export class UsageStore {
         cached,
         output,
         missing,
-        cost,
-        Number(!!price),
+        cost ?? 0,
+        Number(cost !== null),
       );
     this.db
       .query("DELETE FROM usage WHERE day < ?")
@@ -132,6 +184,50 @@ export class UsageStore {
         };
       });
   }
+  credit(now = Date.now(), guild?: string) {
+    const { from, resets, start, end, days } = creditCycle(now);
+    const row = this.db
+      .query(
+        `SELECT sum(cost) usd,sum(priced) priced,sum(calls-priced) unpriced FROM usage WHERE day>=? AND day<=? AND service IN ('responses','images','web_search') AND (? IS NULL OR guild=?)`,
+      )
+      .get(from, day(now), guild ?? null, guild ?? null) as {
+      usd: number | null;
+      priced: number | null;
+      unpriced: number | null;
+    };
+    const estimatedPercent = row.priced ? (100 * row.usd!) / this.budget : null;
+    const common = {
+      from,
+      resets,
+      days,
+      estimatedPercent,
+      unpricedRequests: row.unpriced ?? 0,
+    };
+
+    const first = this.db.query("SELECT started FROM metering").get() as {
+      started: number;
+    } | null;
+    const partial = !first || first.started > start || !!row.unpriced;
+    if (guild !== undefined) return { ...common, partial };
+    const remaining =
+      partial || estimatedPercent === null
+        ? null
+        : Math.max(0, 100 - estimatedPercent);
+    const exhaustion =
+      remaining !== null && estimatedPercent && now - start >= DAY
+        ? start + ((now - start) * 100) / estimatedPercent
+        : null;
+    return {
+      ...common,
+      monthlyUSD: this.budget,
+      partial,
+      estimatedRemainingPercent: remaining,
+      projectedExhaustion:
+        exhaustion !== null && exhaustion < end && exhaustion > now
+          ? day(exhaustion)
+          : null,
+    };
+  }
   summary(guild: string, days: number, now = Date.now()) {
     const from = day(now - (days - 1) * 86400000);
     const usage = this.db
@@ -143,9 +239,10 @@ export class UsageStore {
       from,
       through: day(now),
       timezone: "Asia/Taipei",
+      currentCycle: this.credit(now, guild),
       usage,
       scope:
-        "Recorded AI requests only. Shared FX research counts once under the first destination guild. Cached tokens are included in input. Missing usage is unknown. No billing or quota balance available.",
+        "Recorded AI requests only. Shared FX research counts once under the first destination guild. Cached tokens are included in input. Missing usage is unknown. The currentCycle field is this guild’s estimated percentage of the shared monthly OpenAI allowance since tracking began within this cycle, independent of days. Excludes unpriced requests. If partial, state that coverage is incomplete. Never infer the account balance.",
     };
   }
 }
