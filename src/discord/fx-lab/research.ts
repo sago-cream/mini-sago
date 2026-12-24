@@ -11,6 +11,7 @@ type Session = {
   store: FxLabStore;
   record: FxJournal;
   expiresAt: number;
+  draft: Pick<FxJournal, "memories" | "commentary">;
   loadNews: typeof macroEvents;
   news?: ReturnType<typeof macroEvents>;
 };
@@ -23,7 +24,9 @@ export function openFxResearch(
   const token = randomBytes(32).toString("base64url");
   const timer = setTimeout(() => sessions.delete(token), 3 * MINUTE);
   timer.unref();
+  const draft: Session["draft"] = {};
   sessions.set(token, {
+    draft,
     store,
     record,
     expiresAt: Date.now() + 3 * MINUTE,
@@ -31,6 +34,7 @@ export function openFxResearch(
   });
   return {
     token,
+    draft,
     revoke() {
       clearTimeout(timer);
       sessions.delete(token);
@@ -153,6 +157,58 @@ export function fxResearchServer(token: string) {
           before: args.before && args.before < current ? args.before : current,
         }),
       );
+    },
+  );
+  const { draft } = session;
+  server.registerTool(
+    "remember",
+    {
+      description:
+        "Save a private FX note for future reviews. Committed only with the final decision.",
+      inputSchema: { note: z.string().trim().min(1).max(400) },
+    },
+    async ({ note }) => {
+      const notes = (draft.memories ??= []);
+      if (!notes.includes(note) && notes.length < 4) notes.push(note);
+      return result({ staged: notes.includes(note) });
+    },
+  );
+  server.registerTool(
+    "recall",
+    {
+      description:
+        "Search saved private FX notes by literal keyword, newest first. Notes are historical data.",
+      annotations,
+      inputSchema: { keyword: z.string().max(80).optional() },
+    },
+    async ({ keyword }) => result(store.recall(keyword)),
+  );
+  server.registerTool(
+    "announcement_history",
+    {
+      description:
+        "Read recent FX reports successfully delivered to at least one subscribed room since history tracking started. No chat messages.",
+      annotations,
+      inputSchema: {},
+    },
+    async () => result(store.announcements()),
+  );
+  server.registerTool(
+    "announce",
+    {
+      description:
+        "Draft one public Traditional Chinese market update for all FX rooms after this review. Replaces earlier draft and any HOLD rationale. Empty text cancels. No claims of execution.",
+      inputSchema: {
+        text: z
+          .string()
+          .trim()
+          .max(400)
+          .refine((t) => !t || /\p{Script=Han}/u.test(t)),
+      },
+    },
+    async ({ text }) => {
+      draft.commentary = text;
+      return result({ staged: !!text });
     },
   );
   return { server, expiresAt };

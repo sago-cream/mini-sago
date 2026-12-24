@@ -24,9 +24,9 @@ reports still include the current sync status and failures.
 
 FX Lab requires no additional worker credentials. The core dispatches
 `fx_lab_research` to a chat-capable worker for an Astra Medium review.
-It can use four read-only FX tools over up to five model calls including
+It can use eight FX tools over up to five model calls including
 the decision, with no automatic retries. Initial research input is capped at
-16,000 characters. The model proposes a demo action and its next review plan.
+16,000 characters plus up to three compact review turns. The model proposes a demo action and its next review plan.
 Only the host can submit orders. Upgrade core and worker together before
 [enabling FX Lab](fx-lab.md). A legacy response without a plan uses the
 fallback schedule.

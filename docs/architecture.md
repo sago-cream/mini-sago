@@ -219,7 +219,7 @@ nudges, voice, and optional ambient reactions. Ambient messages are buffered;
 a delayed evaluation may add one validated reaction and never an unsolicited
 reply. Monitors and webhooks use persistent state to avoid duplicate delivery.
 FX Lab uses one non-overlapping minute monitor and an isolated, owner-bound research
-worker purpose. Each review has a temporary, read-only MCP session for chart data, economic news, individual positions and trade history. MiniSago sets the next review time and optional price alerts in
+worker purpose. Each review gets a temporary MCP session for research, private notes and announcement drafts. The host builds a bounded conversation from committed journal entries. MiniSago sets the next review time and optional price alerts in
 the journal. The core
 persists the research journal before dispatch, then sizes and submits a bounded demo order
 through a private Spotware CLI socket or the cTrader Open API demo endpoint. Broker-confirmed account state is authoritative;

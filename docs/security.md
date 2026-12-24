@@ -97,10 +97,9 @@ belong to the bot. Display names and avatars are shared without a server header.
 copied messages remain in Discord if the original is edited or deleted.
 Local human mentions and follow-ups can start community chat, including for the owner.
 Responses stay local. Relay webhooks cannot start chat.
-The lab database keeps only delivery IDs/status, not chat text or webhook
-tokens. The isolated research job receives sampled midpoints, numeric rate changes, bounded excerpts from allowlisted sources, dates, decision history, the prior review plan and note, performance summaries
+The lab database keeps delivery IDs/status, bot-authored FX announcements and private research notes. It excludes relayed chat text and webhook tokens. The isolated research job receives sampled midpoints, numeric rate changes, bounded excerpts from allowlisted sources, dates, decision history, the prior review plan and note, performance summaries
 and sanitized practice account snapshots, never messages, broker credentials or privileged tools.
-The worker uses a separate bearer token for read-only FX research. The core
+The worker uses a separate bearer token for FX research. Its write tools stage notes and public commentary for the current review only. The core
 revokes it when the job ends and expires it after three minutes at most.
 The token grants no Discord access and is omitted from worker traces.
 The Spotware CLI service holds a private demo-only ID password and verifies the selected demo before each operation. Only core should access its private Unix socket. Never link a live account to this ID. In Open API mode the core holds cTrader app credentials and rotating tokens in a private

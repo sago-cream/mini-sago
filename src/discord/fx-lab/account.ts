@@ -22,6 +22,8 @@ export type FxJournal = {
   decision: FxDecision;
   pending: boolean;
   decidedAt?: string;
+  commentary?: string;
+  memories?: string[];
 };
 
 // An analytical, cost-free reference index, not a second trading account.
