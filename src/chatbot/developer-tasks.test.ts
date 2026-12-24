@@ -1753,9 +1753,9 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   }) as DiscordRequest;
   let response: any;
   let token = "";
-  const request = () =>
+  const request = (origin = "origin") =>
     withDeveloperMcpSession(
-      message("open sibling", "origin"),
+      message("open sibling", origin),
       "bot",
       discord,
       access,
@@ -1834,6 +1834,14 @@ test("owner MCP opens a linked sibling without a worker lease or stopping its cu
   expect(JSON.stringify(sent.at(-1))).toContain("Fix server memory access");
   await request();
   expect(f.store.list()).toHaveLength(2);
+  expect(response.result.structuredContent.threadId).toBe(siblingId);
+  await request("another-origin");
+  const second = response.result.structuredContent.threadId;
+  expect(second).toBeTruthy();
+  expect(second).not.toBe(siblingId);
+  await request("another-origin");
+  expect(response.result.structuredContent.threadId).toBe(second);
+  expect(f.store.list()).toHaveLength(3);
   f.store.close();
 });
 

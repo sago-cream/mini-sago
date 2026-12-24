@@ -61,7 +61,10 @@ export class DeveloperThreadStore {
         thread_id TEXT PRIMARY KEY,
         expires_at INTEGER NOT NULL,
         task_json TEXT NOT NULL
-      );`);
+      );
+      CREATE INDEX IF NOT EXISTS relay_threads ON developer_threads
+        (json_extract(task_json,'$.requesterUserId'), expires_at, thread_id)
+        WHERE json_type(task_json,'$.t3')='object';`);
     this.prune();
   }
 
@@ -77,8 +80,12 @@ export class DeveloperThreadStore {
       : undefined;
   }
 
+  private nextPrune = 0;
   save(task: SavedDeveloperThread) {
-    this.prune();
+    if (Date.now() >= this.nextPrune) {
+      this.prune();
+      this.nextPrune = Date.now() + 60_000;
+    }
     this.database
       .query(
         "INSERT OR REPLACE INTO developer_threads (thread_id, expires_at, task_json) VALUES (?, ?, ?)",
@@ -90,6 +97,15 @@ export class DeveloperThreadStore {
     this.database
       .query("DELETE FROM developer_threads WHERE thread_id = ?")
       .run(threadId);
+  }
+
+  relayIds(owner: string) {
+    return this.database
+      .query<{ thread_id: string }, [string, number]>(
+        "SELECT thread_id FROM developer_threads WHERE json_type(task_json,'$.t3')='object' AND json_extract(task_json,'$.requesterUserId')=? AND expires_at>?",
+      )
+      .all(owner, Date.now())
+      .map((row) => row.thread_id);
   }
 
   list(): SavedDeveloperThread[] {
