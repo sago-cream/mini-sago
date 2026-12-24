@@ -661,7 +661,8 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
       const body = JSON.parse(String(init?.body));
       expect(body.tools).toEqual([]);
       expect(body.max_output_tokens).toBe(1500);
-      expect(body.reasoning.effort).toBe("low");
+      expect(body.model).toBe("gpt-6.3-astra");
+      expect(body.reasoning.effort).toBe("medium");
       expect(body.instructions).toContain("broker practice FX account");
       expect(body.instructions).toContain("You are MiniSago (迷你西米露)");
       expect(body.instructions).toContain("Casual: no commas or periods");

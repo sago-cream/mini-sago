@@ -76,9 +76,10 @@ See [T3 coding](t3-coding.md).
 5. The host validates and posts the reply, reaction, or files, then revokes the
    MCP token and releases the worker.
 
-Community and owner chat use GPT-6.1 Sol with medium reasoning. Owner routing,
-voice, and social actions use GPT-6 Luna with low reasoning; coding uses
-the T3 project defaults. Ordinary stages have bounded request deadlines. Coding
+Community and owner text chat and FX Lab research use GPT-6.3 Astra with
+medium reasoning. X post digests, live voice replies, social actions and the
+owner routing fallback use the same model with low reasoning. Jev remains the
+first router for eligible owner requests. Coding uses the T3 project defaults. Ordinary stages have bounded request deadlines. Coding
 continues independently of bot deployment and Discord connection lifetime.
 
 ## Context and MCP
