@@ -155,6 +155,7 @@ export class ReminderScheduler {
   private started?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
   private operation = Promise.resolve();
+  private readonly pending = new Map<string, Promise<unknown>>();
   private readonly failedAttempts = new Map<string, number>();
   private readonly now: () => Date;
   private readonly schedule: NonNullable<ReminderSchedulerOptions["schedule"]>;
@@ -232,113 +233,116 @@ export class ReminderScheduler {
 
   async edit(input: EditReminderInput) {
     await this.start();
-    return this.runExclusive(async () => {
-      const index = this.reminders.findIndex(
-        (reminder) =>
-          reminder.id === input.reminderId &&
-          reminder.channelId === input.channelId,
-      );
-      if (index < 0) return undefined;
+    return this.forReminder(input.reminderId, () =>
+      this.runExclusive(async () => {
+        const index = this.reminders.findIndex(
+          (reminder) =>
+            reminder.id === input.reminderId &&
+            reminder.channelId === input.channelId,
+        );
+        if (index < 0) return undefined;
 
-      const current = this.reminders[index]!;
-      const content = input.content?.trim();
-      if (input.content !== undefined && (!content || content.length > 1_500)) {
-        throw new Error("Reminder content must be 1–1500 characters.");
-      }
-      if (!content && !input.runAt && !input.cron) {
-        throw new Error("Provide content, runAt, or cron to edit.");
-      }
-      if (input.runAt && input.cron) {
-        throw new Error("Provide at most one of runAt or cron.");
-      }
+        const current = this.reminders[index]!;
+        const content = input.content?.trim();
+        if (
+          input.content !== undefined &&
+          (!content || content.length > 1_500)
+        ) {
+          throw new Error("Reminder content must be 1–1500 characters.");
+        }
+        if (!content && !input.runAt && !input.cron) {
+          throw new Error("Provide content, runAt, or cron to edit.");
+        }
+        if (input.runAt && input.cron) {
+          throw new Error("Provide at most one of runAt or cron.");
+        }
 
-      const schedule =
-        input.cron || input.runAt
-          ? parseSchedule(input, this.now(), current)
-          : {
-              nextRunAt: current.nextRunAt,
-              ...(current.cron ? { cron: current.cron } : {}),
-              ...(current.timezone ? { timezone: current.timezone } : {}),
-            };
-      const reminder: Reminder = {
-        id: current.id,
-        requesterUserId: current.requesterUserId,
-        channelId: current.channelId,
-        createdAt: current.createdAt,
-        content: content ?? current.content,
-        ...(current.skipIfImagePosted
-          ? { skipIfImagePosted: { ...current.skipIfImagePosted } }
-          : {}),
-        ...schedule,
-      };
-      const reminders = [...this.reminders];
-      reminders[index] = reminder;
-      await this.write(reminders);
-      this.reminders = reminders;
-      this.failedAttempts.delete(reminder.id);
-      return { ...reminder };
-    });
+        const schedule =
+          input.cron || input.runAt
+            ? parseSchedule(input, this.now(), current)
+            : {
+                nextRunAt: current.nextRunAt,
+                ...(current.cron ? { cron: current.cron } : {}),
+                ...(current.timezone ? { timezone: current.timezone } : {}),
+              };
+        const reminder: Reminder = {
+          id: current.id,
+          requesterUserId: current.requesterUserId,
+          channelId: current.channelId,
+          createdAt: current.createdAt,
+          content: content ?? current.content,
+          ...(current.skipIfImagePosted
+            ? { skipIfImagePosted: { ...current.skipIfImagePosted } }
+            : {}),
+          ...schedule,
+        };
+        const reminders = [...this.reminders];
+        reminders[index] = reminder;
+        await this.write(reminders);
+        this.reminders = reminders;
+        this.failedAttempts.delete(reminder.id);
+        return { ...reminder };
+      }),
+    );
   }
 
   async cancel(channelId: string, reminderId: string) {
     await this.start();
-    return this.runExclusive(async () => {
-      const index = this.reminders.findIndex(
-        (reminder) =>
-          reminder.id === reminderId && reminder.channelId === channelId,
-      );
-      if (index < 0) return false;
-      const reminders = this.reminders.filter(
-        (_, position) => position !== index,
-      );
-      await this.write(reminders);
-      this.reminders = reminders;
-      this.failedAttempts.delete(reminderId);
-      return true;
-    });
+    return this.forReminder(reminderId, () =>
+      this.runExclusive(async () => {
+        const index = this.reminders.findIndex(
+          (reminder) =>
+            reminder.id === reminderId && reminder.channelId === channelId,
+        );
+        if (index < 0) return false;
+        const reminders = this.reminders.filter(
+          (_, position) => position !== index,
+        );
+        await this.write(reminders);
+        this.reminders = reminders;
+        this.failedAttempts.delete(reminderId);
+        return true;
+      }),
+    );
   }
 
   async tick() {
     await this.start();
     const now = this.now();
-    const due = this.reminders.filter((reminder) => {
+    const isDue = (reminder: Reminder) => {
       const failedAt = this.failedAttempts.get(reminder.id);
       return (
         Date.parse(reminder.nextRunAt) <= now.getTime() &&
         (!failedAt || now.getTime() - failedAt >= FAILED_ATTEMPT_BACKOFF_MS)
       );
-    });
+    };
 
-    for (const reminder of due) {
-      await this.runExclusive(async () => {
-        // An edit, cancellation or concurrent tick may have run while waiting.
-        if (
-          !this.reminders.includes(reminder) ||
-          Date.parse(reminder.nextRunAt) > now.getTime() ||
-          (this.failedAttempts.get(reminder.id) ?? -Infinity) >
-            now.getTime() - FAILED_ATTEMPT_BACKOFF_MS
-        )
-          return;
+    for (const reminder of this.reminders.filter(isDue)) {
+      await this.forReminder(reminder.id, async () => {
+        // Edits and cancellations for this ID wait for delivery. Other IDs
+        // only share the file write queue, never the Discord request.
+        if (!this.reminders.includes(reminder) || !isDue(reminder)) return;
+        let nextRunAt: string | undefined;
         try {
-          await this.options.post(reminder);
-          this.failedAttempts.delete(reminder.id);
-          if (reminder.cron) {
-            reminder.nextRunAt = cronNextRun(
+          if (reminder.cron)
+            nextRunAt = cronNextRun(
               reminder.cron,
               reminder.timezone ?? LEGACY_DEFAULT_TIMEZONE,
               now,
             ).toISOString();
-          } else {
-            this.reminders = this.reminders.filter(
-              (candidate) => candidate.id !== reminder.id,
-            );
-          }
+          await this.options.post(reminder);
         } catch (error) {
-          this.failedAttempts.set(reminder.id, now.getTime());
-          console.error(`Failed to post reminder ${reminder.id}:`, error);
+          this.failedAttempts.set(reminder.id, this.now().getTime());
+          console.error("Reminder delivery failed", reminder.id, error);
           return;
         }
-        await this.write();
+        await this.runExclusive(async () => {
+          this.failedAttempts.delete(reminder.id);
+          if (nextRunAt) reminder.nextRunAt = nextRunAt;
+          else this.reminders.splice(this.reminders.indexOf(reminder), 1);
+          // Checkpoint each successful delivery before posting the next.
+          await this.write();
+        });
       });
     }
   }
@@ -359,10 +363,21 @@ export class ReminderScheduler {
     this.timer = this.schedule(() => {
       if (generation !== this.generation) return;
       this.timer = undefined;
-      void this.tick()
+      return this.tick()
         .catch((error) => console.error("Reminder tick failed", error))
         .finally(() => this.scheduleNextTick(generation));
     }, CHECK_INTERVAL_MS);
+  }
+
+  private async forReminder<T>(id: string, task: () => Promise<T>) {
+    const previous = this.pending.get(id) ?? Promise.resolve();
+    const current = previous.then(task, task);
+    this.pending.set(id, current);
+    try {
+      return await current;
+    } finally {
+      if (this.pending.get(id) === current) this.pending.delete(id);
+    }
   }
 
   private runExclusive<T>(task: () => Promise<T>) {
