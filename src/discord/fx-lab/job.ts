@@ -9,6 +9,7 @@ import {
   trigger,
   type Mark,
 } from "./intraday";
+import { openFxResearch } from "./research";
 import { macroEvents, sources } from "./macro";
 import { managedServices } from "../managed-services";
 import { cliClient } from "./cli-service";
@@ -40,6 +41,7 @@ import { fxLabEnabled, getFxLabStore, type FxLabStore } from "./store";
 
 export function researchInput(record: FxJournal, store: FxLabStore) {
   const { signals, research, account, benchmark } = record;
+  const { positions: _, ...summary } = account;
   const experience = store.experience(account);
   // A sampled price history gives the model context beyond fixed return windows.
   const recent = [5, 15, 30, 60, 120, 240, 480, 720, 1440].flatMap(
@@ -62,7 +64,7 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
   const serialize = () =>
     JSON.stringify({
       research,
-      account,
+      account: summary,
       benchmark,
       signals: { ...signals, events },
       experience,
@@ -81,24 +83,31 @@ async function propose(
   const requesterUserId = process.env.MINISAGO_CHATBOT_OWNER_USER_ID?.trim();
   if (!requesterUserId) return hold("我的研究服務還沒設定好，先不下單。");
   const id = randomUUID();
-  const dispatch = macAgentBridge.dispatch(
-    {
-      id,
-      guildId: destination.guildId,
-      purpose: "fx_lab_research",
-      requesterUserId,
-      channelId: destination.channelId,
-      requestMessageId: id,
-      request: researchInput(record, getFxLabStore()),
-      messages: [],
-    },
-    ["chat"],
-  );
-  if (dispatch.status !== "accepted")
-    return hold("我這邊暫時用不了研究服務，先不下單。");
-  const result = await dispatch.result;
-  if (!result.ok) return hold("我這次沒能完成分析，先不下單。");
-  return fxDecisionSchema.parse(JSON.parse(result.content));
+  const store = getFxLabStore();
+  const session = openFxResearch(store, record);
+  try {
+    const dispatch = macAgentBridge.dispatch(
+      {
+        id,
+        guildId: destination.guildId,
+        purpose: "fx_lab_research",
+        requesterUserId,
+        channelId: destination.channelId,
+        requestMessageId: id,
+        request: researchInput(record, store),
+        fxResearchToken: session.token,
+        messages: [],
+      },
+      ["chat"],
+    );
+    if (dispatch.status !== "accepted")
+      return hold("我這邊暫時用不了研究服務，先不下單。");
+    const result = await dispatch.result;
+    if (!result.ok) return hold("我這次沒能完成分析，先不下單。");
+    return fxDecisionSchema.parse(JSON.parse(result.content));
+  } finally {
+    session.revoke();
+  }
 }
 const usd = (value: number) => value.toFixed(2);
 const safeRationale = (value: string) =>

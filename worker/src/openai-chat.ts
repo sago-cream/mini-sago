@@ -51,6 +51,7 @@ type ChatOptions = {
   webSearch?: boolean;
   maxOutputTokens?: number;
   singleAttempt?: boolean;
+  maxRounds?: number;
 
   onUsage?: (usage: ApiUsage) => void;
   onInputTokens?: (tokens: number) => void;
@@ -130,11 +131,9 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
     }
     let previousTool: string | undefined;
     const input: ResponseInput = [{ role: "user", content }];
-    for (
-      let round = 0;
-      round < (options.singleAttempt ? 1 : MAX_TOOL_ROUNDS);
-      round++
-    ) {
+    const rounds =
+      options.maxRounds ?? (options.singleAttempt ? 1 : MAX_TOOL_ROUNDS);
+    for (let round = 0; round < rounds; round++) {
       options.signal?.throwIfAborted();
       const start = Date.now();
       const response = await (async () => {
@@ -148,7 +147,8 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
               "\n\n",
             ),
             input,
-            tools,
+            // Reserve the last bounded research round for the structured decision.
+            tools: options.maxRounds && round === rounds - 1 ? [] : tools,
             // Retain encrypted reasoning locally for stateless tool continuations.
             store: false,
             include: ["reasoning.encrypted_content"],

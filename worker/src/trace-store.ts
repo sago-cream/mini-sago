@@ -65,6 +65,7 @@ function sanitizedJob(job: CodexJob) {
   });
 
   const { mcpAccessToken: _mcpAccessToken, ...safeJob } = job;
+  if (safeJob.purpose === "fx_lab_research") delete safeJob.fxResearchToken;
   return {
     ...safeJob,
     visibility: job.visibility ?? "channel",

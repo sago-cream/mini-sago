@@ -810,3 +810,179 @@ test("discovers servers concurrently and publishes complete tool sets in configu
     host.stop(true);
   }
 });
+
+test("FX reviews can query only the isolated research desk and finish after four lookups", async () => {
+  const { openFxResearch } = await import("../../src/discord/fx-lab/research");
+  const { FxLabStore } = await import("../../src/discord/fx-lab/store");
+  const { handleChatbotMcpRequest } = await import("../../src/chatbot/mcp");
+  const store = new FxLabStore(":memory:");
+  const at = Date.parse("2026-06-25T12:00:00Z");
+  const prices = { EUR: 1.1, JPY: 0.007, CHF: 1.2, GBP: 1.3 };
+  const units = { EUR: 1000, JPY: 0, CHF: 0, GBP: 0 };
+  const account = {
+    units,
+    observedAt: new Date(at).toISOString(),
+    balance: 10000,
+    nav: 10000,
+    peakNav: 10000,
+    unrealizedPl: 0,
+    netBalanceChange: 0,
+    openSwap: 0,
+    openCommission: 0,
+    grossUsd: 1100,
+    minNotionalUsd: prices,
+    positions: [
+      {
+        currency: "EUR" as const,
+        instrument: "EURUSD",
+        baseUnits: 1000,
+        entryPrice: 1.08,
+        bid: 1.09,
+        ask: 1.11,
+      },
+    ],
+  };
+  for (const [i, EUR] of [1.08, 1.12, 1.1].entries())
+    store.mark({
+      at: at - (2 - i) * 60000,
+      prices: { ...prices, EUR },
+      nav: 10000,
+      peak: 10000,
+      gross: 1100,
+    });
+  const history = Array.from({ length: 25 }, (_, i) => ({
+    date: new Date(at - i * 86400000).toISOString().slice(0, 10),
+    prices,
+  }));
+  const prior = new Date(at - 3600000);
+  store.begin(history, prior, account, {
+    trigger: "hourly",
+    events: [],
+    key: "2026-06-25T11:00",
+  });
+  store.finish(
+    "2026-06-25T11:00",
+    {
+      action: "buy",
+      currency: "EUR",
+      notionalUsd: 1100,
+      rationale: "entry thesis",
+    },
+    prior,
+  );
+  store.claimBroker({
+    date: "2026-06-25T11:00",
+    status: "filled",
+    transactionId: "secret-order",
+    reason: "filled",
+    observedAt: prior.toISOString(),
+  });
+  const record = store.begin(history, new Date(at), account, {
+    trigger: "hourly",
+    events: [],
+    key: "2026-06-25T12:00",
+  })!;
+  const session = openFxResearch(store, record, async () => [
+    {
+      source: "ECB",
+      event: "policy statement",
+      date: "2026-06-24",
+      excerpt: "sample inflation news",
+      url: "https://hidden.invalid",
+    },
+  ]);
+  const host = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: handleChatbotMcpRequest,
+  });
+  const requests = [
+    [
+      "price_history",
+      { currency: "EUR", minutesPerBar: 5, bars: 2 },
+      '"high":1.12',
+    ],
+    ["market_news", { keyword: "inflation" }, "sample inflation news"],
+    ["positions", { currency: "EUR" }, '"entryPrice":1.08'],
+    ["trade_history", { fillsOnly: true }, "entry thesis"],
+  ] as const;
+  let round = 0;
+  const decision = {
+    action: "hold",
+    currency: null,
+    notionalUsd: 0,
+    rationale: "先看看",
+    nextReview: { minutes: 30, note: "", watches: [] },
+    shareHold: false,
+  };
+  const client = new OpenAI({
+    apiKey: "test-key",
+    fetch: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      expect(JSON.stringify(body)).not.toContain(session.token);
+      expect(JSON.stringify(body)).not.toContain("secret-order");
+      expect(JSON.stringify(body)).not.toContain("hidden.invalid");
+      if (round > 0)
+        expect(body.input.at(-1).output[0].text).toContain(
+          requests[round - 1]![2],
+        );
+      if (round === 4) {
+        expect(body.tools).toEqual([]);
+        return streamResponse(answer(JSON.stringify(decision)));
+      }
+      expect(body.tools.map((t: { name: string }) => t.name).sort()).toEqual(
+        requests.map(([name]) => "fx__" + name).sort(),
+      );
+      const [name, args] = requests[round++]!;
+      return streamResponse([
+        {
+          type: "function_call",
+          name: "fx__" + name,
+          call_id: "test-" + round,
+          arguments: JSON.stringify(args),
+        },
+      ]);
+    },
+  });
+  try {
+    const result = await runCodexJob(
+      {
+        id: "desk",
+        purpose: "fx_lab_research",
+        requesterUserId: "owner",
+        channelId: "lab",
+        requestMessageId: "desk",
+        messages: [],
+        request: "{}",
+        fxResearchToken: session.token,
+      },
+      {
+        chatApiKey: "test-key",
+        chatClient: client,
+        chatbotAccess: {
+          ownerUserId: "owner",
+          guildIds: new Set(),
+          channelIds: new Set(),
+          roleIds: new Set(),
+        },
+        macFileRoots: [],
+        mcpUrl: host.url.href,
+        sandboxUrl: "http://unused",
+      },
+    );
+    expect(JSON.parse(result.content)).toEqual(decision);
+    expect(round).toBe(4);
+    session.revoke();
+    expect(
+      (
+        await fetch(host.url, {
+          headers: { Authorization: "Bearer " + session.token },
+        })
+      ).status,
+    ).toBe(401);
+  } finally {
+    session.revoke();
+    host.stop(true);
+    store.close();
+  }
+});

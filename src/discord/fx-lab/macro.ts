@@ -46,7 +46,12 @@ export function releaseExcerpt(html: string) {
     .join(" ")
     .slice(0, 700);
 }
-export function releases(source: Feed, xml: string, now: Date): MacroEvent[] {
+export function releases(
+  source: Feed,
+  xml: string,
+  now: Date,
+  limit = 2,
+): MacroEvent[] {
   const items: MacroEvent[] = [];
   for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
     const body = match[1]!.replaceAll("<![CDATA[", "").replaceAll("]]>", "");
@@ -99,7 +104,7 @@ export function releases(source: Feed, xml: string, now: Date): MacroEvent[] {
         ...(url ? { url } : {}),
       });
   }
-  return items.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 2);
+  return items.sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
 }
 export function calendar(html: string, now: Date): MacroEvent[] {
   const dates: string[] = [];
@@ -150,14 +155,14 @@ async function read(url: string) {
     await reader.cancel();
   }
 }
-export async function macroEvents(now: Date) {
+export async function macroEvents(now: Date, limit = 2) {
   return (
     await Promise.all(
       (Object.keys(sources) as (keyof typeof sources)[]).map(async (source) => {
         try {
           const data = await read(sources[source]);
           if (source === "FOMC") return calendar(data, now);
-          const items = releases(source, data, now);
+          const items = releases(source, data, now, limit);
           if (source === "Fed" || source === "ECB") {
             const article =
               items.find(

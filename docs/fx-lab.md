@@ -272,20 +272,36 @@ statistics inform subsequent proposals without extra AI calls or changes
 to risk rules.
 
 For each eligible window with a verified account and fresh quotes,
-the core claims a research record and dispatches a single Astra Medium structured
-worker request (maximum 1,500 output tokens). The worker receives the ECB
+the core claims a research record and dispatches one Astra Medium job.
+A review can finish in one model call or use up to four tool rounds followed
+by a decision (1,500 output tokens per call). The default budget therefore
+allows up to 140 model calls per UTC day. Credit use depends on token volume.
+
+The review has four optional read-only tools.
+
+- `price_history` returns up to 48 OHLC bars per page from sampled broker
+  midpoints over 15 days, in USD per foreign unit. Bar widths range from one
+  minute to one day. Gaps reflect missing observations.
+- `market_news` filters the feeds above by source or keyword and returns up
+  to eight dated results. The expanded feed is cached for this review.
+- `positions` inspects individual demo positions at the time of the snapshot,
+  including entry, quotes and costs where available.
+- `trade_history` pages through earlier decisions and outcomes by currency
+  or confirmed fills, up to 12 records per page.
+
+The worker receives the ECB
 research, a sanitized broker snapshot, estimated executable sizes, spreads,
 and bounded notes from previous decisions, fills and open entries. Completed day and week summaries are available for context. The
 same sizing routine previews choices and validates the final proposal.
-The worker has no chat history, tools, browser, broker credentials or raw
+The worker has no chat history, order tools, browser, broker credentials or raw
 bid/ask feed. It proposes BUY or SELL with a
 currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
 currency, plus a short public rationale. It cannot set execution price, bypass
 risk controls, trade on chat requests, or submit orders. Future, regressed,
 invalid or more-than-one-UTC-calendar-day-old reference fixings block new
 research; unavailable market quotes or account checks also block dispatch.
-Worker failure or invalid output is HOLD; there are no repeated model calls
-for a claimed window and no historical catch-up orders.
+Worker failure or invalid output results in HOLD. A claimed review is never
+retried and there are no historical catch-up orders.
 
 The core persists the proposal, refreshes practice account and bid/ask quotes,
 and independently sizes the allowed order. It submits at most one practice

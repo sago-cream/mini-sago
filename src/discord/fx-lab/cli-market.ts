@@ -120,6 +120,9 @@ export async function readMarket(
       id: p.id,
       volume: p.volume * 100,
       openTime: Date.parse(p.openTime),
+      entryPrice: p.entryPrice,
+      commission: p.commission,
+      swap: p.swap,
     };
   });
   const a = accountSchema.parse(await command("account"));

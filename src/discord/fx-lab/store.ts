@@ -74,27 +74,56 @@ export class FxLabStore {
   }
   // Share only decision notes and verified outcomes. Never serialize broker
   // identifiers, credentials, Discord messages or earlier research inputs.
-  experience(account: BrokerSnapshot) {
+  experience(
+    account: BrokerSnapshot,
+    query?: {
+      currency?: string;
+      fillsOnly: boolean;
+      before: string;
+      limit: number;
+    },
+  ) {
     const read = (where: string, params: string[], limit: number) =>
       this.db
-        .query<{ decision: string; result: string; date: string }, string[]>(
+        .query<
+          { decision: string; result: string; date: string },
+          (string | number)[]
+        >(
           `
         SELECT p.date, json_extract(p.record,'$.decision') decision,b.record result
         FROM practice_research p JOIN broker_journal b USING(date)
-        WHERE ${where} ORDER BY p.date DESC LIMIT ${limit}`,
+        WHERE ${where} ORDER BY p.date DESC LIMIT ?`,
         )
-        .all(...params);
-    const recent = read("1", [], 3);
-    const fills = read("json_extract(b.record,'$.status')='filled'", [], 3);
-    const entries = FX_CURRENCIES.flatMap((c) =>
-      account.units[c] > 0
-        ? read(
-            "json_extract(b.record,'$.status')='filled' AND json_extract(p.record,'$.decision.action')='buy' AND json_extract(p.record,'$.decision.currency')=?",
-            [c],
-            1,
-          )
-        : [],
-    );
+        .all(...params, limit);
+    const recent = query
+      ? read(
+          [
+            "p.date < ?",
+            ...(query.currency
+              ? ["json_extract(p.record,'$.decision.currency')=?"]
+              : []),
+            ...(query.fillsOnly
+              ? ["json_extract(b.record,'$.status')='filled'"]
+              : []),
+          ].join(" AND "),
+          [query.before, ...(query.currency ? [query.currency] : [])],
+          query.limit,
+        )
+      : read("1", [], 3);
+    const fills = query
+      ? []
+      : read("json_extract(b.record,'$.status')='filled'", [], 3);
+    const entries = query
+      ? []
+      : FX_CURRENCIES.flatMap((c) =>
+          account.units[c] > 0
+            ? read(
+                "json_extract(b.record,'$.status')='filled' AND json_extract(p.record,'$.decision.action')='buy' AND json_extract(p.record,'$.decision.currency')=?",
+                [c],
+                1,
+              )
+            : [],
+        );
     const notes = new Map(
       [...entries, ...recent, ...fills].map((row) => [row.date, row]),
     );
@@ -108,6 +137,7 @@ export class FxLabStore {
         action: decision.action,
         currency: decision.currency,
         why: decision.rationale.slice(0, 240),
+        ...(query ? { requestedUsd: decision.notionalUsd } : {}),
         status,
         ...(fill
           ? {
@@ -198,6 +228,33 @@ export class FxLabStore {
       >("SELECT record FROM fx_marks WHERE at<=? ORDER BY at DESC LIMIT 1")
       .get(at);
     return row ? JSON.parse(row.record) : undefined;
+  }
+  candles(currency: string, end: number, minutes: number, count: number) {
+    const size = minutes * MINUTE;
+    // Bins end at the requested observation, excluding the left boundary.
+    const rows = this.db
+      .query<
+        { at: number; price: number },
+        [string, number, number]
+      >("SELECT at,json_extract(record,?) price FROM fx_marks WHERE at>? AND at<=? ORDER BY at")
+      .all("$.prices." + currency, end - size * count, end);
+    const bars = Array.from({ length: count }, (_, i) => ({
+      through: new Date(end - (count - 1 - i) * size).toISOString(),
+      samples: 0,
+      open: undefined as number | undefined,
+      high: undefined as number | undefined,
+      low: undefined as number | undefined,
+      close: undefined as number | undefined,
+    }));
+    for (const { at, price } of rows) {
+      const bar = bars[count - 1 - Math.floor((end - at) / size)]!;
+      bar.samples++;
+      bar.open ??= price;
+      bar.close = price;
+      bar.high = Math.max(bar.high ?? price, price);
+      bar.low = Math.min(bar.low ?? price, price);
+    }
+    return bars;
   }
   reviewCount(day: string) {
     return this.db
