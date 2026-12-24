@@ -48,7 +48,7 @@ does not open net short foreign-currency positions.
    Disable the service explicitly to stop all activity.
 
 Mention MiniSago or reply to her in an FX Lab room for ordinary chat.
-Ask about positions, fees, recent decisions or seven days of observed NAV.
+Ask about positions, fees, recent decisions, the next planned review, watched prices or seven days of observed NAV.
 Local community chat can read a timestamped portfolio summary without order
 IDs or credentials. Chat has no trading tools and cannot influence research.
 Your message is still shared with the other subscribed rooms. Her answer stays
@@ -220,13 +220,32 @@ checks back off to 15 minutes. A missing ECB update delays research for 15
 minutes while account monitoring continues. These are sampled observations,
 so an alert cannot guarantee an exit or detect every price move.
 
-The core computes rolling 15-minute and hourly changes in USD per currency
-from broker midpoints. A missing sample within two minutes of the target
-leaves the signal unavailable. The first eligible check each UTC hour can
-request a decision. A move of at least 0.35% in any 15-minute return can
-trigger up to four additional reviews per UTC day. All decisions are at least
-15 minutes apart. Both schedules share one account across all rooms, with a
-maximum of 28 model requests per UTC day. No retries or catch-up calls.
+### When MiniSago looks again
+
+MiniSago sets her own next review time in minutes after each decision.
+She can also watch up to eight price levels and leave a short note for her
+next review. The host saves the plan with the decision so it survives restarts.
+The next review replaces it. The note stays out of the room and portfolio summary.
+
+For example, if EUR is at 1.07 USD, she can check again in three hours or
+sooner if a sampled price reaches 1.08 or falls to 1.06. Each level is
+compared with the midpoint when she made the plan. Use USD per unit of the
+foreign currency, including JPY and CHF. A price alert only wakes research.
+It cannot submit an order. A crossing between samples can be missed.
+
+She sees current and recent timestamped midpoints, 15-minute and hourly returns,
+her previous plan, what triggered this review and how many reviews remain today.
+The core omits historical samples more than two minutes from the target time.
+If no plan exists (startup, legacy worker or failed analysis), the first eligible
+hourly check and up to four 0.35% moves over 15 minutes per UTC day provide
+fallback reviews spaced at least 15 minutes apart. A valid plan supersedes
+both triggers and that spacing.
+
+`MINISAGO_FX_LAB_REVIEWS_PER_DAY` sets the shared research budget across all
+rooms (default 28, range 1–1440). Each claimed review counts, including failures.
+The budget resets at midnight UTC. Monitoring and order reconciliation continue
+while the budget is exhausted. An overdue plan gets one fresh review at the
+next eligible observation. There are no catch-up orders.
 
 For context, the host reads the [Fed releases](https://www.federalreserve.gov/feeds/press_monetary.xml),
 [ECB press feed](https://www.ecb.europa.eu/rss/press.html) and
@@ -241,8 +260,9 @@ MiniSago shares her decision in her own words in Traditional Chinese.
 The host links sources mentioned in the note. It reports
 broker outcomes separately, without a second message for a routine decision
 to hold. Detailed metrics remain in the journal. Human messages retain their
-original language. The first routine hourly HOLD per UTC day, large moves,
-order outcomes and risk warnings are shared. Other holds stay in the journal.
+original language. MiniSago decides whether to post a HOLD with `shareHold`. Legacy hourly
+holds are announced once per UTC day. Order outcomes and risk warnings
+are reported independently.
 At the next monitoring cycle the core summarizes the previous UTC day and
 previous Monday-to-Monday week when observations exist. Summaries use
 first and last observed NAV and drawdown against the running peak. Reviews
@@ -252,21 +272,36 @@ statistics inform subsequent proposals without extra AI calls or changes
 to risk rules.
 
 For each eligible window with a verified account and fresh quotes,
-the core claims a research record and dispatches a single low-effort structured
-worker request (maximum 1,500 output tokens). The worker receives the ECB
+the core claims a research record and dispatches one Astra Medium job.
+A review can finish in one model call or use up to four tool rounds followed
+by a decision (1,500 output tokens per call). The default budget therefore
+allows up to 140 model calls per UTC day. Credit use depends on token volume.
+
+The review has four optional read-only tools.
+
+- `price_history` returns up to 48 OHLC bars per page from sampled broker
+  midpoints over 15 days, in USD per foreign unit. Bar widths range from one
+  minute to one day. Gaps reflect missing observations.
+- `market_news` filters the feeds above by source or keyword and returns up
+  to eight dated results. The expanded feed is cached for this review.
+- `positions` inspects individual demo positions at the time of the snapshot,
+  including entry, quotes and costs where available.
+- `trade_history` pages through earlier decisions and outcomes by currency
+  or confirmed fills, up to 12 records per page.
+
+The worker receives the ECB
 research, a sanitized broker snapshot, estimated executable sizes, spreads,
-and bounded notes from previous decisions, fills and open entries. The
-first decision after a completed day or week revisits the results. The
+and bounded notes from previous decisions, fills and open entries. Completed day and week summaries are available for context. The
 same sizing routine previews choices and validates the final proposal.
-The worker has no chat history, tools, browser, broker credentials or raw
-broker quotes. It proposes BUY or SELL with a
+The worker has no chat history, order tools, browser, broker credentials or raw
+bid/ask feed. It proposes BUY or SELL with a
 currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
 currency, plus a short public rationale. It cannot set execution price, bypass
 risk controls, trade on chat requests, or submit orders. Future, regressed,
 invalid or more-than-one-UTC-calendar-day-old reference fixings block new
 research; unavailable market quotes or account checks also block dispatch.
-Worker failure or invalid output is HOLD; there are no repeated model calls
-for a claimed window and no historical catch-up orders.
+Worker failure or invalid output results in HOLD. A claimed review is never
+retried and there are no historical catch-up orders.
 
 The core persists the proposal, refreshes practice account and bid/ask quotes,
 and independently sizes the allowed order. It submits at most one practice

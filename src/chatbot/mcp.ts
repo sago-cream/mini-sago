@@ -1,3 +1,4 @@
+import { fxResearchServer } from "../discord/fx-lab/research";
 import { toolContext, usageStore } from "../observability/usage";
 import type { SplitHandlers } from "./split/split";
 import { listChannelsSchema } from "../discord/api/guild-channels";
@@ -2367,9 +2368,10 @@ export async function handleChatbotMediaRequest(request: Request) {
 
 export async function handleChatbotMcpRequest(request: Request) {
   const authenticated = authenticatedSession(request);
-  const token = authenticated?.token;
+  const token = authenticated?.token ?? bearerToken(request);
   const session = authenticated?.session;
-  if (!session) {
+  const fx = !session && token ? fxResearchServer(token) : undefined;
+  if (!session && !fx) {
     return Response.json(
       { error: "invalid_token" },
       {
@@ -2382,7 +2384,7 @@ export async function handleChatbotMcpRequest(request: Request) {
     );
   }
 
-  const server = createServer(session);
+  const server = fx?.server ?? createServer(session!);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -2392,8 +2394,8 @@ export async function handleChatbotMcpRequest(request: Request) {
     authInfo: {
       token: token!,
       clientId: "minisago-worker",
-      scopes: ["discord:context"],
-      expiresAt: Math.floor(session.expiresAt / 1_000),
+      scopes: fx ? ["fx:read"] : ["discord:context"],
+      expiresAt: Math.floor((fx ?? session!).expiresAt / 1_000),
     },
   });
   response.headers.set("Cache-Control", "no-store");

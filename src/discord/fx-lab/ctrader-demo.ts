@@ -44,6 +44,10 @@ type SymbolInfo = {
   stepVolume: number;
 };
 type Position = {
+  entryPrice?: number;
+  commission?: number;
+  swap?: number;
+  netUnrealizedUsd?: number;
   id: number;
   currency: FxCurrency;
   volume: number;
@@ -268,6 +272,9 @@ export class CTraderDemoClient {
       if (positions.some((p) => p.id === id))
         throw new Error("Duplicate cTrader position ID.");
       positions.push({
+        entryPrice: pos.price === undefined ? undefined : number(pos.price),
+        commission: money(pos.commission ?? 0, pos.moneyDigits),
+        swap: money(pos.swap, pos.moneyDigits),
         id,
         currency,
         volume,
@@ -289,6 +296,9 @@ export class CTraderDemoClient {
       )
     )
       throw new Error("cTrader P/L and position snapshot differ.");
+    for (const p of entries)
+      positions.find((pos) => pos.id === int(p.positionId))!.netUnrealizedUsd =
+        money(p.netUnrealizedPnL, pnl.moneyDigits);
     const unrealizedPl = entries.reduce(
       (sum, p) => sum + money(p.netUnrealizedPnL, pnl.moneyDigits),
       0,
@@ -690,6 +700,18 @@ export class PracticeAccount {
       snapshot.peakNav,
       this.store.markBefore(at)?.peak ?? INITIAL_USD,
     );
+    snapshot.positions = state.positions.map((p) => ({
+      currency: p.currency,
+      instrument: FX_PAIRS[p.currency].instrument,
+      baseUnits: p.volume / 100,
+      openedAt: p.openTime ? new Date(p.openTime).toISOString() : undefined,
+      entryPrice: p.entryPrice,
+      bid: market[p.currency].bid,
+      ask: market[p.currency].ask,
+      commission: p.commission,
+      swap: p.swap,
+      netUnrealizedUsd: p.netUnrealizedUsd,
+    }));
     snapshot.options = [];
     const windowOpen = this.store.orderWindowOpen(at);
     for (const currency of windowOpen ? FX_CURRENCIES : []) {

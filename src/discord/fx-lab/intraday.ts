@@ -24,7 +24,10 @@ export type Review = {
 };
 export type Signals = {
   key: string;
-  trigger: "hourly" | "move";
+  trigger: "hourly" | "move" | "scheduled" | "price";
+  usdPerUnit?: FxPrices;
+  previousPlan?: FxJournal["decision"]["nextReview"];
+  reviewsRemainingToday?: number;
   change15Pct?: FxPrices;
   change60Pct?: FxPrices;
   events: MacroEvent[];
@@ -43,14 +46,45 @@ export function changes(mark: Mark, old: Mark | undefined, minutes: number) {
     Number(((mark.prices[c] / old.prices[c] - 1) * 100).toFixed(4)),
   );
 }
+export function reviewLimit(env = process.env) {
+  const n = Number(env.MINISAGO_FX_LAB_REVIEWS_PER_DAY);
+  return Number.isInteger(n) && n > 0 && n <= 1440 ? n : 28;
+}
+export function nextReviewAt(record: FxJournal) {
+  const plan = record.decision.nextReview;
+  if (plan)
+    return (
+      Date.parse(record.decidedAt ?? record.observedAt) + plan.minutes * MINUTE
+    );
+}
 export function trigger(
-  mark: Mark,
+  mark: Pick<Mark, "at" | "prices">,
   previous: FxJournal | undefined,
   extra: number,
   change15Pct?: FxPrices,
 ) {
   const iso = new Date(mark.at).toISOString();
   const last = previous ? Date.parse(previous.observedAt) : 0;
+  const plan = previous?.decision.nextReview;
+  if (previous && plan) {
+    if (mark.at <= Date.parse(previous.decidedAt ?? previous.observedAt))
+      return;
+    const base = previous.signals?.usdPerUnit;
+    if (
+      base &&
+      plan.watches.some(({ currency, usdPerUnit }) => {
+        const start = base[currency],
+          current = mark.prices[currency];
+        return start < usdPerUnit
+          ? current >= usdPerUnit
+          : start > usdPerUnit && current <= usdPerUnit;
+      })
+    )
+      return "price";
+    if (mark.at >= nextReviewAt(previous)!) return "scheduled";
+    return;
+  }
+  // Bootstrap or recover when no model plan exists.
   if (mark.at - last < 15 * MINUTE) return;
   if (!previous || previous.observedAt.slice(0, 13) < iso.slice(0, 13))
     return "hourly";

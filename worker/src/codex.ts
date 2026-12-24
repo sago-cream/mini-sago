@@ -413,6 +413,13 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
       );
     }
     const servers: ChatToolServer[] = [];
+    if (job.purpose === "fx_lab_research" && job.fxResearchToken) {
+      servers.push({
+        name: "fx",
+        url: options.mcpUrl,
+        token: job.fxResearchToken,
+      });
+    }
     if (job.purpose === "answer") {
       servers.push({
         name: "minisago",
@@ -459,7 +466,11 @@ export async function runCodexJob(job: CodexJob, options: CodexRunOptions) {
       webSearch:
         job.purpose !== "x_post_digest" && job.purpose !== "fx_lab_research",
       ...(job.purpose === "fx_lab_research"
-        ? { maxOutputTokens: 1500, singleAttempt: true }
+        ? {
+            maxOutputTokens: 1500,
+            singleAttempt: true,
+            maxRounds: job.fxResearchToken ? 5 : 1,
+          }
         : {}),
       onTextDelta:
         job.purpose === "answer" && job.streamReply

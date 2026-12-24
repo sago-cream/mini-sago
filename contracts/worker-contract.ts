@@ -235,6 +235,7 @@ export type FxLabResearchJob = ChatbotJobBase &
   NonAnswerJob &
   NonRoutingJob & {
     purpose: "fx_lab_research";
+    fxResearchToken?: string;
     availableTools?: never;
     socialActionCandidateMessageIds?: never;
   };
@@ -462,6 +463,13 @@ const EXECUTION_ROUTE_FORBIDDEN_FIELDS = ANSWER_ONLY_FIELDS.filter(
 
 export function parseChatbotJob(value: unknown): ChatbotJob | null {
   if (!isRecord(value) || !hasCommonJobFields(value)) return null;
+  if (
+    value.fxResearchToken !== undefined &&
+    (value.purpose !== "fx_lab_research" ||
+      typeof value.fxResearchToken !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(value.fxResearchToken))
+  )
+    return null;
 
   if (
     value.visibility !== undefined &&

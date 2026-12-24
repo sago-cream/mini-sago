@@ -755,3 +755,118 @@ test("risk notes lead with the actual warning and preserve both metrics", () => 
   expect(exposure).toContain("1.00%");
   expect(exposure).not.toContain("FX Lab");
 });
+
+test("a self-chosen price or time wakes a fresh decision and replaces the previous plan across restarts", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fx-plan-")),
+    path = join(dir, "journal.sqlite");
+  let store = new FxLabStore(path);
+  const start = Date.parse("2026-06-25T10:55:00Z");
+  const reviews: FxJournal[] = [],
+    posts: string[] = [];
+  const tick = async (minute: number, eur: number) => {
+    const at = start + minute * MINUTE,
+      broker = mockBroker(store);
+    await runFxCycle({
+      store,
+      now: () => new Date(at),
+      destinations: () => [{ guildId: "g", channelId: "c" }],
+      broker: {
+        ...broker,
+        observe: async () => {
+          const o = await broker.observe();
+          o.mark.at = at;
+          o.mark.prices.EUR = eur;
+          return o;
+        },
+      },
+      fetchHistory: async () => history("2026-06-25"),
+      propose: async (record) => {
+        reviews.push(record);
+        return {
+          ...hold("我再看看"),
+          shareHold: reviews.length === 2,
+          nextReview: {
+            minutes: reviews.length === 1 ? 240 : 3,
+            watches:
+              reviews.length === 1
+                ? [{ currency: "EUR", usdPerUnit: 1.12 }]
+                : [],
+            note: "private plan",
+          },
+        };
+      },
+      deliver: async (_, message) => {
+        posts.push(message);
+      },
+    });
+  };
+  try {
+    await tick(0, 1.1);
+    expect(posts).toEqual([]);
+    expect(JSON.stringify(store.portfolio())).not.toContain("private plan");
+    store.close();
+    store = new FxLabStore(path);
+    await tick(5, 1.11);
+    expect(reviews).toHaveLength(1);
+    await tick(6, 1.121);
+    expect(reviews[1]?.signals).toMatchObject({
+      trigger: "price",
+      previousPlan: { note: "private plan" },
+      usdPerUnit: { EUR: 1.121 },
+      reviewsRemainingToday: 26,
+    });
+    expect(
+      JSON.parse(researchInput(reviews[1]!, store)).recent[0].usdPerUnit.EUR,
+    ).toBe(1.1);
+    await tick(7, 1.13);
+    expect(reviews).toHaveLength(2);
+    await tick(9, 1.13);
+    await tick(9, 1.13);
+    expect(reviews.map((r) => r.signals?.trigger)).toEqual([
+      "hourly",
+      "price",
+      "scheduled",
+    ]);
+    expect(posts).toEqual(["我再看看"]);
+    expect(store.latest()?.decision.action).toBe("hold");
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("planned reviews respect the shared daily allowance and reject invalid plans", () => {
+  const old = process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY;
+  process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY = "1";
+  const store = new FxLabStore(":memory:");
+  const plan = { minutes: 1, watches: [], note: "" };
+  try {
+    const claim = (iso: string) =>
+      store.begin(history("2026-06-25"), new Date(iso), demoSnapshot(), {
+        key: iso.slice(0, 16),
+        trigger: "scheduled",
+        usdPerUnit: currencyMap(() => 1),
+        events: [],
+      });
+    const first = claim("2026-06-25T23:50:00Z")!;
+    store.finish(
+      first.signals!.key,
+      { ...hold("觀望"), nextReview: plan },
+      new Date(first.observedAt),
+    );
+    expect(claim("2026-06-25T23:53:00Z")).toBeUndefined();
+    expect(claim("2026-06-26T00:01:00Z")).toBeDefined();
+    for (const nextReview of [
+      { ...plan, minutes: 0 },
+      { ...plan, watches: [{ currency: "EUR", usdPerUnit: -1 }] },
+      { ...plan, order: "buy" },
+    ])
+      expect(fxDecisionSchema.safeParse({ ...buy, nextReview }).success).toBe(
+        false,
+      );
+  } finally {
+    store.close();
+    if (old === undefined) delete process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY;
+    else process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY = old;
+  }
+});

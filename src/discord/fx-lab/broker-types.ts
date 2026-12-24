@@ -14,6 +14,18 @@ export type BrokerSnapshot = {
   // Absolute broker base units, normalized to long foreign-currency exposure.
   units: FxPrices;
   minNotionalUsd: FxPrices;
+  positions?: Array<{
+    currency: FxCurrency;
+    instrument: string;
+    baseUnits: number;
+    openedAt?: string;
+    entryPrice?: number;
+    bid: number;
+    ask: number;
+    commission?: number;
+    swap?: number;
+    netUnrealizedUsd?: number;
+  }>;
   options?: Array<{
     currency: FxCurrency;
     action: "buy" | "sell";

@@ -134,6 +134,14 @@ describe("chatbot job protocol", () => {
   test("FX research is a bounded context-free background job", () => {
     const job = { ...common, purpose: "fx_lab_research" };
     expect(parseChatbotJob(job)?.purpose).toBe("fx_lab_research");
+    const fxResearchToken = "a".repeat(43);
+    expect(parseChatbotJob({ ...job, fxResearchToken })).toMatchObject({
+      fxResearchToken,
+    });
+    expect(parseChatbotJob({ ...job, fxResearchToken: "bad" })).toBeNull();
+    expect(
+      parseChatbotJob({ ...common, purpose: "answer", fxResearchToken }),
+    ).toBeNull();
     expect(parseChatbotJob({ ...job, request: "x".repeat(16001) })).toBeNull();
     for (const field of [
       "requestMessage",
