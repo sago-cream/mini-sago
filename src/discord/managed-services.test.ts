@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ManagedServices } from "./managed-services";
@@ -260,4 +260,18 @@ test("status and targeted reads skip the full snapshot and isolate destinations"
   expect(api.read({ service }).services[0]!.destinations![0]!.channelId).toBe(
     original,
   );
+});
+
+test("malformed persisted status values cannot mutate the subscription store", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const controls = { gamer_forum: { enabled: { legacy: true } } };
+  writeFileSync(path, JSON.stringify({ version: 1, services: {}, controls }));
+  const store = new ServiceSubscriptionStore(path, {});
+  const api = new ManagedServices(store).handlers(async () => channelId);
+  const row = api.read({ service: "gamer_forum", include: ["status"] })
+    .services[0]!;
+  Object.assign(row.status!.enabled, { legacy: false });
+  expect<unknown>(store.list().controls).toEqual(controls);
 });
