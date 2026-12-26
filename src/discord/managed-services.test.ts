@@ -176,6 +176,8 @@ test("owner resolves a named room and subscribes silently only with delivery per
     permission_overwrites: [],
   };
   const roles = [{ id: guild.id, permissions: "3072" }];
+  let channelReads = 0;
+  let failAt = 0;
   const api = runtime.handlers(
     async () => guild.id,
     async <T>(path: string, options?: { method?: string }) => {
@@ -183,10 +185,14 @@ test("owner resolves a named room and subscribes silently only with delivery per
       if (path === "/users/@me/guilds?limit=200") return [guild] as T;
       if (path.endsWith("/members/bot") || path.endsWith("/members/owner"))
         return { user: { id: path.split("/").pop() }, roles: [] } as T;
-      if (path === "/channels/" + channelId) return room as T;
+      if (path === "/channels/" + channelId) {
+        channelReads++;
+        if (channelReads === failAt) throw Error("connection lost");
+        return room as T;
+      }
       if (path === "/guilds/" + guild.id) return { ...guild, roles } as T;
       if (path.endsWith("/roles")) return roles as T;
-      if (path.endsWith("/channels")) return [room] as T;
+      if (path.endsWith("/channels") && !channelReads) return [room] as T;
       throw Error("Unexpected Discord request");
     },
     { requesterUserId: "owner", botUserId: "bot" },
@@ -206,7 +212,11 @@ test("owner resolves a named room and subscribes silently only with delivery per
   await expect(api.configure(input)).rejects.toThrow("Webhook");
   expect(api.read({ service: "fx_lab" }).services[0].destinations).toEqual([]);
   roles[0]!.permissions = String(3072 + 2 ** 29);
+  failAt = channelReads + 2;
+  await expect(api.configure(input)).rejects.toThrow("connection lost");
+  expect(api.read({ service: "fx_lab" }).services[0].destinations).toEqual([]);
   await api.configure(input);
+  expect(channelReads).toBe(6);
   expect(
     api.read({ service: "fx_lab" }).services[0].destinations,
   ).toMatchObject([{ channelId, guildId: guild.id }]);
