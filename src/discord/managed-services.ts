@@ -281,10 +281,15 @@ export class ManagedServices {
               acknowledgeCrossServerVisibility,
             );
             // Subscribing is silent. Check delivery permissions without a probe post.
-            const lookup = await listGuildChannels(request, identity, {
-              guild: guildId,
-              channel: channelId!,
-            });
+            const lookup = await listGuildChannels(
+              request,
+              identity,
+              {
+                guild: guildId,
+                channel: channelId!,
+              },
+              "recheck",
+            );
             const room =
               lookup.status === "complete"
                 ? lookup.channels.find((c) => c.channelId === channelId)
