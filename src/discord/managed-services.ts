@@ -28,6 +28,10 @@ export const writeServiceSchema = {
     "update_config",
     "run_now",
   ]),
+  userId: z
+    .string()
+    .regex(/^\d{17,20}$/u)
+    .optional(),
   channelId: z
     .string()
     .regex(/^\d{17,20}$/u)
@@ -56,6 +60,7 @@ const feed = z.strictObject({
 });
 const schemas = {
   fx_lab: z.strictObject({}),
+  codex_resets: feed,
   gamer_forum: forum,
   toefl_vocab: vocab,
   x_posts_primary: feed,
@@ -243,6 +248,7 @@ export class ManagedServices {
         service,
         action,
         channelId,
+        userId,
         config,
         acknowledgeCrossServerVisibility,
       }: WriteInput) => {
@@ -253,6 +259,13 @@ export class ManagedServices {
         )
           throw new ServiceInputError(
             "Supply channelId only for subscriptions and config only for update_config.",
+          );
+        if (
+          (subscription && service === "codex_resets") !==
+          (userId !== undefined)
+        )
+          throw new ServiceInputError(
+            "Supply userId only and always for Codex Resets subscriptions.",
           );
         if (action === "subscribe") {
           const guildId = await resolveGuild(channelId!);
@@ -289,6 +302,7 @@ export class ManagedServices {
             service,
             action,
             channelId: channelId!,
+            userId,
             guildId,
           });
         } else if (action === "unsubscribe") {
@@ -296,6 +310,7 @@ export class ManagedServices {
             service,
             action,
             channelId: channelId!,
+            userId,
           });
         } else {
           const job = this.jobs.get(service);
