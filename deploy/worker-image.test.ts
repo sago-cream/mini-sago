@@ -53,3 +53,29 @@ test("generic Python runs behind a private container boundary", () => {
   expect(sandbox).toContain("no-new-privileges:true");
   expect(workerCompose).toContain("internal: true");
 });
+
+test("final images include the source and contracts their entrypoints import", () => {
+  // Check runtime inputs independently of COPY flag order and ownership options.
+  const copies = (file: string) =>
+    file
+      .split(/^FROM\s+/im)
+      .at(-1)!
+      .split("\n")
+      .filter((line) => /^COPY\s/i.test(line))
+      .map((line) => line.trim().split(/\s+/).slice(-2));
+
+  expect(copies(dockerfile)).toEqual(
+    expect.arrayContaining([
+      ["worker/src", "./src"],
+      ["src/chatbot", "/app/src/chatbot"],
+      ["src/observability", "/app/src/observability"],
+      ["contracts", "/app/contracts"],
+    ]),
+  );
+  expect(copies(hostedDockerfile)).toEqual(
+    expect.arrayContaining([
+      ["/app/src", "./src"],
+      ["/app/contracts", "./contracts"],
+    ]),
+  );
+});
