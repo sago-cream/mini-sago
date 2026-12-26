@@ -237,3 +237,27 @@ test("Codex subscriptions persist per user without changing X forwarding", async
   ).toEqual([second]);
   expect(reloaded.read({ service })).toEqual(before);
 });
+
+test("status and targeted reads skip the full snapshot and isolate destinations", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new ServiceSubscriptionStore(join(dir, "services.json"), {});
+  store.list = () => {
+    throw Error("unexpected full snapshot");
+  };
+  const api = new ManagedServices(store).handlers(async () => channelId);
+  const status = api.read({ include: ["status"] });
+  expect(
+    status.services.every(
+      (row) => row.status?.enabled && !("destinations" in row),
+    ),
+  ).toBe(true);
+  const rows = api.read({ service }).services;
+  expect(rows.map((row) => row.id)).toEqual([service]);
+  const destination = rows[0]!.destinations![0]!;
+  const original = destination.channelId;
+  destination.channelId = "changed";
+  expect(api.read({ service }).services[0]!.destinations![0]!.channelId).toBe(
+    original,
+  );
+});

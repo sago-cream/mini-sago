@@ -25,7 +25,7 @@ import { validateFreshFixing, type FxFixing } from "./rates";
 export function fxLabEnabled() {
   return (
     process.env.MINISAGO_FX_LAB_ENABLED === "true" &&
-    getServiceSubscriptionStore().list().controls?.fx_lab?.enabled !== false
+    getServiceSubscriptionStore().enabled("fx_lab")
   );
 }
 function fxLabPath(env = process.env) {

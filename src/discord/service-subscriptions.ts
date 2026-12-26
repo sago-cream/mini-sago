@@ -181,32 +181,38 @@ function copySnapshot(snapshot: ServiceSubscriptionSnapshot) {
 export function formatManagedServices(
   snapshot: ServiceSubscriptionSnapshot,
   environment: NodeJS.ProcessEnv = process.env,
+  options: { service?: ManagedServiceId; subscriptions?: boolean } = {},
 ): ManagedServiceListing {
   return {
     services: (
       Object.entries(MANAGED_SERVICE_DEFINITIONS) as Array<
         [ManagedServiceId, string]
       >
-    ).map(([id, name]) => ({
-      id,
-      name:
-        id === "x_posts_primary"
-          ? `@${environment.X_POST_HANDLE?.trim() || "thsottiaux"} X subscription (primary)`
-          : name,
-      ...(id === "fx_lab"
-        ? {
-            enabled: environment.MINISAGO_FX_LAB_ENABLED === "true",
-            reviewsPerUtcDay: reviewLimit(environment),
-            practiceEnabled:
-              environment.MINISAGO_FX_LAB_PRACTICE_ENABLED === "true",
-          }
-        : {}),
-      destinations: snapshot.services[id].map((destination) => ({
-        ...destination,
-        channelMention: `<#${destination.channelId}>`,
-        jumpUrl: `https://discord.com/channels/${destination.guildId}/${destination.channelId}`,
+    )
+      .filter(([id]) => !options.service || options.service === id)
+      .map(([id, name]) => ({
+        id,
+        name:
+          id === "x_posts_primary"
+            ? `@${environment.X_POST_HANDLE?.trim() || "thsottiaux"} X subscription (primary)`
+            : name,
+        ...(id === "fx_lab"
+          ? {
+              enabled: environment.MINISAGO_FX_LAB_ENABLED === "true",
+              reviewsPerUtcDay: reviewLimit(environment),
+              practiceEnabled:
+                environment.MINISAGO_FX_LAB_PRACTICE_ENABLED === "true",
+            }
+          : {}),
+        destinations:
+          options.subscriptions === false
+            ? []
+            : structuredClone(snapshot.services[id]).map((destination) => ({
+                ...destination,
+                channelMention: `<#${destination.channelId}>`,
+                jumpUrl: `https://discord.com/channels/${destination.guildId}/${destination.channelId}`,
+              })),
       })),
-    })),
   };
 }
 
@@ -247,6 +253,21 @@ export class ServiceSubscriptionStore {
 
   list() {
     return copySnapshot(this.snapshot);
+  }
+
+  listing(service: ManagedServiceId | undefined, subscriptions: boolean) {
+    return formatManagedServices(this.snapshot, process.env, {
+      service,
+      subscriptions,
+    });
+  }
+
+  enabled(service: ManagedServiceId) {
+    return this.snapshot.controls?.[service]?.enabled ?? true;
+  }
+
+  config(service: ManagedServiceId) {
+    return structuredClone(this.snapshot.controls?.[service]?.config);
   }
 
   destinations(service: ManagedServiceId) {
