@@ -2,7 +2,6 @@ import { listGuildChannels } from "./api/guild-channels";
 import { Cron } from "croner";
 import { z } from "zod";
 import {
-  formatManagedServices,
   getServiceSubscriptionStore,
   MANAGED_SERVICE_DEFINITIONS,
   type ManagedServiceId,
@@ -102,9 +101,6 @@ export class ServiceInputError extends Error {}
 export class ManagedServices {
   private jobs = new Map<ManagedServiceId, Job>();
   constructor(private store: ServiceSubscriptionStore) {}
-  private enabled(id: ManagedServiceId) {
-    return this.store.list().controls?.[id]?.enabled ?? true;
-  }
 
   register(
     id: ManagedServiceId,
@@ -113,7 +109,7 @@ export class ManagedServices {
   ) {
     const safeDefaults = publicConfig.parse(defaults);
     const refresh = () => {
-      const saved = this.store.list().controls?.[id]?.config;
+      const saved = this.store.config(id);
       return { ...safeDefaults, ...(saved ? schemas[id].parse(saved) : {}) };
     };
     const job: Job = {
@@ -123,7 +119,7 @@ export class ManagedServices {
       running: false,
       history: [],
       run: async (manual) => {
-        if (job.running || !this.enabled(id)) return;
+        if (job.running || !this.store.enabled(id)) return;
         job.running = true;
         const startedAt = new Date().toISOString();
         let failure: string | undefined;
@@ -155,7 +151,7 @@ export class ManagedServices {
         job.stop();
         job.config = refresh();
         job.next = () => null;
-        if (!this.enabled(id)) return;
+        if (!this.store.enabled(id)) return;
         const tick = () => void job.run(false);
         if (id === "gamer_forum") {
           const timers = (job.config.checkTimes as string[]).map((time) => {
@@ -204,44 +200,46 @@ export class ManagedServices {
         return listGuildChannels(request, identity, input);
       },
       read: ({ service, include = ["subscriptions"] }: ReadInput) => {
-        const listing = formatManagedServices(this.store.list());
+        const listing = this.store.listing(
+          service,
+          include.includes("subscriptions"),
+        );
         return {
-          services: listing.services
-            .filter((s) => !service || s.id === service)
-            .map(({ id, name, destinations }) => {
-              const job = this.jobs.get(id);
-              const last = job?.history[0];
-              return {
-                id,
-                name,
-                ...(include.includes("subscriptions") ? { destinations } : {}),
-                ...(include.includes("config")
-                  ? {
-                      config: job ? structuredClone(job.config) : null,
-                      writable: Object.keys(schemas[id].shape),
-                    }
-                  : {}),
-                ...(include.includes("status")
-                  ? {
-                      status: {
-                        enabled: this.enabled(id),
-                        health: !job
-                          ? "unavailable"
-                          : !this.enabled(id)
-                            ? "disabled"
-                            : job.running
-                              ? "running"
-                              : (last?.outcome ?? "idle"),
-                        lastRunAt: last?.finishedAt ?? null,
-                        nextRunAt: job?.next() ?? null,
-                      },
-                    }
-                  : {}),
-                ...(include.includes("history")
-                  ? { history: job?.history.slice() ?? [] }
-                  : {}),
-              };
-            }),
+          services: listing.services.map(({ id, name, destinations }) => {
+            const job = this.jobs.get(id);
+            const last = job?.history[0];
+            const enabled = this.store.enabled(id);
+            return {
+              id,
+              name,
+              ...(include.includes("subscriptions") ? { destinations } : {}),
+              ...(include.includes("config")
+                ? {
+                    config: job ? structuredClone(job.config) : null,
+                    writable: Object.keys(schemas[id].shape),
+                  }
+                : {}),
+              ...(include.includes("status")
+                ? {
+                    status: {
+                      enabled,
+                      health: !job
+                        ? "unavailable"
+                        : !enabled
+                          ? "disabled"
+                          : job.running
+                            ? "running"
+                            : (last?.outcome ?? "idle"),
+                      lastRunAt: last?.finishedAt ?? null,
+                      nextRunAt: job?.next() ?? null,
+                    },
+                  }
+                : {}),
+              ...(include.includes("history")
+                ? { history: job?.history.slice() ?? [] }
+                : {}),
+            };
+          }),
         };
       },
       configure: async ({
