@@ -15,7 +15,6 @@ export async function readGuildEmojiMedia({
 }) {
   const listed = await listGuildEmojis({ guild, discordRequest });
   const source = resolveEmoji(listed.emojis, emoji);
-  if (source.available === false) throw new Error("This emoji is unavailable.");
   const media = registry.registerUrl({
     filename: `${source.name}.png`,
     contentType: "image/png",
@@ -25,8 +24,7 @@ export async function readGuildEmojiMedia({
         guild: listed.guild.id,
         discordRequest,
       });
-      if (resolveEmoji(current.emojis, source.id).available === false)
-        throw new Error("This emoji is unavailable.");
+      resolveEmoji(current.emojis, source.id);
     },
   });
   return { ...media, animated: source.animated ?? false };
