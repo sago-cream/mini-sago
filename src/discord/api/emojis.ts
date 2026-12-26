@@ -287,12 +287,12 @@ function stickerContentType(media: ExpressionMedia) {
       : undefined;
 }
 
-function defaultEmojiName(filename: string) {
+function defaultExpressionName(filename: string, maxLength: number) {
   const stem = filename.replace(/\.[^.]*$/u, "");
   const normalized = stem
     .replace(/[^A-Za-z0-9_]+/gu, "_")
     .replace(/^_+|_+$/gu, "")
-    .slice(0, 32);
+    .slice(0, maxLength);
   return normalized.length === 1 ? `${normalized}_` : normalized;
 }
 
@@ -317,7 +317,8 @@ export async function addGuildEmojiFromMedia({
     );
   }
 
-  const destinationName = name?.trim() || defaultEmojiName(media.filename);
+  const destinationName =
+    name?.trim() || defaultExpressionName(media.filename, 32);
   if (!EMOJI_NAME.test(destinationName)) {
     throw new Error(
       "Give the emoji a 2-32 character name using letters, numbers, or underscores.",
@@ -378,7 +379,8 @@ export async function addGuildStickerFromMedia({
     );
   }
 
-  const destinationName = name?.trim() || defaultEmojiName(media.filename);
+  const destinationName =
+    name?.trim() || defaultExpressionName(media.filename, 30);
   if (destinationName.length < 2 || destinationName.length > 30) {
     throw new Error("Give the sticker a 2-30 character name.");
   }

@@ -97,6 +97,24 @@ type Session = {
 const RETENTION_MS = 30 * 60_000;
 const MAX_EVENTS = 800;
 
+export function encodeVoiceWav(pcm: Buffer) {
+  const wav = Buffer.alloc(44 + pcm.length);
+  wav.write("RIFF");
+  wav.writeUInt32LE(36 + pcm.length, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(24000, 24);
+  wav.writeUInt32LE(48000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(pcm.length, 40);
+  pcm.copy(wav, 44);
+  return wav;
+}
+
 export class VoiceDebugState {
   private audio = new Map<string, { at: number; wav: Buffer }>();
   private settings = { ...DEFAULT_VOICE_SETTINGS };
@@ -216,20 +234,7 @@ export class VoiceDebugState {
     }
     const { pcm, ...safeDetails } = details;
     if (pcm && details.turnId) {
-      const wav = Buffer.alloc(44 + pcm.length);
-      wav.write("RIFF");
-      wav.writeUInt32LE(36 + pcm.length, 4);
-      wav.write("WAVEfmt ", 8);
-      wav.writeUInt32LE(16, 16);
-      wav.writeUInt16LE(1, 20);
-      wav.writeUInt16LE(1, 22);
-      wav.writeUInt32LE(24000, 24);
-      wav.writeUInt32LE(48000, 28);
-      wav.writeUInt16LE(2, 32);
-      wav.writeUInt16LE(16, 34);
-      wav.write("data", 36);
-      wav.writeUInt32LE(pcm.length, 40);
-      pcm.copy(wav, 44);
+      const wav = encodeVoiceWav(pcm);
       this.audio.set(sessionId + "/" + details.turnId, { at: Date.now(), wav });
       let size = [...this.audio.values()].reduce(
         (sum, item) => sum + item.wav.length,
