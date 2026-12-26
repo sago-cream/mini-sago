@@ -83,7 +83,8 @@ test.skipIf(!extension)(
       expect(await submitLogin(page, credentials)).toBe("fixture-token");
       expect(submitted).toBe(true);
       expired = true;
-      await expect(submitLogin(page, credentials)).rejects.toMatchObject({
+      // The expired fixture never redirects. Only shorten that final URL wait.
+      await expect(submitLogin(page, credentials, 500)).rejects.toMatchObject({
         reason: "password_expired",
       });
     } finally {

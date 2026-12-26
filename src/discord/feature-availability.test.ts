@@ -203,25 +203,6 @@ describe("feature availability", () => {
     ).toBe(false);
   });
 
-  test("drops retired coding steering settings from persisted feature catalogues", async () => {
-    const { directory } = await store();
-    const file = join(directory, "legacy-steering.json");
-    const snapshot = defaultFeatureAvailability({});
-    await writeFile(
-      file,
-      JSON.stringify({
-        ...snapshot,
-        features: {
-          ...snapshot.features,
-          developer_steering: { defaultEnabled: false, rules: [] },
-        },
-      }),
-    );
-    expect(
-      new FeatureAvailabilityStore(file, {}).list().features,
-    ).not.toHaveProperty("developer_steering");
-  });
-
   test("migrates existing feature files without replacing saved CCXP decisions", async () => {
     const { directory } = await store();
     const file = join(directory, "legacy.json");
@@ -229,9 +210,16 @@ describe("feature availability", () => {
     const { ccxp_meetings, ...legacyFeatures } = snapshot.features;
     await writeFile(
       file,
-      JSON.stringify({ version: 1, features: legacyFeatures }),
+      JSON.stringify({
+        version: 1,
+        features: {
+          ...legacyFeatures,
+          unknown_feature: { defaultEnabled: true, rules: [] },
+        },
+      }),
     );
     const migrated = new FeatureAvailabilityStore(file, {});
+    expect(migrated.list().features).not.toHaveProperty("unknown_feature");
     expect(migrated.list().features.ccxp_meetings).toEqual(ccxp_meetings);
     expect(migrated.list().features.chatbot).toEqual(legacyFeatures.chatbot);
 
