@@ -232,7 +232,18 @@ export class FxLabStore {
     } = account;
     const history = this.db
       .query<{ day: string; nav: number }, []>(
-        `SELECT substr(datetime(at/1000,'unixepoch'),1,10) day,json_extract(record,'$.nav') nav,max(at) FROM fx_marks GROUP BY day ORDER BY day DESC LIMIT 7`,
+        // Seek to the last mark before each UTC midnight, skipping missing days.
+        `WITH RECURSIVE closes(at) AS (
+          SELECT max(at) FROM fx_marks
+          UNION ALL
+          SELECT (SELECT max(at) FROM fx_marks
+                  WHERE at < unixepoch(c.at/1000,'unixepoch','start of day') * 1000)
+          FROM closes c WHERE c.at IS NOT NULL
+          LIMIT 7
+        )
+        SELECT date(m.at/1000,'unixepoch') day, json_extract(m.record,'$.nav') nav
+        FROM closes c JOIN fx_marks m ON m.at = c.at
+        ORDER BY m.at DESC`,
       )
       .all()
       .map(({ day, nav }) => ({ day, nav }));

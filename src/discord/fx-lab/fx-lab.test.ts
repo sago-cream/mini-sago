@@ -650,6 +650,41 @@ test("feed excerpts use bounded plain text and only approved article links", () 
     releaseExcerpt(`<script><p>${paragraph}</p></script><p>${paragraph}</p>`),
   ).toBe(paragraph);
 });
+test("portfolio keeps the last mark of the seven latest observed UTC days across gaps", () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const start = Date.UTC(2025, 11, 25);
+    const mark = (at: number, nav: number) =>
+      store.mark({
+        at,
+        nav,
+        gross: 0,
+        peak: INITIAL_USD,
+        prices: currencyMap(() => 1),
+        account: {
+          ...demoSnapshot(),
+          nav,
+          observedAt: new Date(at).toISOString(),
+        },
+      });
+    expect(store.portfolio()).toBeUndefined();
+    const expected = [];
+    for (const day of [0, 1, 2, 5, 6, 7, 8, 12]) {
+      const at = start + day * DAY_MS;
+      mark(at, INITIAL_USD);
+      mark(at + DAY_MS - 1, INITIAL_USD - day);
+      mark(at + MINUTE, INITIAL_USD + 1);
+      expected.unshift({
+        day: new Date(at).toISOString().slice(0, 10),
+        nav: INITIAL_USD - day,
+      });
+      expect(store.portfolio()?.history).toEqual(expected.slice(0, 7));
+    }
+  } finally {
+    store.close();
+  }
+});
+
 test("memory keeps the entry thesis across holds and strips broker identifiers from chat and research", () => {
   const store = new FxLabStore(":memory:");
   try {
