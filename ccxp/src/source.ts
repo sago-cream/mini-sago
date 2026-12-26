@@ -81,6 +81,7 @@ export function meetingLink(
 export async function submitLogin(
   page: Page,
   credentials: { account: string; password: string },
+  redirectTimeoutMs = 15000,
 ) {
   await page.goto(CCXP_LOGIN, { waitUntil: "domcontentloaded" });
   // The pinned ccxpLite extension runs its bundled model locally.
@@ -106,7 +107,7 @@ export async function submitLogin(
       (url) =>
         url.pathname.endsWith("/select_entry.php") &&
         !!url.searchParams.get("ACIXSTORE"),
-      { timeout: 15000 },
+      { timeout: redirectTimeoutMs },
     );
   } catch {
     const text = await page.locator("body").innerText();

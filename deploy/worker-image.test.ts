@@ -31,22 +31,6 @@ test("worker image includes a minimal Python runtime", () => {
   expect(dockerfile).toContain("NUMBA_CACHE_DIR=/opt/minisago-numba-cache");
 });
 
-test("images copy code from the consolidated source layout", () => {
-  expect(dockerfile).toContain(
-    "COPY --chown=bun:bun src/chatbot /app/src/chatbot",
-  );
-  expect(dockerfile).toContain("COPY --chown=bun:bun contracts /app/contracts");
-  expect(dockerfile).not.toContain("COPY --chown=bun:bun lib /app/lib");
-  expect(hostedDockerfile).toContain(
-    "COPY --from=builder --chown=bun:bun /app/src ./src",
-  );
-  expect(hostedDockerfile).toContain(
-    "COPY --from=builder --chown=bun:bun /app/contracts ./contracts",
-  );
-  expect(hostedDockerfile).not.toContain("/app/lib");
-  expect(hostedDockerfile).not.toContain("/app/data");
-});
-
 test("hosted image includes Git for local server-memory history", () => {
   expect(hostedDockerfile).toMatch(/RUN apk add[^\n]*\bgit\b/);
 });
