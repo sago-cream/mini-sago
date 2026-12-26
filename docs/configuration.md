@@ -65,6 +65,7 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `GAMER_FORUM_*`                        | No        | Forum source, destination, schedule, reader, and state                 |
 | `LINK_READER_BASE_URL`                 | No        | Public page and Threads search reader (default `https://r.jina.ai/`)   |
 | `THREADS_SEARCH_READER_BASE_URL`       | No        | Legacy fallback when `LINK_READER_BASE_URL` is unset                   |
+| `CODEX_RESETS_*`                       | No        | Independent Codex Resets monitor and delivery checkpoints              |
 | `X_POST_*`                             | No        | X feed source, destination, polling interval, and state                |
 
 Custom status initially defaults to `mini.sagocream.com`. Once a status is saved,
@@ -346,6 +347,7 @@ Production state must live under `/app/state` on the persistent
 - `GITHUB_PR_THREAD_STATE_FILE`
 - `TOEFL_VOCAB_STATE_FILE`
 - `GAMER_FORUM_STATE_FILE`
+- `CODEX_RESETS_STATE_FILE`
 - `X_POST_STATE_FILE`
 - `MINISAGO_REMINDER_STATE_FILE`
 - `MINISAGO_GUILD_MEMORY_DIRECTORY`
@@ -416,6 +418,7 @@ one of the following `config` objects.
 | ------------------------------------------------------------------ | ---------------------------------- | ------------------------------------ |
 | `gamer_forum`                                                      | `{"checkTimes":["08:30","20:30"]}` | 1–24 unique HH:MM times              |
 | `toefl_vocab`                                                      | `{"dailyTime":"09:00"}`            | HH:MM in the configured timezone     |
+| `codex_resets`                                                     | `{"checkIntervalMs":60000}`        | 10,000–86,400,000 whole milliseconds |
 | `x_posts_primary`, `x_posts_thsottiaux`, `x_posts_hololive_dreams` | `{"checkIntervalMs":300000}`       | 10,000–86,400,000 whole milliseconds |
 
 Use `enable`, `disable` or `run_now` without extra fields. Disabling stops
@@ -435,6 +438,26 @@ TOEFL vocabulary checkpoints the daily payload and successful destinations in
 without repeating confirmed deliveries. A new day selects a new word. An
 ambiguous timeout or a crash between sending and checkpointing can still repeat
 an affected delivery.
+
+### Codex Resets
+
+Ask the owner to subscribe a member in a channel, for example 「在這個頻道幫 Daniel 訂閱 Codex 一般重置提醒」.
+For `codex_resets`, both subscription actions require `channelId` and `userId`.
+The bot resolves the guild and stores each recipient separately. Removing one
+recipient leaves the others in place. The original MiniSago guild starts with
+Daniel in the request channel. An explicitly empty subscription list stays empty.
+
+The job polls [Codex Resets](https://codex-resets.com/api/v1/status) every
+minute while subscribed. It mentions subscribers for regular scheduled and
+completed resets and for unexpired active watches with a regular or missing
+type. Watches are predictions. Banked events are skipped. The first successful
+check records the current completed reset silently and sends any qualifying
+schedule or watch. Subsequent checks track the three stages separately.
+X forwarding and digests have separate settings and delivery state.
+
+Set `CODEX_RESETS_DISABLED=true` to skip registration at startup.
+`CODEX_RESETS_STATE_FILE` defaults to `codex-resets.json` beside the service
+subscription file. Persist it across restarts to avoid repeating alerts.
 
 ## Discord sticker management
 

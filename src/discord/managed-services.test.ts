@@ -211,3 +211,29 @@ test("owner resolves a named room and subscribes silently only with delivery per
     api.read({ service: "fx_lab" }).services[0].destinations,
   ).toMatchObject([{ channelId, guildId: guild.id }]);
 });
+
+test("Codex subscriptions persist per user without changing X forwarding", async () => {
+  const { api, create } = setup();
+  const before = api.read({ service });
+  const input = {
+    service: "codex_resets",
+    action: "subscribe",
+    channelId,
+  } as const;
+  const first = "123456789012345679",
+    second = "123456789012345680";
+  await expect(api.configure(input)).rejects.toThrow("userId");
+  await expect(
+    api.configure({ ...input, service, userId: first }),
+  ).rejects.toThrow("userId");
+  for (const userId of [first, second, first])
+    await api.configure({ ...input, userId });
+  await api.configure({ ...input, userId: first, action: "unsubscribe" });
+  const reloaded = create().handlers(async () => channelId);
+  const rows = reloaded.read({ service: input.service }).services[0]
+    .destinations!;
+  expect(
+    rows.filter((d) => d.channelId === channelId).map((d) => d.userId),
+  ).toEqual([second]);
+  expect(reloaded.read({ service })).toEqual(before);
+});

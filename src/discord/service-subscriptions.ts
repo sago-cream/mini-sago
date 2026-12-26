@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { TARGET_GUILD_ID } from "./config";
 
 export const MANAGED_SERVICE_DEFINITIONS = {
+  codex_resets: "Codex Resets alerts",
   gamer_forum: "Gamer forum reposts",
   x_posts_primary: "Primary X account subscription",
   x_posts_thsottiaux: "@thsottiaux X subscription",
@@ -19,6 +20,7 @@ export type ManagedServiceId = keyof typeof MANAGED_SERVICE_DEFINITIONS;
 export type ServiceDestination = {
   guildId: string;
   channelId: string;
+  userId?: string;
 };
 export type ServiceSubscriptionSnapshot = {
   version: 1;
@@ -36,11 +38,13 @@ export type ServiceSubscriptionMutation =
       action: "subscribe";
       guildId: string;
       channelId: string;
+      userId?: string;
     }
   | {
       service: ManagedServiceId;
       action: "unsubscribe";
       channelId: string;
+      userId?: string;
     };
 export type ManagedServiceListing = {
   services: Array<{
@@ -79,6 +83,16 @@ export function defaultServiceSubscriptions(
   return {
     version: 1,
     services: {
+      codex_resets:
+        guildId === TARGET_GUILD_ID
+          ? [
+              {
+                guildId: TARGET_GUILD_ID,
+                channelId: "1527893157168283668",
+                userId: "927940363644194847",
+              },
+            ]
+          : [],
       gamer_forum: [
         {
           guildId,
@@ -137,7 +151,9 @@ function assertSnapshot(
       destinations.some(
         (destination) =>
           !DISCORD_SNOWFLAKE.test(destination.guildId) ||
-          !DISCORD_SNOWFLAKE.test(destination.channelId),
+          !DISCORD_SNOWFLAKE.test(destination.channelId) ||
+          (service === "codex_resets" &&
+            !DISCORD_SNOWFLAKE.test(destination.userId ?? "")),
       )
     ) {
       throw new Error(
@@ -248,9 +264,21 @@ export class ServiceSubscriptionStore {
       return Promise.reject(new Error("guildId must be a Discord ID."));
     }
 
+    if (
+      input.service === "codex_resets"
+        ? !DISCORD_SNOWFLAKE.test(input.userId ?? "")
+        : input.userId !== undefined
+    )
+      return Promise.reject(
+        new Error("Only Codex Resets subscriptions require a userId."),
+      );
+
     return this.update((next) => {
       const destinations = next.services[input.service].filter(
-        (destination) => destination.channelId !== input.channelId,
+        (destination) =>
+          destination.channelId !== input.channelId ||
+          (input.service === "codex_resets" &&
+            destination.userId !== input.userId),
       );
       if (input.action === "subscribe") {
         if (
@@ -264,6 +292,7 @@ export class ServiceSubscriptionStore {
         destinations.push({
           guildId: input.guildId,
           channelId: input.channelId,
+          ...(input.userId ? { userId: input.userId } : {}),
         });
       }
       destinations.sort((left, right) =>

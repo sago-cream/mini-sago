@@ -115,7 +115,7 @@ override guild rules. The managed service registry shares each job's
 running flag between manual and scheduled checks. The owner guard
 protects both service tools. A separate
 store serializes destination, schedule and enablement changes for Gamer Forum,
-X subscriptions and TOEFL. Jobs read destinations before delivery. X
+X subscriptions, Codex Resets and TOEFL. Codex Resets stores one row per guild, channel and user and checkpoints deliveries independently of X. Jobs read destinations before delivery. X
 services use instant reposts unless opted into daily digests; only Holodori is
 opted in by default. Digest monitors persist collected posts, request tool-free
 Traditional Chinese summaries through a dedicated worker job at the daily 21:00

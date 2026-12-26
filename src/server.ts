@@ -29,6 +29,7 @@ import {
 } from "./discord/jobs/github-pr-webhook";
 import { handleMediaAccessNotificationRequest } from "./discord/jobs/media-access-notifications";
 import { startToeflVocabScheduler } from "./discord/jobs/toefl-vocab";
+import { startCodexResetMonitor } from "./discord/jobs/codex-resets";
 import { startXPostMonitor } from "./discord/jobs/x-post-monitor";
 import {
   configureChatbotReminderScheduler,
@@ -168,6 +169,7 @@ startFxLab();
 startToeflVocabScheduler();
 startGamerForumMonitor();
 startXPostMonitor();
+startCodexResetMonitor();
 startCcxpAuthNotificationMonitor();
 
 console.log(`MiniSago listening on http://${server.hostname}:${server.port}`);
