@@ -348,34 +348,26 @@ describe("Gamer forum schedule", () => {
 });
 
 describe("parseGamerForumPosts", () => {
+  const expectedPosts = [
+    {
+      id: "15233",
+      floor: 116,
+      author: "Guistar (nerv911120)",
+      postedAt: "2026-07-05 20:11:06",
+      text: "比賽 禮品碼: Y4C7W9Z3T\n不可奉納的紫色隨機禮物 喵趣券 寶玉各 X1",
+      imageUrl: "https://truth.bahamut.com.tw/s01/202607/forum/36476/code.WEBP",
+      url: "https://forum.gamer.com.tw/Co.php?bsn=36476&sn=15233",
+    },
+  ];
+
   test("extracts post identity, text, author, date, and first image", () => {
-    expect(parseGamerForumPosts(sampleHtml, watchUrl)).toEqual([
-      {
-        id: "15233",
-        floor: 116,
-        author: "Guistar (nerv911120)",
-        postedAt: "2026-07-05 20:11:06",
-        text: "比賽 禮品碼: Y4C7W9Z3T\n不可奉納的紫色隨機禮物 喵趣券 寶玉各 X1",
-        imageUrl:
-          "https://truth.bahamut.com.tw/s01/202607/forum/36476/code.WEBP",
-        url: "https://forum.gamer.com.tw/Co.php?bsn=36476&sn=15233",
-      },
-    ]);
+    expect(parseGamerForumPosts(sampleHtml, watchUrl)).toEqual(expectedPosts);
   });
 
   test("extracts the same fields from the reader's Markdown response", () => {
-    expect(parseGamerForumMarkdownPosts(sampleMarkdown, watchUrl)).toEqual([
-      {
-        id: "15233",
-        floor: 116,
-        author: "Guistar (nerv911120)",
-        postedAt: "2026-07-05 20:11:06",
-        text: "比賽 禮品碼: Y4C7W9Z3T\n不可奉納的紫色隨機禮物 喵趣券 寶玉各 X1",
-        imageUrl:
-          "https://truth.bahamut.com.tw/s01/202607/forum/36476/code.WEBP",
-        url: "https://forum.gamer.com.tw/Co.php?bsn=36476&sn=15233",
-      },
-    ]);
+    expect(parseGamerForumMarkdownPosts(sampleMarkdown, watchUrl)).toEqual(
+      expectedPosts,
+    );
   });
 });
 

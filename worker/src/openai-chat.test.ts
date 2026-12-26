@@ -14,6 +14,25 @@ import OpenAI from "openai";
 import { runOpenAIChat } from "./openai-chat";
 import type { ChatbotMcpTraceCall } from "../../contracts/worker-contract";
 
+async function emptyMcpResponse(request: Request) {
+  if (request.method === "GET") return new Response(null, { status: 405 });
+  if (request.method === "DELETE") return new Response(null, { status: 200 });
+  const body = (await request.json()) as any;
+  if (body.id === undefined) return new Response(null, { status: 202 });
+  return Response.json({
+    jsonrpc: "2.0",
+    id: body.id,
+    result:
+      body.method === "initialize"
+        ? {
+            protocolVersion: "2025-03-26",
+            capabilities: { tools: {} },
+            serverInfo: { name: "host", version: "1" },
+          }
+        : { tools: [] },
+  });
+}
+
 const schema = {
   type: "object",
   additionalProperties: false,
@@ -150,23 +169,7 @@ test("shared Discord context reaches the actual worker model requests", async ()
       const path = new URL(request.url).pathname;
       if (path.startsWith("/media/"))
         return fileResponse(path.endsWith("forward-image"));
-      if (request.method === "GET") return new Response(null, { status: 405 });
-      if (request.method === "DELETE")
-        return new Response(null, { status: 200 });
-      const body = (await request.json()) as any;
-      if (body.id === undefined) return new Response(null, { status: 202 });
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id,
-        result:
-          body.method === "initialize"
-            ? {
-                protocolVersion: "2025-03-26",
-                capabilities: { tools: {} },
-                serverInfo: { name: "host", version: "1" },
-              }
-            : { tools: [] },
-      });
+      return emptyMcpResponse(request);
     },
   });
   const originalFetch = globalThis.fetch;
@@ -537,25 +540,7 @@ test("Mac file requests use the API and bounded filename tool, including final f
   await writeFile(path, "Requested file contents");
   const host = Bun.serve({
     port: 0,
-    async fetch(request) {
-      if (request.method === "GET") return new Response(null, { status: 405 });
-      if (request.method === "DELETE")
-        return new Response(null, { status: 200 });
-      const body = (await request.json()) as any;
-      if (body.id === undefined) return new Response(null, { status: 202 });
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id,
-        result:
-          body.method === "initialize"
-            ? {
-                protocolVersion: "2025-03-26",
-                capabilities: { tools: {} },
-                serverInfo: { name: "host", version: "1" },
-              }
-            : { tools: [] },
-      });
-    },
+    fetch: emptyMcpResponse,
   });
   const originalFetch = globalThis.fetch;
   const mockFetch = Object.assign(

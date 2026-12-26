@@ -187,10 +187,6 @@ async function download(url: string, signal?: AbortSignal) {
   );
 }
 
-function truncate(value: string, maximum = MAX_EXTRACTED_CHARACTERS) {
-  return value.slice(0, maximum);
-}
-
 async function extractPdf(bytes: Uint8Array, maximum: number) {
   const document = await getDocument({
     data: bytes,
@@ -217,7 +213,7 @@ async function extractPdf(bytes: Uint8Array, maximum: number) {
 
   const text = pages.join("\n");
   return {
-    text: truncate(text, maximum),
+    text: text.slice(0, maximum),
     truncated: pagesRead < document.numPages || text.length > maximum,
   };
 }
@@ -238,7 +234,7 @@ async function extractText(
   }
 
   const text = new TextDecoder().decode(bytes);
-  return { text: truncate(text, maximum), truncated: text.length > maximum };
+  return { text: text.slice(0, maximum), truncated: text.length > maximum };
 }
 
 function contentTypeExtension(contentType?: string) {

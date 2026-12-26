@@ -468,54 +468,60 @@ describe("guild expression tools", () => {
     });
   });
 
-  test("adds sticker media with multipart metadata", async () => {
-    let uploaded: FormData | undefined;
-    const result = await addGuildStickerFromMedia({
-      destinationGuild: "Target",
-      media: {
-        filename: "party-parrot.png",
-        contentType: "image/png",
-        bytes: new Uint8Array([1, 2, 3]),
-      },
-      description: "A parrot celebrates.",
-      tags: "🎉",
-      discordRequest: async (path, options) => {
-        if (path === "/users/@me/guilds") {
-          return [
-            {
-              id: "target",
-              name: "Target",
-              permissions: CREATE_EXPRESSIONS,
-            },
-          ] as never;
-        }
-        uploaded = options?.formData;
-        return {
-          id: "987654321098765432",
-          name: "party_parrot",
-          description: "A parrot celebrates.",
-          tags: "🎉",
-          format_type: 1,
-        } as never;
-      },
-    });
+  test.each([
+    ["party-parrot.png", "party_parrot"],
+    ["a".repeat(31) + ".png", "a".repeat(30)],
+  ])(
+    "adds sticker media with multipart metadata for %s",
+    async (filename, expectedName) => {
+      let uploaded: FormData | undefined;
+      const result = await addGuildStickerFromMedia({
+        destinationGuild: "Target",
+        media: {
+          filename,
+          contentType: "image/png",
+          bytes: new Uint8Array([1, 2, 3]),
+        },
+        description: "A parrot celebrates.",
+        tags: "🎉",
+        discordRequest: async (path, options) => {
+          if (path === "/users/@me/guilds") {
+            return [
+              {
+                id: "target",
+                name: "Target",
+                permissions: CREATE_EXPRESSIONS,
+              },
+            ] as never;
+          }
+          uploaded = options?.formData;
+          return {
+            id: "987654321098765432",
+            name: expectedName,
+            description: "A parrot celebrates.",
+            tags: "🎉",
+            format_type: 1,
+          } as never;
+        },
+      });
 
-    expect(result).toMatchObject({
-      kind: "sticker",
-      name: "party_parrot",
-      description: "A parrot celebrates.",
-      tags: "🎉",
-      formatType: 1,
-      guild: { id: "target", name: "Target" },
-    });
-    expect(uploaded?.get("name")).toBe("party_parrot");
-    expect(uploaded?.get("description")).toBe("A parrot celebrates.");
-    expect(uploaded?.get("tags")).toBe("🎉");
-    const file = uploaded?.get("file") as File;
-    expect(file.name).toBe("party-parrot.png");
-    expect(file.type).toBe("image/png");
-    expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
-  });
+      expect(result).toMatchObject({
+        kind: "sticker",
+        name: expectedName,
+        description: "A parrot celebrates.",
+        tags: "🎉",
+        formatType: 1,
+        guild: { id: "target", name: "Target" },
+      });
+      expect(uploaded?.get("name")).toBe(expectedName);
+      expect(uploaded?.get("description")).toBe("A parrot celebrates.");
+      expect(uploaded?.get("tags")).toBe("🎉");
+      const file = uploaded?.get("file") as File;
+      expect(file.name).toBe(filename);
+      expect(file.type).toBe("image/png");
+      expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
+    },
+  );
 
   test("renames an emoji by exact name", async () => {
     const requests: Array<{
