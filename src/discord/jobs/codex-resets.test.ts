@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deliverResetAlerts, resetAlerts } from "./codex-resets";
-import type { DiscordRequest } from "../api/request";
+import { createDiscordRequest, type DiscordRequest } from "../api/request";
 import {
   ServiceSubscriptionStore,
   defaultServiceSubscriptions,
@@ -158,6 +158,124 @@ test.each(["unsubscribe", "disable"])(
         action === "disable" ? users : users.slice(1, 76),
       );
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test.each(["mixed", "pause", "empty", "read failure", "exhausted", "lost ack"])(
+  "rate-limited reset delivery handles %s",
+  async (scenario) => {
+    const dir = await mkdtemp(join(tmpdir(), "reset-retry-"));
+    const fetchBefore = globalThis.fetch;
+    try {
+      const path = join(dir, "services.json");
+      const state = join(dir, "state.json");
+      const room = {
+        guildId: "100000000000000001",
+        channelId: "200000000000000001",
+      };
+      const users = Array.from(
+        { length: scenario === "mixed" ? 77 : 2 },
+        (_, i) => String(300000000000000000n + BigInt(i)),
+      );
+      await writeFile(
+        path,
+        JSON.stringify({
+          version: 1,
+          services: {
+            codex_resets: users.map((userId) => ({ ...room, userId })),
+          },
+        }),
+      );
+      const store = new ServiceSubscriptionStore(path, {});
+      const change = (userId: string, action: "subscribe" | "unsubscribe") =>
+        store.configure({ service: "codex_resets", ...room, action, userId });
+      const attempts: string[][] = [];
+      let resumed = false;
+      const request = createDiscordRequest("", (event) => {
+        if (
+          scenario === "read failure" &&
+          event.name === "http.rate_limit_wait" &&
+          event.phase === "end"
+        )
+          store.enabled = () => {
+            throw Error("unavailable");
+          };
+      });
+      globalThis.fetch = (async (_, init) => {
+        if (init?.method === "GET")
+          return Response.json({ guild_id: room.guildId });
+        const { content, allowed_mentions } = JSON.parse(String(init?.body));
+        const ids = [...content.matchAll(/<@(\d+)>/g)].map((m) => m[1]);
+        expect(allowed_mentions).toEqual({ parse: [], users: ids });
+        attempts.push(allowed_mentions.users);
+        if (!resumed) {
+          if (attempts.length === 1) {
+            if (scenario === "pause")
+              await store.setControl("codex_resets", { enabled: false });
+            if (scenario === "empty")
+              for (const user of users) await change(user, "unsubscribe");
+            if (scenario === "mixed") await change(users[0]!, "unsubscribe");
+          }
+          if (scenario === "mixed" && attempts.length === 2) {
+            await change(users[0]!, "subscribe");
+            await change(users[1]!, "unsubscribe");
+            await change(users[76]!, "unsubscribe");
+          }
+          if (
+            scenario === "exhausted" ||
+            attempts.length <= (scenario === "mixed" ? 2 : 1)
+          )
+            return Response.json({ retry_after: 0 }, { status: 429 });
+          if (scenario === "lost ack") throw Error("lost response");
+        }
+        return new Response(null, { status: 204 });
+      }) as typeof fetch;
+      const run = (source: ServiceSubscriptionStore) =>
+        deliverResetAlerts(
+          { ...data, active_watch: null },
+          source,
+          state,
+          request,
+        );
+      if (["read failure", "exhausted", "lost ack"].includes(scenario))
+        await expect(run(store)).rejects.toThrow(AggregateError);
+      else await run(store);
+      if (scenario === "mixed") {
+        expect(attempts).toEqual([
+          users.slice(0, 75),
+          users.slice(1, 75),
+          [users[0], ...users.slice(2, 75)],
+          [users[75]],
+        ]);
+      } else {
+        const count =
+          scenario === "exhausted" ? 4 : scenario === "lost ack" ? 2 : 1;
+        expect(attempts).toEqual(Array(count).fill(users));
+      }
+      // Restore membership and restart. Only successful recipients have receipts.
+      resumed = true;
+      attempts.length = 0;
+      const restarted = new ServiceSubscriptionStore(path, {});
+      if (scenario === "pause")
+        await restarted.setControl("codex_resets", { enabled: true });
+      if (scenario === "empty" || scenario === "mixed")
+        for (const user of scenario === "mixed"
+          ? [users[1]!, users[76]!]
+          : users)
+          await restarted.configure({
+            service: "codex_resets",
+            ...room,
+            userId: user,
+            action: "subscribe",
+          });
+      await run(restarted);
+      expect(attempts).toEqual(
+        scenario === "mixed" ? [[users[1], users[76]]] : [users],
+      );
+    } finally {
+      globalThis.fetch = fetchBefore;
       await rm(dir, { recursive: true, force: true });
     }
   },

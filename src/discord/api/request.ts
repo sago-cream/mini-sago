@@ -10,6 +10,8 @@ export type DiscordRequest = <T>(
     method?: string;
     body?: unknown;
     formData?: FormData;
+    /** Rebuild JSON after a 429 wait. Throw to stop before resubmission. */
+    retryJsonBody?: () => Record<string, unknown>;
     authenticated?: boolean;
   },
 ) => Promise<T>;
@@ -56,6 +58,10 @@ export function createDiscordRequest(
           signal,
         }),
       );
+      if (options.retryJsonBody && !options.formData) {
+        signal.throwIfAborted();
+        options = { ...options, body: options.retryJsonBody() };
+      }
       return discordRequest<T>(path, options, retries - 1, signal);
     }
     if (!response.ok) {
