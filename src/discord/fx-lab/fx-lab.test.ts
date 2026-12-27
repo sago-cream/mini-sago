@@ -1,3 +1,4 @@
+import { MarketClosedError } from "./cli-market";
 import { calendar, releases, releaseExcerpt } from "./macro";
 import { changes, MINUTE, formatReview, formatRisk } from "./intraday";
 import { describe, expect, test } from "bun:test";
@@ -989,5 +990,45 @@ test("FX notes and announcements commit only with successful reviews and survive
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("market closure and account errors have independent daily notices and retry safely", async () => {
+  const store = new FxLabStore(":memory:");
+  const messages: string[] = [];
+  let retries = 0;
+  try {
+    for (const error of [
+      new MarketClosedError(),
+      new MarketClosedError(),
+      new Error("unavailable"),
+    ]) {
+      await runFxCycle({
+        store,
+        broker: {
+          ...mockBroker(store),
+          observe: async () => {
+            throw error;
+          },
+        },
+        destinations: () => [{ guildId: "g", channelId: "c" }],
+        now: () => observed("2026-06-25"),
+        backoff: () => {
+          retries++;
+        },
+        fetchHistory: async () => history("2026-06-25"),
+        propose: async () => buy,
+        deliver: async (_, message) => {
+          messages.push(message);
+        },
+      });
+    }
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("休市");
+    expect(messages[1]).not.toContain("休市");
+    expect(retries).toBe(3);
+    expect(store.latest()).toBeFalsy();
+  } finally {
+    store.close();
   }
 });

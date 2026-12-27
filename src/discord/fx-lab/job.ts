@@ -1,3 +1,4 @@
+import { MarketClosedError } from "./cli-market";
 import {
   changes,
   cycleKey,
@@ -303,10 +304,19 @@ export async function runFxCycle(deps: Dependencies) {
   let observation;
   try {
     observation = await broker.observe();
-  } catch {
+  } catch (error) {
+    if (error instanceof MarketClosedError) {
+      await fanOut(
+        "market-closed:" + now().toISOString().slice(0, 10),
+        "券商回報休市中，我先暫停看盤和下單，等開市並確認最新報價後再繼續。",
+      );
+      console.info("FX Lab market closed. Will retry automatically.");
+      deps.backoff?.();
+      return;
+    }
     await fanOut(
       "practice-unavailable:" + now().toISOString().slice(0, 10),
-      "我還沒辦法確認模擬帳戶和最新報價，可能是休市了。等兩邊都確認好了，我再繼續看盤，這段時間先不下單。",
+      "我還沒辦法確認模擬帳戶和最新報價。等兩邊都確認好了，我再繼續看盤，這段時間先不下單。",
     );
     console.warn("FX Lab practice account preflight failed.");
     deps.backoff?.();

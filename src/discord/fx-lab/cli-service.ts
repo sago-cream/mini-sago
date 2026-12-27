@@ -1,3 +1,4 @@
+import { MarketClosedError } from "./cli-market";
 import { chmodSync } from "node:fs";
 import {
   cliRequest,
@@ -31,6 +32,13 @@ function serveCli(socket: string, id: CliIdentity) {
         operation = input.op;
         return Response.json(await operate(id, input));
       } catch (error) {
+        if (error instanceof MarketClosedError && operation === "snapshot") {
+          console.info("FX Lab CLI market closed.");
+          return new Response(null, {
+            status: 503,
+            headers: { "x-fx-status": "market-closed" },
+          });
+        }
         const category =
           error instanceof Error &&
           [
@@ -69,6 +77,12 @@ export function cliClient(socket: string, id = identity()) {
     });
     if (response.status === 409 && request.op === "submit")
       return { submitted: false };
+    if (
+      request.op === "snapshot" &&
+      response.status === 503 &&
+      response.headers.get("x-fx-status") === "market-closed"
+    )
+      throw new MarketClosedError();
     if (!response.ok) throw Error("FX Lab CLI unavailable");
     return response.json();
   });
