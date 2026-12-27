@@ -4,15 +4,16 @@ export function scoreOpenAI(
   content: string,
   expectedRoute: "chat" | "mac" | "oracle",
   availableRepositories: string[] | undefined,
-  expectedRepository: string | undefined,
+  expectedRepository: string | null | undefined,
 ) {
   const decision = parseExecutionRoute(content, availableRepositories);
   const rawDecision = JSON.parse(content);
-  // The parser drops both unknown names and null. Only explicit null
-  // satisfies the worker prompt when no repositories were advertised.
+  // An explicit null expectation means no advertised project matches.
+  // The parser also drops unknown names, so check the raw response.
   const repositoryCorrect = expectedRepository
     ? decision.repository === expectedRepository
-    : !availableRepositories?.length && rawDecision?.repository === null;
+    : (expectedRepository === null || !availableRepositories?.length) &&
+      rawDecision?.repository === null;
   return {
     decision,
     rawDecision,
