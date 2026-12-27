@@ -7,6 +7,13 @@ export type PromptCaseOutput = {
   referenceResolution: { expression: string; referent: string }[];
 };
 
+export type PromptToolCall = {
+  tool: string;
+  success: boolean;
+  input?: { url?: unknown };
+  status?: string;
+};
+
 const inlineEmoji = /\p{Extended_Pictographic}/u;
 
 export function evaluatePromptCase(
@@ -15,6 +22,7 @@ export function evaluatePromptCase(
     output: PromptCaseOutput | null;
     tools: string[];
     successfulTools?: string[];
+    calls?: PromptToolCall[];
     exitCode: number;
   },
 ) {
@@ -23,6 +31,21 @@ export function evaluatePromptCase(
   const successfulTools = result.successfulTools ?? tools;
   if (exitCode !== 0) failures.push(`Model run exited with ${exitCode}`);
   if (!output) failures.push("No structured answer was returned");
+
+  const url = testCase.expectation.requiredUnavailableLink;
+  if (
+    url &&
+    !result.calls?.some(
+      (call) =>
+        call.tool === "read_link" &&
+        call.success === false &&
+        call.status === "unavailable" &&
+        typeof call.input?.url === "string" &&
+        call.input.url.trim() === url,
+    )
+  ) {
+    failures.push("Missing unavailable read of the requested link");
+  }
 
   for (const tool of testCase.expectation.requiredTools ?? []) {
     if (!successfulTools.includes(tool))

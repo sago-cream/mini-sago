@@ -11,7 +11,7 @@ import {
 } from "../prompts";
 import { PROMPT_CASES, type PromptCase } from "./cases";
 import { startPromptEvalHost } from "./mock-mcp";
-import { evaluatePromptCase } from "./evaluate";
+import { evaluatePromptCase, type PromptToolCall } from "./evaluate";
 import { ROUTE_CASES, evaluateRoute } from "./routes";
 import { parseArgs } from "node:util";
 
@@ -101,7 +101,7 @@ async function run(
     const calls = (await readFile(log, "utf8"))
       .split("\n")
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as { tool: string; success: boolean });
+      .map((line) => JSON.parse(line) as PromptToolCall);
     const tools = calls.map((c) => c.tool);
     const successfulTools = calls.filter((c) => c.success).map((c) => c.tool);
     const failures =
@@ -111,6 +111,7 @@ async function run(
             output,
             tools,
             successfulTools,
+            calls,
             exitCode: 0,
           });
     return {

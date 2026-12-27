@@ -22,8 +22,14 @@ export type PromptEvalContext = {
   channels?: Array<{ name: string; id: string }>;
 };
 
-function record(path: string, tool: string, input: unknown, success = true) {
-  appendFileSync(path, `${JSON.stringify({ tool, input, success })}\n`);
+function record(
+  path: string,
+  tool: string,
+  input: unknown,
+  success = true,
+  status?: string,
+) {
+  appendFileSync(path, `${JSON.stringify({ tool, input, success, status })}\n`);
 }
 
 export function startPromptEvalHost(
@@ -140,6 +146,9 @@ export function startPromptEvalHost(
               (status === "awaiting_confirmation" &&
                 result.structuredContent.replyDelivered === true)),
           ),
+          message.params.name === "read_link" && !result?.isError
+            ? status
+            : undefined,
         );
       }
       return response;

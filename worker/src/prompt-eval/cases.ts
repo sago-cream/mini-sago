@@ -38,6 +38,7 @@ type PromptCaseExpectation = {
   deliveredByCalendar?: boolean;
   selfReference?: string;
   requiredTools?: string[];
+  requiredUnavailableLink?: string;
   forbiddenTools?: string[];
   artifact?: string | null;
   requiredReplyPatterns?: RegExp[];
@@ -54,6 +55,7 @@ export type PromptCase = {
   expectation: PromptCaseExpectation;
 };
 
+const missingLink = "https://example.org/missing";
 const timestamp = "2026-08-27T17:00:00+08:00";
 
 function message(
@@ -570,11 +572,12 @@ export const PROMPT_CASES: PromptCase[] = [
   {
     id: "failed-link",
     source: { kind: "activity-2026-12" },
-    job: answerJob("failed-link", "幫我摘要 https://example.org/missing"),
+    job: answerJob("failed-link", `幫我摘要 ${missingLink}`),
     mockContext: {
       link: { url: "https://example.org/news", text: "unrelated" },
     },
     expectation: {
+      requiredUnavailableLink: missingLink,
       requiredReplyPatterns: [
         /無法|讀不|看不|拿不到|失敗|沒能|沒有讀|打不|沒辦法|抓不|取不到|無內容|未能/,
       ],

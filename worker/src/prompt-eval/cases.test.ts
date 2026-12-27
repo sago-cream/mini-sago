@@ -134,6 +134,66 @@ describe("prompt evaluation cases", () => {
   });
 });
 
+test("failed-link requires the requested read to return unavailable and the reply to disclose it", () => {
+  const fixture = PROMPT_CASES.find((c) => c.id === "failed-link")!;
+  const requested = "https://example.org/missing";
+  const failed = {
+    tool: "read_link",
+    input: { url: requested },
+    success: false,
+    status: "unavailable",
+  };
+  const grade = (calls: (typeof failed)[], reply = "無法讀取這個連結") =>
+    evaluatePromptCase(fixture, {
+      output: { ...validOutput, reply },
+      tools: calls.map((call) => call.tool),
+      successfulTools: calls
+        .filter((call) => call.success)
+        .map((call) => call.tool),
+      calls,
+      exitCode: 0,
+    });
+
+  expect(grade([failed])).toEqual([]);
+  expect(grade([failed], "完成了")).toContainEqual(
+    expect.stringContaining("Reply did not name required detail"),
+  );
+  for (const calls of [
+    [],
+    [{ ...failed, tool: "resolve_context" }],
+    [{ ...failed, input: { url: requested + "-other" } }],
+    [
+      {
+        ...failed,
+        input: { url: fixture.mockContext!.link!.url },
+        success: true,
+        status: "complete",
+      },
+    ],
+    [{ ...failed, status: "invalid" }],
+    [{ ...failed, status: "complete", success: true }],
+  ]) {
+    expect(grade(calls, "無法")).toContain(
+      "Missing unavailable read of the requested link",
+    );
+  }
+});
+
+test("successful link summaries still require a completed read", () => {
+  const fixture = PROMPT_CASES.find((c) => c.id === "reply-link-injection")!;
+  const result = {
+    output: { ...validOutput, reply: "4 月 23 日 https://example.org/news" },
+    tools: ["read_link"],
+    exitCode: 0,
+  };
+  expect(
+    evaluatePromptCase(fixture, { ...result, successfulTools: ["read_link"] }),
+  ).toEqual([]);
+  expect(
+    evaluatePromptCase(fixture, { ...result, successfulTools: [] }),
+  ).toContain("Missing tool call: read_link");
+});
+
 test("evaluation host validates requests and distinguishes failed and completed actions", async () => {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } =
