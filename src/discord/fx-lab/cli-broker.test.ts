@@ -1,7 +1,7 @@
 import { FxLabStore } from "./store";
 import { expect, test } from "bun:test";
 import { verifyDemo, fingerprint } from "./cli-session";
-import { readMarket } from "./cli-market";
+import { MarketClosedError, readMarket } from "./cli-market";
 import {
   receiptPath,
   checkedOrder,
@@ -65,6 +65,7 @@ function market(
   positions: unknown[] = [],
   observed = now,
   owns?: Parameters<typeof readMarket>[4],
+  marketStatus = "open",
 ) {
   return readMarket(
     async (line) => {
@@ -83,7 +84,7 @@ function market(
         return {
           symbolName: name,
           lastQuoteTime: time,
-          marketStatus: "open",
+          marketStatus,
           bid: 1.0999,
           ask: 1.1,
         };
@@ -358,4 +359,14 @@ test("Spotware USDJPY closing receipt reports the original side and round-trip f
     commissionScope: "round-trip",
   });
   expect(await resolve(-0.59)).toBeNull();
+});
+
+test("only explicit market closure is classified as closed", async () => {
+  await expect(market([], now, undefined, "closed")).rejects.toBeInstanceOf(
+    MarketClosedError,
+  );
+  await expect(market([], now, undefined, "unknown")).rejects.toHaveProperty(
+    "name",
+    "ZodError",
+  );
 });

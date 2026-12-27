@@ -9,6 +9,12 @@ or funding API. cTrader broker demos model margin instruments; the host
 restricts gross foreign-currency exposure to well below virtual equity and
 does not open net short foreign-currency positions.
 
+When the cTrader CLI explicitly reports a closed market, MiniSago posts a
+closure notice and retries automatically at intervals of up to 15 minutes.
+Account and quote verification failures have a separate notice. Each notice
+is limited to once per room per UTC day. Both conditions pause new decisions
+and orders until account checks and fresh quotes pass.
+
 ## Set up a shared room
 
 1. In each participating server, create or choose one ordinary public text channel
