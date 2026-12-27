@@ -106,21 +106,21 @@ describe("prompt plan", () => {
   });
 
   test("loads only the language reference needed by the context", () => {
-    const english = buildPromptPlan(baseJob, [], []);
-    const chinese = buildPromptPlan(
-      { ...baseJob, request: "大家說不揪是什麼意思" },
-      [],
-      [],
-    );
+    const instructions = (request: string) =>
+      buildPromptPlan({ ...baseJob, request }, [], []).developerInstructions;
 
-    expect(english.developerInstructions).not.toContain("各各=各付各的");
-    expect(chinese.developerInstructions.length).toBeGreaterThan(
-      english.developerInstructions.length,
-    );
-    expect(
-      buildPromptPlan({ ...baseJob, request: "你好" }, [], [])
-        .developerInstructions,
-    ).toBe(english.developerInstructions);
+    const plain = instructions(baseJob.request);
+    expect(instructions("你好")).toBe(plain);
+    expect(plain).not.toContain("各付各的");
+    expect(plain).not.toContain("invite or gather");
+
+    const invitation = instructions("大家說不揪是什麼意思");
+    expect(invitation).toContain("invite or gather");
+    expect(invitation).not.toContain("各付各的");
+
+    const splitBill = instructions("大家說各各是什麼意思");
+    expect(splitBill).toContain("各付各的");
+    expect(splitBill).not.toContain("invite or gather");
   });
 
   test("supplies addressing metadata for both reply languages", () => {
