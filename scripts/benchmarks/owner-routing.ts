@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { jevRequest, parseJevResponse } from "../../src/chatbot/jev-routing";
 
 import { supplementalCapabilities } from "../../src/chatbot/chatbot";
-import { parseExecutionRoute } from "../../src/chatbot/chatbot-routing";
+import { scoreOpenAI } from "./owner-routing-score";
 import { registerChatbotMcpSession } from "../../src/chatbot/mcp";
 import type { ExecutionRouteJob } from "../../contracts/worker-contract";
 import { OWNER_ROUTER_PROFILE, runCodexJob } from "../../worker/src/codex";
@@ -212,18 +212,12 @@ async function main() {
         };
       } else {
         const response = await runCodexJob(job, config);
-        const decision = parseExecutionRoute(
+        result = scoreOpenAI(
           response.content,
-          config.githubRepositories,
+          test.expectedRoute,
+          job.availableRepositories,
+          job.chatbotRepository,
         );
-        result = {
-          decision,
-          rawDecision: JSON.parse(response.content),
-          correct:
-            decision.route === test.expectedRoute &&
-            (decision.route !== "oracle" ||
-              decision.repository === config.chatbotRepository),
-        };
       }
       const record = {
         ...test,
