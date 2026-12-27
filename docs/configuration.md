@@ -445,9 +445,10 @@ Ask the owner to subscribe a member in a channel, for example 「在這個頻道
 For `codex_resets`, both subscription actions require `channelId` and `userId`.
 The bot resolves the guild and stores each recipient separately. Removing one
 recipient leaves the others in place. The monitor rechecks saved subscriptions
-and the service switch before sending each batch of up to 75 mentions. Removing
-a recipient or pausing the service cannot recall a request already submitted
-to the Discord client, including any rate-limit retries.
+and the service switch before sending each batch of up to 75 mentions. If
+Discord rejects a batch with HTTP 429, the monitor waits and retries only
+recipients from that batch who are still subscribed. It skips the retry if
+paused or no recipients remain. It cannot recall an in-flight or accepted message.
 The original MiniSago guild starts with
 Daniel in the request channel. An explicitly empty subscription list stays empty.
 

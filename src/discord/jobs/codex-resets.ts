@@ -58,6 +58,8 @@ export function resetAlerts(data: unknown, now = Date.now()) {
   return alerts;
 }
 
+class ResetBatchSkipped extends Error {}
+
 export async function deliverResetAlerts(
   data: unknown,
   store: ServiceSubscriptionStore,
@@ -93,6 +95,17 @@ export async function deliverResetAlerts(
   for (const [room, users] of rooms) {
     if (!store.enabled("codex_resets")) break;
     const [guildId, channelId] = room.split(":");
+    const eligible = (ids: string[]) => {
+      if (revision !== store.revision) {
+        current = new Set(
+          store
+            .destinations("codex_resets")
+            .map((d) => `${d.guildId}:${d.channelId}:${d.userId}`),
+        );
+        revision = store.revision;
+      }
+      return ids.filter((id) => !current || current.has(`${room}:${id}`));
+    };
     try {
       let verified = false;
       for (const alert of alerts) {
@@ -109,27 +122,31 @@ export async function deliverResetAlerts(
           verified = true;
         }
         for (let i = 0; i < pending.length; i += 75) {
-          // A subscription edit can commit during verification or a prior send.
           if (!store.enabled("codex_resets")) break;
-          if (revision !== store.revision) {
-            revision = store.revision;
-            current = new Set(
-              store
-                .destinations("codex_resets")
-                .map((d) => `${d.guildId}:${d.channelId}:${d.userId}`),
-            );
-          }
-          const batch = pending
-            .slice(i, i + 75)
-            .filter((id) => !current || current.has(`${room}:${id}`));
-          if (!batch.length) continue;
-          await request(`/channels/${channelId}/messages`, {
-            method: "POST",
-            body: {
-              content: `${batch.map((id) => `<@${id}>`).join(" ")} ${alert.message} <https://codex-resets.com/>`,
-              allowed_mentions: { parse: [], users: batch },
-            },
+          const original = eligible(pending.slice(i, i + 75));
+          if (!original.length) continue;
+          let batch = original;
+          const body = () => ({
+            content: `${batch.map((id) => `<@${id}>`).join(" ")} ${alert.message} <https://codex-resets.com/>`,
+            allowed_mentions: { parse: [], users: batch },
           });
+          try {
+            await request(`/channels/${channelId}/messages`, {
+              method: "POST",
+              body: body(),
+              retryJsonBody: () => {
+                if (!store.enabled("codex_resets"))
+                  throw new ResetBatchSkipped();
+                // A removed recipient may rejoin during a later backoff.
+                batch = eligible(original);
+                if (!batch.length) throw new ResetBatchSkipped();
+                return body();
+              },
+            });
+          } catch (error) {
+            if (error instanceof ResetBatchSkipped) continue;
+            throw error;
+          }
           for (const id of batch) {
             const key = `${room}:${id}`;
             state[key] = [...state[key], alert.key].slice(-100);
