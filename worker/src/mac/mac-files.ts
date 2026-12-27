@@ -100,6 +100,7 @@ export class MacFileSearch {
         ) {
           continue;
         }
+        if (matches.some((match) => match.path === path)) continue;
         const info = await stat(path);
         matches.push({
           path,

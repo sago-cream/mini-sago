@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,6 +40,34 @@ describe("Mac file search", () => {
       size: 4,
     });
     expect(matches[0]!.path).toEndWith("/Trips/Kyushu plan.pdf");
+  });
+
+  test("counts each path once before limiting results from overlapping roots", async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "minisago-file-search-")),
+    );
+    temporaryRoots.push(root);
+    const first = join(root, "a");
+    const second = join(root, "b");
+    for (const directory of [first, second]) {
+      await mkdir(directory);
+      await writeFile(join(directory, "notes.txt"), "notes");
+    }
+    const search = await MacFileSearch.create([root, first]);
+    const query = "notes";
+    const matches = await search.search({ query, limit: 2 });
+    expect(matches.map((match) => match.path)).toEqual([
+      join(first, "notes.txt"),
+      join(second, "notes.txt"),
+    ]);
+    expect(await search.search({ query })).toEqual(matches);
+    expect(await search.search({ query, root: first })).toEqual([matches[0]]);
+    await expect(search.search({ query, root: second })).rejects.toThrow(
+      "not allowed",
+    );
+
+    const disjoint = await MacFileSearch.create([second, first]);
+    expect(await disjoint.search({ query })).toEqual([matches[1], matches[0]]);
   });
 
   test("skips hidden entries and symlinks", async () => {
