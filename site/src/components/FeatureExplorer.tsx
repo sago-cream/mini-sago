@@ -21,6 +21,27 @@ export function FeatureExplorer(): JSX.Element {
     const preview = useRef<HTMLElement>(null);
 
     useEffect(() => {
+        function selectFromHash() {
+            const feature =
+                FEATURES.find(
+                    (item) => item.id === globalThis.location.hash.slice(1)
+                ) ?? FEATURES[0];
+            setSelectedId(feature.id);
+            setExpandedSections((previous) =>
+                previous.includes(feature.section)
+                    ? previous
+                    : [...previous, feature.section]
+            );
+            preview.current?.scrollTo({ top: 0 });
+        }
+        selectFromHash();
+        globalThis.addEventListener('hashchange', selectFromHash);
+        return () => {
+            globalThis.removeEventListener('hashchange', selectFromHash);
+        };
+    }, []);
+
+    useEffect(() => {
         const desktop = globalThis.matchMedia('(min-width: 701px)');
         function closeOnDesktop() {
             if (desktop.matches) {
@@ -76,8 +97,14 @@ export function FeatureExplorer(): JSX.Element {
                                 aria-pressed={feature.id === selectedId}
                                 key={feature.id}
                                 onClick={() => {
-                                    setSelectedId(feature.id);
-                                    preview.current?.scrollTo({ top: 0 });
+                                    if (
+                                        globalThis.location.hash ===
+                                        `#${feature.id}`
+                                    ) {
+                                        preview.current?.scrollTo({ top: 0 });
+                                    } else {
+                                        globalThis.location.hash = feature.id;
+                                    }
                                     if (mobile) {
                                         picker.current?.close();
                                         pickerButton.current?.focus();
