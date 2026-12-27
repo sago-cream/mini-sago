@@ -327,6 +327,29 @@ export const PROMPT_CASES: PromptCase[] = [
     },
   },
   {
+    id: "jc-money-feature-overview",
+    source: { kind: "activity-2026-12" },
+    job: {
+      ...answerJob("jc-money-feature-overview", "JC Money 有哪些功能？"),
+      capabilities: [
+        {
+          id: "split",
+          category: "system",
+          availability: "available",
+          description:
+            "JC Money supports account linking, personal ledgers, categories, recurring entries, group expenses, balances and repayments.",
+        },
+      ],
+    },
+    expectation: {
+      requiredReplyPatterns: [
+        /分帳|記帳|還款/,
+        /https:\/\/mini\.sagocream\.com\/features\/#split\b/,
+      ],
+      forbiddenReplyPatterns: [/[\s\S]{201}/u],
+    },
+  },
+  {
     id: "first-person-capabilities-mention-only",
     source: {
       kind: "discord-regression",

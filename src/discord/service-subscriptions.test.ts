@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -60,6 +67,38 @@ describe("service subscriptions", () => {
       guildId: "523456789012345678",
       channelId: "623456789012345678",
     });
+  });
+
+  test("a failed subscription save stays invisible and the next edit survives restart", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "minisago-services-"));
+    try {
+      const path = join(directory, "subscriptions.json");
+      const store = new ServiceSubscriptionStore(path, {});
+      const before = store.list();
+      // A directory at the file path prevents the final rename even as root.
+      await mkdir(path);
+      const destination = {
+        guildId: "123456789012345678",
+        channelId: "223456789012345678",
+      };
+      const subscribe = () =>
+        store.configure({
+          service: "fx_lab",
+          action: "subscribe",
+          ...destination,
+        });
+      await expect(subscribe()).rejects.toThrow();
+      expect(store.list()).toEqual(before);
+
+      await rmdir(path);
+      await store.setControl("gamer_forum", { enabled: false });
+      const reloaded = new ServiceSubscriptionStore(path, {});
+      expect(reloaded.enabled("gamer_forum")).toBe(false);
+      expect(reloaded.list().services).toEqual(before.services);
+      expect(await subscribe()).toEqual([destination]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   test("adds new managed services to an existing subscription file", async () => {

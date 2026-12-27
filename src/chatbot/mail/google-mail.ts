@@ -160,6 +160,7 @@ export function createGoogleMailClient(
     async call(
       name: MailToolName,
       raw: unknown,
+      beforeRelease?: () => Promise<boolean>,
     ): Promise<Record<string, unknown>> {
       if (!(await allowed())) return { status: "forbidden" };
       const input = mailSchemas[name].parse(raw);
@@ -197,9 +198,14 @@ export function createGoogleMailClient(
             error: "Paginate one mailbox by its exact account.",
           };
         const results: Record<string, unknown>[] = [];
+        const grants = new Map<
+          number,
+          { email: string; isCurrent: () => boolean }
+        >();
         for (const email of accounts) {
-          const credential = store.credential(email);
-          if (!credential) {
+          const grant = store.grant(email);
+          const credential = grant?.credential;
+          if (!grant || !credential) {
             results.push({ account: email, status: "not_connected" });
             continue;
           }
@@ -247,8 +253,7 @@ export function createGoogleMailClient(
             const stillConnected = async () =>
               (await allowed()) &&
               mailSettings(env)?.accounts.includes(email) &&
-              store!.credential(email)?.refreshToken ===
-                credential.refreshToken;
+              grant.isCurrent();
             if (!(await stillConnected()))
               throw new Error("Mailbox access was removed.");
             if (name === "search_mail") {
@@ -328,6 +333,10 @@ export function createGoogleMailClient(
                 untrustedContent: true,
               });
             }
+            grants.set(results.length - 1, {
+              email,
+              isCurrent: grant.isCurrent,
+            });
           } catch {
             results.push({
               account: email,
@@ -338,6 +347,20 @@ export function createGoogleMailClient(
           }
         }
         if (!(await allowed())) return { status: "forbidden" };
+        if (beforeRelease && !(await beforeRelease()))
+          return { status: "forbidden" };
+        // Other mailboxes and role lookups can outlive an earlier grant.
+        const current = mailSettings(env);
+        for (const [index, { email, isCurrent }] of grants) {
+          if (
+            current?.storePath !== settings.storePath ||
+            current.clientId !== settings.clientId ||
+            current.encryptionKey !== settings.encryptionKey ||
+            !current.accounts.includes(email) ||
+            !isCurrent()
+          )
+            results[index] = { account: email, status: "unavailable" };
+        }
         return {
           status: results.every((result) => result.status === "complete")
             ? "complete"

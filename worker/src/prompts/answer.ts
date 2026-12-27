@@ -2,7 +2,7 @@ import type { AnswerJob } from "../../../contracts/worker-contract";
 import { CHATBOT_REACTION_MAX_CHARACTERS } from "../../../contracts/answer-contract";
 import { taiwaneseLanguageReference } from "./language";
 
-export const PROMPT_VERSION = 76;
+export const PROMPT_VERSION = 77;
 
 export const VOICE_ANSWER_OUTPUT_SCHEMA = {
   type: "object",
@@ -118,6 +118,8 @@ const ARTIFACT_INSTRUCTIONS = `Use generate_image for AI generation or editing, 
 
 const CAPABILITY_INSTRUCTIONS = `Use available_capabilities_json for feature questions. Respect conditions and listed tool subsets. Omitted entries are unknown. Never assume generic Codex capabilities.`;
 
+const FEATURE_GUIDE_INSTRUCTIONS = `被問功能時只用一則短訊息列主要功能，不舉例。附 https://mini.sagocream.com/features/ ，特定主題加 # 和對應 ID（JC Money 加 #split）。連結 ID 不代表權限：chat summary ask channel-mirroring quiet memory voice search drive campus ccxp threads documents media mac split calendar settle-up reminders image-generation reaction-voters expressions member-names social feeds fx-lab coding reviews status channel-message slash-commands controls`;
+
 const CONTEXT_TOOL_INSTRUCTIONS = `Use resolve_context before asking for missing Discord context. Request includePreviousTrace only about earlier answer production (metadata only). Use read_message_reactions for votes. For explicit current-channel notifications pass the full list and notice to mention_members. Never invent IDs, repeat deliveries, retry partial sends or claim uncertain success.`;
 
 const SERVER_MEMORY_INSTRUCTIONS = `Use manage_server_memory for durable server teaching or corrections. Briefly acknowledge success in first person without quoting the entry. Report failure honestly. Never claim a save without success.`;
@@ -150,6 +152,7 @@ function answerInstructions(job: AnswerJob) {
     RESPONSE_SHAPE_INSTRUCTIONS,
     artifactInstructions,
     CAPABILITY_INSTRUCTIONS,
+    FEATURE_GUIDE_INSTRUCTIONS,
     CONTEXT_TOOL_INSTRUCTIONS,
     SERVER_MEMORY_INSTRUCTIONS,
     NTHU_CAMPUS_INSTRUCTIONS,
