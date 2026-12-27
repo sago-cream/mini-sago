@@ -39,7 +39,84 @@ class ReportTest(unittest.TestCase):
             page = target.read_text()
         self.assertNotIn("private-", page)
         data = page.split('<script id="data" type="application/json">')[1].split("</script>")[0]
-        return page.split('<script id="data"')[0], json.loads(data)
+        return page, json.loads(data)
+
+    def test_metadata_claims(self):
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                rows = fixture()
+                if recorded:
+                    rows["events"].append(dict(run="1", scope="http", at=3, phase="mark",
+                                               name="discord.typing.http.status.429"))
+                    rows["runs"][1].update(jev=dict(route="chat", confidence=0.82),
+                                           prompts=dict(answer=dict(developerCharacters=120,
+                                                                    contextCharacters=456)))
+                page, data = self.render(rows)
+                run = data["original"]["runs"][1]
+                self.assertEqual(run["rateLimits"], int(recorded))
+                self.assertEqual(run["jev"], {"route": "chat", "confidence": 0.82} if recorded else None)
+                self.assertEqual(run["prompts"], {"answer": {"developer": 120, "context": 456}} if recorded else {})
+                self.assertNotIn("No Discord 429", page)
+                self.assertNotIn("5,316", page)
+                self.assertNotIn("5,912", page)
+                self.assertIn("Historical context", page)
+                self.assertIn("15.738 s", page)
+
+    def test_direction_and_missing_spans(self):
+        for elapsed, direction, serial, serial_direction in [
+            (20, "100.0% longer", 8, "20.0% shorter"),
+            (10, "No change", 10, "No change"),
+            (8, "20.0% shorter", 20, "100.0% longer"),
+        ]:
+            with self.subTest(elapsed=elapsed):
+                cold, warm = fixture(), fixture(warm=True)
+                for report in (cold, warm):
+                    for run in report["runs"]:
+                        if run["variant"] == "optimized":
+                            run["elapsedMs"] = serial if run["mode"] == "serial" else elapsed
+                        elif run["mode"] == "parallel":
+                            for phase in ("start", "end"):
+                                report["events"].append(dict(run=run["id"], scope="host", at=0,
+                                                             phase=phase, name="discord.typing"))
+                page, data = self.render(cold, warm)
+                self.assertNotIn("Three-pair means", page)
+                script = page.split("</script><script>")[1].split("</script>")[0]
+                # Exercise the generated report without a browser or network.
+                harness = """
+const nodes = {};
+const element = () => ({
+  style: {}, children: [], setAttribute() {},
+  append(...children) { this.children.push(...children) },
+  replaceChildren() { this.children = [] }
+});
+const document = {
+  getElementById: id => nodes[id] ??= element(),
+  createElement: element, createTextNode: text => text, querySelectorAll: () => []
+};
+const window = {};
+const cancelAnimationFrame = () => {};
+"""
+                harness += "nodes.data = {textContent:" + json.dumps(json.dumps(data)) + "};\n"
+                harness += script + """
+for (const value of ['original', 'warm']) {
+  nodes.experiment.value = value;
+  nodes.experiment.onchange();
+  console.log(JSON.stringify([nodes['mean-percent'].textContent,
+    nodes.results.children[3].children[4].textContent,
+    nodes.changes.children.flatMap(row => row.children.map(cell => cell.textContent))]));
+}
+"""
+                result = subprocess.run(["bun", "--no-env-file", "-"], input=harness, text=True,
+                                        capture_output=True, check=True)
+                original, retained = map(json.loads, result.stdout.splitlines())
+                for caption, serial_caption, cards in (original, retained):
+                    self.assertEqual(serial_caption, serial_direction)
+                    self.assertIn(direction, caption)
+                    self.assertIn("Serial control", cards)
+                    self.assertNotIn("confidence 1.0", " ".join(cards))
+                self.assertIn(direction, " ".join(retained[2]))
+                self.assertIn("Baseline timing unavailable", original[2])
+                self.assertIn("0.000 ms in A", original[2])
 
     def test_partial(self):
         for count in (0, 1, 2):
