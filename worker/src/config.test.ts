@@ -9,23 +9,43 @@ import {
 
 describe("worker configuration", () => {
   test("syncs Skillbook on Oracle without managing Mac skills", () => {
-    expect(configuredSkillbookRepository(true, undefined)).toBe(
-      "sago-cream/skills",
-    );
-    expect(configuredSkillbookRepository(false, undefined)).toBeUndefined();
-    expect(configuredSkillbookRepository(false, "owner/skillbook")).toBe(
-      "owner/skillbook",
-    );
+    const previous = process.env.MINISAGO_SKILLBOOK_REPOSITORY;
+    try {
+      delete process.env.MINISAGO_SKILLBOOK_REPOSITORY;
+      expect(configuredSkillbookRepository(true)).toBe("sago-cream/skills");
+      expect(configuredSkillbookRepository(false)).toBeUndefined();
+
+      process.env.MINISAGO_SKILLBOOK_REPOSITORY = "fixture/book";
+      expect(configuredSkillbookRepository(false)).toBe("fixture/book");
+      expect(configuredSkillbookRepository(false, "owner/skillbook")).toBe(
+        "owner/skillbook",
+      );
+    } finally {
+      if (previous === undefined)
+        delete process.env.MINISAGO_SKILLBOOK_REPOSITORY;
+      else process.env.MINISAGO_SKILLBOOK_REPOSITORY = previous;
+    }
   });
 
   test("limits default Mac file access to common user folders", () => {
-    expect(macFileRoots(undefined, "/Users/hsi")).toContain(
-      "/Users/hsi/Documents",
-    );
-    expect(macFileRoots(undefined, "/Users/hsi")).not.toContain("/Users/hsi");
-    expect(
-      macFileRoots("/Volumes/Work:/Users/hsi/Desktop", "/Users/hsi"),
-    ).toEqual(["/Volumes/Work", "/Users/hsi/Desktop"]);
+    const previous = process.env.MINISAGO_MAC_FILE_ROOTS;
+    try {
+      delete process.env.MINISAGO_MAC_FILE_ROOTS;
+      const defaults = macFileRoots(undefined, "/Users/hsi");
+      expect(defaults).toContain("/Users/hsi/Documents");
+      expect(defaults).not.toContain("/Users/hsi");
+
+      process.env.MINISAGO_MAC_FILE_ROOTS = "/Volumes/Fixture";
+      expect(macFileRoots(undefined, "/Users/hsi")).toEqual([
+        "/Volumes/Fixture",
+      ]);
+      expect(
+        macFileRoots("/Volumes/Work:/Users/hsi/Desktop", "/Users/hsi"),
+      ).toEqual(["/Volumes/Work", "/Users/hsi/Desktop"]);
+    } finally {
+      if (previous === undefined) delete process.env.MINISAGO_MAC_FILE_ROOTS;
+      else process.env.MINISAGO_MAC_FILE_ROOTS = previous;
+    }
   });
 
   test("allows plaintext bridge traffic only for local hostnames", () => {
