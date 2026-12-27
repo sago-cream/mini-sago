@@ -1,9 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ManagedServices } from "./managed-services";
 import { ServiceSubscriptionStore } from "./service-subscriptions";
+import * as subscriptions from "./service-subscriptions";
+import { fxLabEnabled } from "./fx-lab/store";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -260,4 +262,44 @@ test("status and targeted reads skip the full snapshot and isolate destinations"
   expect(api.read({ service }).services[0]!.destinations![0]!.channelId).toBe(
     original,
   );
+});
+
+test("malformed persisted status values cannot mutate the subscription store", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const controls = { gamer_forum: { enabled: { legacy: true } } };
+  writeFileSync(path, JSON.stringify({ version: 1, services: {}, controls }));
+  const store = new ServiceSubscriptionStore(path, {});
+  const api = new ManagedServices(store).handlers(async () => channelId);
+  const row = api.read({ service: "gamer_forum", include: ["status"] })
+    .services[0]!;
+  Object.assign(row.status!.enabled, { legacy: false });
+  expect<unknown>(store.list().controls).toEqual(controls);
+});
+
+test("only explicit false disables deployment-enabled FX in saved controls", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const previous = process.env.MINISAGO_FX_LAB_ENABLED;
+  const getStore = spyOn(subscriptions, "getServiceSubscriptionStore");
+  try {
+    for (const enabled of [false, true, undefined, null, 0, "", {}, []]) {
+      const controls = { fx_lab: { enabled } };
+      writeFileSync(
+        path,
+        JSON.stringify({ version: 1, services: {}, controls }),
+      );
+      getStore.mockReturnValue(new ServiceSubscriptionStore(path, {}));
+      process.env.MINISAGO_FX_LAB_ENABLED = "false";
+      expect(fxLabEnabled()).toBe(false);
+      process.env.MINISAGO_FX_LAB_ENABLED = "true";
+      expect(fxLabEnabled()).toBe(enabled !== false);
+    }
+  } finally {
+    getStore.mockRestore();
+    if (previous === undefined) delete process.env.MINISAGO_FX_LAB_ENABLED;
+    else process.env.MINISAGO_FX_LAB_ENABLED = previous;
+  }
 });

@@ -263,7 +263,9 @@ export class ServiceSubscriptionStore {
   }
 
   enabled(service: ManagedServiceId) {
-    return this.snapshot.controls?.[service]?.enabled ?? true;
+    const value = this.snapshot.controls?.[service]?.enabled ?? true;
+    // Older files may contain unvalidated JSON. Keep reads isolated.
+    return typeof value === "boolean" ? value : structuredClone(value);
   }
 
   config(service: ManagedServiceId) {
