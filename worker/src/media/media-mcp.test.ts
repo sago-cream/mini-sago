@@ -82,12 +82,16 @@ describe("MiniSago media MCP", () => {
       "transcode_media",
       "run_python",
     ]);
-    expect(
-      tools.tools.find((tool) => tool.name === "transcode_media")?.inputSchema,
-    ).not.toHaveProperty("args");
-    expect(
-      tools.tools.find((tool) => tool.name === "run_python")?.inputSchema,
-    ).not.toHaveProperty("command");
+    const transcode = tools.tools.find(
+      (tool) => tool.name === "transcode_media",
+    )?.inputSchema.properties;
+    expect(transcode).toHaveProperty("preset");
+    expect(transcode).not.toHaveProperty("args");
+
+    const python = tools.tools.find((tool) => tool.name === "run_python")
+      ?.inputSchema.properties;
+    expect(python).toHaveProperty("code");
+    expect(python).not.toHaveProperty("command");
   });
 
   test("downloads a late coding attachment through scoped host access and refreshes an expired link", async () => {
