@@ -33,6 +33,15 @@ const symbolSchema = z.object({
   volumeStep: integer,
   pipSize: positive,
 });
+export class MarketClosedError extends Error {
+  constructor() {
+    super("FX market closed");
+  }
+}
+const closedPrice = z.object({
+  symbolName: z.string(),
+  marketStatus: z.literal("closed"),
+});
 const priceSchema = z.object({
   symbolName: z.string(),
   marketStatus: z.literal("open"),
@@ -69,16 +78,19 @@ export async function readMarket(
   for (const [index, c] of FX_CURRENCIES.entries()) {
     const name = FX_PAIRS[c].instrument;
     const terms = symbolSchema.parse(await command("symbol " + name));
-    const price = priceSchema.parse(await command("price " + name));
-    const time = Date.parse(price.lastQuoteTime);
     if (
       terms.name !== name ||
-      price.symbolName !== name ||
       terms.minVolume % terms.volumeStep ||
       terms.maxVolume < terms.minVolume ||
       terms.pipSize !== (c === "JPY" ? 0.01 : 0.0001)
     )
       throw Error("Invalid CLI symbol");
+    const quote = await command("price " + name);
+    if (closedPrice.safeParse(quote).data?.symbolName === name)
+      throw new MarketClosedError();
+    const price = priceSchema.parse(quote);
+    const time = Date.parse(price.lastQuoteTime);
+    if (price.symbolName !== name) throw Error("Invalid CLI symbol");
     market[c] = {
       id: index + 1,
       digits: terms.digits,

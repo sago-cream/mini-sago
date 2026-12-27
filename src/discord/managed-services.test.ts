@@ -1,9 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ManagedServices } from "./managed-services";
+import { ManagedServices, ServiceInputError } from "./managed-services";
 import { ServiceSubscriptionStore } from "./service-subscriptions";
+import * as subscriptions from "./service-subscriptions";
+import { fxLabEnabled } from "./fx-lab/store";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => {
@@ -165,6 +167,65 @@ test("serializes manual and scheduled checks and limits redacted history", async
   expect(JSON.stringify(result)).not.toContain("secret");
 });
 
+for (const status of [403, 404]) {
+  test.each([0, 1024, 3072, 3072 + 2 ** 29, 8])(
+    `FX subscription keeps permission guidance after a ${status} recheck with permissions %i`,
+    async (permissions) => {
+      const { runtime, create } = setup();
+      const guild = { id: "123456789012345679", name: "Example" };
+      const room = {
+        id: channelId,
+        guild_id: guild.id,
+        name: "fx",
+        type: 0,
+        permission_overwrites: [],
+      };
+      let reads = 0;
+      const api = runtime.handlers(
+        async () => guild.id,
+        async <T>(path: string, options?: { method?: string }) => {
+          expect(options?.method ?? "GET").toBe("GET");
+          if (path === "/channels/" + channelId) {
+            if (++reads === 1) return room as T;
+            throw new Error(
+              status === 403 ? "403 Missing Access" : "404 Unknown Channel",
+            );
+          }
+          if (path.endsWith("/roles"))
+            return [{ id: guild.id, permissions: "3072" }] as T;
+          if (path.endsWith("/members/bot") || path.endsWith("/members/owner"))
+            return { user: { id: path.split("/").pop() }, roles: [] } as T;
+          if (path === "/guilds/" + guild.id)
+            return {
+              ...guild,
+              roles: [{ id: guild.id, permissions: String(permissions) }],
+            } as T;
+          throw new Error("Unexpected Discord request " + path);
+        },
+        { requesterUserId: "owner", botUserId: "bot" },
+      );
+      const result = await api
+        .configure({
+          service: "fx_lab",
+          action: "subscribe",
+          channelId,
+          acknowledgeCrossServerVisibility: true,
+        })
+        .catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(ServiceInputError);
+      expect(result).toHaveProperty(
+        "message",
+        "請確認你和 MiniSago 都能查看該公開文字頻道，且 MiniSago 能發送訊息與管理 Webhook。",
+      );
+      expect(reads).toBe(2);
+      for (const handler of [api, create().handlers(async () => guild.id)])
+        expect(
+          handler.read({ service: "fx_lab" }).services[0].destinations,
+        ).toEqual([]);
+    },
+  );
+}
+
 test("owner resolves a named room and subscribes silently only with delivery permissions", async () => {
   const { runtime } = setup();
   const guild = { id: "123456789012345679", name: "Example" };
@@ -176,6 +237,8 @@ test("owner resolves a named room and subscribes silently only with delivery per
     permission_overwrites: [],
   };
   const roles = [{ id: guild.id, permissions: "3072" }];
+  let channelReads = 0;
+  let failAt = 0;
   const api = runtime.handlers(
     async () => guild.id,
     async <T>(path: string, options?: { method?: string }) => {
@@ -183,10 +246,14 @@ test("owner resolves a named room and subscribes silently only with delivery per
       if (path === "/users/@me/guilds?limit=200") return [guild] as T;
       if (path.endsWith("/members/bot") || path.endsWith("/members/owner"))
         return { user: { id: path.split("/").pop() }, roles: [] } as T;
-      if (path === "/channels/" + channelId) return room as T;
+      if (path === "/channels/" + channelId) {
+        channelReads++;
+        if (channelReads === failAt) throw Error("connection lost");
+        return room as T;
+      }
       if (path === "/guilds/" + guild.id) return { ...guild, roles } as T;
       if (path.endsWith("/roles")) return roles as T;
-      if (path.endsWith("/channels")) return [room] as T;
+      if (path.endsWith("/channels") && !channelReads) return [room] as T;
       throw Error("Unexpected Discord request");
     },
     { requesterUserId: "owner", botUserId: "bot" },
@@ -206,7 +273,11 @@ test("owner resolves a named room and subscribes silently only with delivery per
   await expect(api.configure(input)).rejects.toThrow("Webhook");
   expect(api.read({ service: "fx_lab" }).services[0].destinations).toEqual([]);
   roles[0]!.permissions = String(3072 + 2 ** 29);
+  failAt = channelReads + 2;
+  await expect(api.configure(input)).rejects.toThrow("connection lost");
+  expect(api.read({ service: "fx_lab" }).services[0].destinations).toEqual([]);
   await api.configure(input);
+  expect(channelReads).toBe(6);
   expect(
     api.read({ service: "fx_lab" }).services[0].destinations,
   ).toMatchObject([{ channelId, guildId: guild.id }]);
@@ -260,4 +331,44 @@ test("status and targeted reads skip the full snapshot and isolate destinations"
   expect(api.read({ service }).services[0]!.destinations![0]!.channelId).toBe(
     original,
   );
+});
+
+test("malformed persisted status values cannot mutate the subscription store", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const controls = { gamer_forum: { enabled: { legacy: true } } };
+  writeFileSync(path, JSON.stringify({ version: 1, services: {}, controls }));
+  const store = new ServiceSubscriptionStore(path, {});
+  const api = new ManagedServices(store).handlers(async () => channelId);
+  const row = api.read({ service: "gamer_forum", include: ["status"] })
+    .services[0]!;
+  Object.assign(row.status!.enabled, { legacy: false });
+  expect<unknown>(store.list().controls).toEqual(controls);
+});
+
+test("only explicit false disables deployment-enabled FX in saved controls", () => {
+  const dir = mkdtempSync(join(tmpdir(), "managed-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "services.json");
+  const previous = process.env.MINISAGO_FX_LAB_ENABLED;
+  const getStore = spyOn(subscriptions, "getServiceSubscriptionStore");
+  try {
+    for (const enabled of [false, true, undefined, null, 0, "", {}, []]) {
+      const controls = { fx_lab: { enabled } };
+      writeFileSync(
+        path,
+        JSON.stringify({ version: 1, services: {}, controls }),
+      );
+      getStore.mockReturnValue(new ServiceSubscriptionStore(path, {}));
+      process.env.MINISAGO_FX_LAB_ENABLED = "false";
+      expect(fxLabEnabled()).toBe(false);
+      process.env.MINISAGO_FX_LAB_ENABLED = "true";
+      expect(fxLabEnabled()).toBe(enabled !== false);
+    }
+  } finally {
+    getStore.mockRestore();
+    if (previous === undefined) delete process.env.MINISAGO_FX_LAB_ENABLED;
+    else process.env.MINISAGO_FX_LAB_ENABLED = previous;
+  }
 });

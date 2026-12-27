@@ -6,7 +6,8 @@ An AI-powered Discord bot for... everything? From text and voice chats, channel
 summaries, moving emotes between servers, expense sharing, and file processing to development.
 Long chat replies continue across Discord messages without cutting off the answer.
 
-Check out the full feature list on our [site](https://mini.sagocream.com/).
+Ask what MiniSago can do for a short overview and a link to the
+[feature guide](https://mini.sagocream.com/features/).
 
 ## Self-host mini sago
 

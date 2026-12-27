@@ -3,6 +3,11 @@
 This guide configures the Discord application, Gateway, and permissions.
 Configure workers separately using [Workers](workers.md).
 
+Ask 「你有哪些功能？」 for a short overview in text chat. For a specific
+topic, try 「JC Money 有哪些功能？」 to get a link to the
+[JC Money demo](https://mini.sagocream.com/features/#split). The guide covers
+multiple setups. Access still depends on the channel and your permissions.
+
 ## Create and configure the application
 
 1. Create a Discord application and bot.
