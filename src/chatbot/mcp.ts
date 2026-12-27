@@ -819,8 +819,9 @@ function createServer(session: ChatbotMcpSession) {
       const result = await invoke(...args);
       if (
         config.annotations?.readOnlyHint &&
-        !(checkedRead in result) &&
-        !(await access.allowed())
+        !(checkedRead in result
+          ? result[checkedRead] === true
+          : await access.allowed())
       )
         return toolResult({ status: "forbidden" });
       return result;
@@ -1167,7 +1168,7 @@ function createServer(session: ChatbotMcpSession) {
         },
         async (input: unknown) => {
           // Finish the session check before the client releases mailbox content.
-          let checked = false;
+          let checked: boolean | undefined;
           const value = await session.handlers.mail!.call(
             name,
             input,
@@ -1177,7 +1178,9 @@ function createServer(session: ChatbotMcpSession) {
             },
           );
           const result = toolResult(value);
-          return checked ? { ...result, [checkedRead]: true } : result;
+          return checked === undefined
+            ? result
+            : { ...result, [checkedRead]: checked };
         },
       );
     }

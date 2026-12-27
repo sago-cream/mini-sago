@@ -834,6 +834,7 @@ test.each(["page", "detail", "MCP", "denied"] as const)(
             featureAccess: () => ({
               available: () => true,
               allowed: async () => {
+                checks++;
                 if (received && kind === "denied") return false;
                 if (received) f.store.disconnect(mailbox);
                 return true;
@@ -859,6 +860,7 @@ test.each(["page", "detail", "MCP", "denied"] as const)(
             }),
           );
           const body = await response.text();
+          expect(checks).toBe(2);
           expect(response.headers.get("cache-control")).toBe("no-store");
           expect(JSON.parse(body).result.structuredContent.status).toBe(
             kind === "denied" ? "forbidden" : "partial",
