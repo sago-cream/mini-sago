@@ -214,6 +214,7 @@ export class VoiceDebugState {
       if (type === "session.close") {
         session.closedAt = Date.now();
         session.connection = "closed";
+        session.queueDepth = 0;
         session.speakers = [];
         session.activeTurn = undefined;
         session.transcribing = undefined;
