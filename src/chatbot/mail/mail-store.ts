@@ -147,13 +147,18 @@ export class MailStore {
     })();
   }
   credential(email: string): MailCredential | null {
+    return this.grant(email)?.credential ?? null;
+  }
+  grant(email: string) {
     if (!this.settings.accounts.includes(email)) return null;
-    const row = this.db
-      .query<
-        { ciphertext: string },
-        [string, string]
-      >("SELECT ciphertext FROM credentials WHERE email = ? AND client = ?")
-      .get(email, this.settings.clientId);
+    const read = () =>
+      this.db
+        .query<
+          { ciphertext: string },
+          [string, string]
+        >("SELECT ciphertext FROM credentials WHERE email = ? AND client = ?")
+        .get(email, this.settings.clientId);
+    const row = read();
     if (!row) return null;
     const [iv, tag, data] = row.ciphertext
       .split(".")
@@ -165,9 +170,14 @@ export class MailStore {
     );
     decipher.setAAD(Buffer.from(`${this.settings.clientId}:${email}`));
     decipher.setAuthTag(tag!);
-    return JSON.parse(
+    const credential = JSON.parse(
       Buffer.concat([decipher.update(data!), decipher.final()]).toString(),
     ) as MailCredential;
+    // Each connect writes fresh ciphertext, even if Google reuses a refresh token.
+    return {
+      credential,
+      isCurrent: () => read()?.ciphertext === row.ciphertext,
+    };
   }
   accounts() {
     return this.settings.accounts.map((email) => ({

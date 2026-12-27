@@ -91,6 +91,7 @@ function connect(
   f: ReturnType<typeof fixture>,
   email = mailbox,
   refreshToken = "secret-refresh",
+  connectedAt = Date.now(),
 ) {
   const invite = email === mailbox ? f.invite : f.store.invite(email);
   const flow = f.store.startFlow(f.store.getInvite(invite.token)!);
@@ -98,7 +99,7 @@ function connect(
   f.store.connect(taken, {
     refreshToken,
     scope: MAIL_SCOPES.join(" "),
-    connectedAt: Date.now(),
+    connectedAt,
   });
 }
 
@@ -689,3 +690,204 @@ test("mail registration revoked during a Google read withholds message contents"
   expect(JSON.stringify(result)).not.toContain("private message");
   f.store.close();
 });
+
+test("overlapping searches withhold replaced grants and preserve other accounts and fresh pages", async () => {
+  const f = fixture();
+  connect(f, mailbox, "same-refresh", 1234);
+  connect(f, second, "second-refresh");
+  const waiting = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let requests = 0;
+  const request = (async (raw, init) => {
+    requests++;
+    const url = new URL(String(raw));
+    if (url.hostname === "oauth2.googleapis.com")
+      return json({
+        access_token: (init!.body as URLSearchParams).get("refresh_token"),
+      });
+    const email =
+      new Headers(init?.headers).get("authorization") ===
+      "Bearer second-refresh"
+        ? second
+        : mailbox;
+    if (url.pathname.endsWith("/profile")) return json({ emailAddress: email });
+    if (url.pathname.endsWith("/messages")) {
+      const page = url.searchParams.get("pageToken");
+      return json({
+        messages: [{ id: page ? "22222222" : "11111111" }],
+        nextPageToken: email === second ? "other-page" : "first-page",
+      });
+    }
+    if (email === second) {
+      waiting.resolve();
+      await resume.promise;
+    }
+    return json({
+      id: url.pathname.split("/").at(-1),
+      snippet: email === second ? "other snippet" : "first snippet",
+    });
+  }) as typeof fetch;
+  const client = createGoogleMailClient(
+    f.env,
+    { requesterId: "owner", ownerId: "owner" },
+    request,
+  )!;
+  const page = () =>
+    client.call("search_mail", {
+      account: mailbox,
+      query: "fixture",
+      pageToken: "first-page",
+    });
+  try {
+    const pending = client.call("search_mail", {
+      account: "all",
+      query: "fixture",
+    });
+    await waiting.promise;
+    f.store.disconnect(mailbox);
+    const before = requests;
+    expect(await page()).toMatchObject({
+      results: [{ status: "not_connected" }],
+    });
+    expect(requests).toBe(before);
+    f.invite = f.store.invite(mailbox);
+    connect(f, mailbox, "same-refresh", 1234);
+    expect(await page()).toMatchObject({
+      results: [{ messages: [{ messageId: "22222222" }] }],
+    });
+    resume.resolve();
+    const result = await pending;
+    expect(result).toMatchObject({
+      status: "partial",
+      results: [
+        { account: mailbox, status: "unavailable" },
+        {
+          account: second,
+          messages: [{ snippet: "other snippet" }],
+          nextPageToken: "other-page",
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/first snippet|first-page/);
+  } finally {
+    resume.resolve();
+    f.store.close();
+  }
+});
+
+test.each(["page", "detail", "MCP", "denied"] as const)(
+  "withholds delayed mail during the final %s permission check",
+  async (kind) => {
+    const f = fixture();
+    connect(f, mailbox, "same-refresh", 1234);
+    const throughMcp = kind === "MCP" || kind === "denied";
+    let received = false;
+    let checks = 0;
+    const request = (async (raw, init) => {
+      const url = new URL(String(raw));
+      if (url.pathname.endsWith("/messages"))
+        return json({
+          messages: [{ id: "11111111" }],
+          nextPageToken: "private-page",
+        });
+      if (url.pathname.endsWith("/11111111")) {
+        received = true;
+        return json({
+          id: "11111111",
+          snippet: "private snippet",
+          payload: {
+            mimeType: "text/plain",
+            body: { data: Buffer.from("private body").toString("base64url") },
+          },
+        });
+      }
+      return google().request(raw, init);
+    }) as typeof fetch;
+    const mail = createGoogleMailClient(
+      f.env,
+      {
+        requesterId: "member",
+        ownerId: "owner",
+        guildId: "guild",
+        resolveRoleIds: async () => {
+          if (!throughMcp && received && ++checks === 2)
+            f.store.disconnect(mailbox);
+          return [];
+        },
+      },
+      request,
+      { isEnabled: () => true },
+    )!;
+    const input = { account: mailbox, messageId: "11111111" };
+    try {
+      if (throughMcp) {
+        const { handleChatbotMcpRequest, registerChatbotMcpSession } =
+          await import("../mcp");
+        const session = registerChatbotMcpSession(
+          {
+            mail,
+            resolveContext: async () => {
+              throw Error("unused");
+            },
+          },
+          {
+            featureAccess: () => ({
+              available: () => true,
+              allowed: async () => {
+                checks++;
+                if (received && kind === "denied") return false;
+                if (received) f.store.disconnect(mailbox);
+                return true;
+              },
+            }),
+          },
+        );
+        try {
+          const response = await handleChatbotMcpRequest(
+            new Request("https://example.invalid/api/chatbot/mcp", {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + session.token,
+                "content-type": "application/json",
+                accept: "application/json, text/event-stream",
+              },
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/call",
+                params: { name: "read_mail", arguments: input },
+              }),
+            }),
+          );
+          const body = await response.text();
+          expect(checks).toBe(2);
+          expect(response.headers.get("cache-control")).toBe("no-store");
+          expect(JSON.parse(body).result.structuredContent.status).toBe(
+            kind === "denied" ? "forbidden" : "partial",
+          );
+          expect(body).not.toContain("private");
+        } finally {
+          session.revoke();
+        }
+      } else {
+        const result =
+          kind === "page"
+            ? await mail.call("search_mail", {
+                account: mailbox,
+                query: "fixture",
+                pageToken: "prior",
+              })
+            : await mail.call("read_mail", input);
+        expect(result).toMatchObject({
+          status: "partial",
+          results: [{ status: "unavailable" }],
+        });
+        expect(JSON.stringify(result)).not.toContain("private");
+      }
+      expect(received).toBe(true);
+      expect(Boolean(f.store.credential(mailbox))).toBe(kind === "denied");
+    } finally {
+      f.store.close();
+    }
+  },
+);
