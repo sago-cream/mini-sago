@@ -4,7 +4,7 @@ import { createDiscordRequest, type DiscordRequest } from "../api/request";
 import { managedServices } from "../managed-services";
 import {
   getServiceSubscriptionStore,
-  type ServiceDestination,
+  type ServiceSubscriptionStore,
 } from "../service-subscriptions";
 import { readJsonFile, writeJsonFile } from "./job-utils";
 
@@ -60,11 +60,15 @@ export function resetAlerts(data: unknown, now = Date.now()) {
 
 export async function deliverResetAlerts(
   data: unknown,
-  destinations: ServiceDestination[],
+  store: ServiceSubscriptionStore,
   stateFile: string,
   request: DiscordRequest,
 ) {
   const alerts = resetAlerts(data);
+  if (!store.enabled("codex_resets")) return;
+  let revision = store.revision;
+  const destinations = store.destinations("codex_resets");
+  let current: Set<string> | undefined;
   const state = await readJsonFile<Record<string, string[]>>(
     stateFile,
     () => ({}),
@@ -87,6 +91,7 @@ export async function deliverResetAlerts(
   if (changed) await writeJsonFile(stateFile, state);
   const failures: unknown[] = [];
   for (const [room, users] of rooms) {
+    if (!store.enabled("codex_resets")) break;
     const [guildId, channelId] = room.split(":");
     try {
       let verified = false;
@@ -104,7 +109,20 @@ export async function deliverResetAlerts(
           verified = true;
         }
         for (let i = 0; i < pending.length; i += 75) {
-          const batch = pending.slice(i, i + 75);
+          // A subscription edit can commit during verification or a prior send.
+          if (!store.enabled("codex_resets")) break;
+          if (revision !== store.revision) {
+            revision = store.revision;
+            current = new Set(
+              store
+                .destinations("codex_resets")
+                .map((d) => `${d.guildId}:${d.channelId}:${d.userId}`),
+            );
+          }
+          const batch = pending
+            .slice(i, i + 75)
+            .filter((id) => !current || current.has(`${room}:${id}`));
+          if (!batch.length) continue;
           await request(`/channels/${channelId}/messages`, {
             method: "POST",
             body: {
@@ -150,12 +168,7 @@ export function startCodexResetMonitor() {
       });
       if (!response.ok) throw new Error(`Codex Resets HTTP ${response.status}`);
       const { data } = (await response.json()) as { data: unknown };
-      await deliverResetAlerts(
-        data,
-        store.destinations("codex_resets"),
-        stateFile,
-        request,
-      );
+      await deliverResetAlerts(data, store, stateFile, request);
     },
   );
 }

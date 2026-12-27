@@ -444,7 +444,11 @@ an affected delivery.
 Ask the owner to subscribe a member in a channel, for example 「在這個頻道幫 Daniel 訂閱 Codex 一般重置提醒」.
 For `codex_resets`, both subscription actions require `channelId` and `userId`.
 The bot resolves the guild and stores each recipient separately. Removing one
-recipient leaves the others in place. The original MiniSago guild starts with
+recipient leaves the others in place. The monitor rechecks saved subscriptions
+and the service switch before sending each batch of up to 75 mentions. Removing
+a recipient or pausing the service cannot recall a request already submitted
+to the Discord client, including any rate-limit retries.
+The original MiniSago guild starts with
 Daniel in the request channel. An explicitly empty subscription list stays empty.
 
 The job polls [Codex Resets](https://codex-resets.com/api/v1/status) every

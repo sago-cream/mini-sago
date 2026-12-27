@@ -240,6 +240,7 @@ export async function deliverToServiceDestinations(
 
 export class ServiceSubscriptionStore {
   private snapshot: ServiceSubscriptionSnapshot;
+  private version = 0;
   private mutationQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -249,6 +250,10 @@ export class ServiceSubscriptionStore {
     this.snapshot = existsSync(filePath)
       ? assertSnapshot(JSON.parse(readFileSync(filePath, "utf8")), environment)
       : defaultServiceSubscriptions(environment);
+  }
+
+  get revision() {
+    return this.version;
   }
 
   list() {
@@ -342,6 +347,7 @@ export class ServiceSubscriptionStore {
       const result = change(next);
       await this.persist(next);
       this.snapshot = next;
+      this.version++;
       return result;
     });
     this.mutationQueue = mutation.catch(() => undefined);
