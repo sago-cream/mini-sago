@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deliverResetAlerts, resetAlerts } from "./codex-resets";
 import type { DiscordRequest } from "../api/request";
-import { defaultServiceSubscriptions } from "../service-subscriptions";
+import {
+  ServiceSubscriptionStore,
+  defaultServiceSubscriptions,
+} from "../service-subscriptions";
 
 const regular = { id: "shared", reset_type: "regular", scheduled_for: null };
 const watch = {
@@ -61,8 +64,14 @@ test("baseline, per-user delivery, restart, guild guard and isolated retry", asy
         guild_id: mismatch && path.includes(c.channelId) ? "other" : a.guildId,
       } as T;
     };
+    const path = join(dir, "services.json");
+    await writeFile(
+      path,
+      JSON.stringify({ version: 1, services: { codex_resets: [a, b, c] } }),
+    );
+    const store = new ServiceSubscriptionStore(path, {});
     const run = (snapshot: unknown) =>
-      deliverResetAlerts(snapshot, [a, b, c], file, request);
+      deliverResetAlerts(snapshot, store, file, request);
     await expect(run(data)).rejects.toThrow();
     expect(posts).toHaveLength(2);
     expect(posts[0]).toMatchObject({
@@ -81,3 +90,75 @@ test("baseline, per-user delivery, restart, guild guard and isolated retry", asy
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test.each(["unsubscribe", "disable"])(
+  "honors %s while verifying a room and between batches",
+  async (action) => {
+    const dir = await mkdtemp(join(tmpdir(), "codex-resets-"));
+    try {
+      const path = join(dir, "services.json");
+      const snapshot = defaultServiceSubscriptions({});
+      const [room] = snapshot.services.codex_resets;
+      const users = Array.from({ length: 77 }, (_, i) =>
+        String(200000000000000000n + BigInt(i)),
+      );
+      snapshot.services.codex_resets = users.map((userId) => ({
+        ...room,
+        userId,
+      }));
+      await writeFile(path, JSON.stringify(snapshot));
+      const store = new ServiceSubscriptionStore(path, {});
+      const posts: string[][] = [];
+      const change = (userId: string) =>
+        action === "disable"
+          ? store.setControl("codex_resets", { enabled: false })
+          : store.configure({
+              service: "codex_resets",
+              action: "unsubscribe",
+              channelId: room.channelId,
+              userId,
+            });
+      let first = true;
+      const request: DiscordRequest = async <T>(
+        _: string,
+        options?: Parameters<DiscordRequest>[1],
+      ) => {
+        if (!options?.body) {
+          if (first && action === "unsubscribe") await change(users[0]!);
+        } else {
+          const body = options.body as {
+            content: string;
+            allowed_mentions: { users: string[] };
+          };
+          posts.push(body.allowed_mentions.users);
+          if (first && posts.length === 1) {
+            expect(body.content).toContain(`<@${users[1]}>`);
+            if (action === "unsubscribe")
+              expect(body.content).not.toContain(`<@${users[0]}>`);
+            await change(users[76]!);
+          }
+        }
+        return { guild_id: room.guildId } as T;
+      };
+      const run = () =>
+        deliverResetAlerts(
+          { ...data, active_watch: null },
+          store,
+          join(dir, "state.json"),
+          request,
+        );
+      await run();
+      expect(posts.flat()).toEqual(
+        action === "disable" ? users.slice(0, 75) : users.slice(1, 76),
+      );
+      first = false;
+      await store.setControl("codex_resets", { enabled: true });
+      await run();
+      expect(posts.flat()).toEqual(
+        action === "disable" ? users : users.slice(1, 76),
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
