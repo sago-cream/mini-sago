@@ -31,6 +31,22 @@ describe("quick reply nudge", () => {
     expect(tracker.observe(message(TARGET_ID, 281))).toBe(false);
   });
 
+  test("counts a reply at 30 seconds but not one millisecond later", () => {
+    const tracker = new QuickReplyNudgeTracker(TARGET_ID, () => "2026-08-01");
+    for (const seconds of [0, 100, 200]) {
+      tracker.observe(message("friend", seconds));
+      expect(tracker.observe(message(TARGET_ID, seconds + 10))).toBe(false);
+    }
+
+    tracker.observe(message("friend", 300));
+    const late = message(TARGET_ID, 330);
+    late.timestamp = new Date(Date.parse(late.timestamp) + 1).toISOString();
+    expect(tracker.observe(late)).toBe(false);
+
+    tracker.observe(message("friend", 400));
+    expect(tracker.observe(message(TARGET_ID, 430))).toBe(true);
+  });
+
   test("ignores replies that do not satisfy the timing and context rules", () => {
     const cases = [
       [message("friend", 0), message(TARGET_ID, 31), message(TARGET_ID, 32)],
