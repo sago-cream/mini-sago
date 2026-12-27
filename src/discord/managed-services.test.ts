@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ManagedServices } from "./managed-services";
+import { ManagedServices, ServiceInputError } from "./managed-services";
 import { ServiceSubscriptionStore } from "./service-subscriptions";
 
 const cleanup: Array<() => void> = [];
@@ -164,6 +164,65 @@ test("serializes manual and scheduled checks and limits redacted history", async
   });
   expect(JSON.stringify(result)).not.toContain("secret");
 });
+
+for (const status of [403, 404]) {
+  test.each([0, 1024, 3072, 3072 + 2 ** 29, 8])(
+    `FX subscription keeps permission guidance after a ${status} recheck with permissions %i`,
+    async (permissions) => {
+      const { runtime, create } = setup();
+      const guild = { id: "123456789012345679", name: "Example" };
+      const room = {
+        id: channelId,
+        guild_id: guild.id,
+        name: "fx",
+        type: 0,
+        permission_overwrites: [],
+      };
+      let reads = 0;
+      const api = runtime.handlers(
+        async () => guild.id,
+        async <T>(path: string, options?: { method?: string }) => {
+          expect(options?.method ?? "GET").toBe("GET");
+          if (path === "/channels/" + channelId) {
+            if (++reads === 1) return room as T;
+            throw new Error(
+              status === 403 ? "403 Missing Access" : "404 Unknown Channel",
+            );
+          }
+          if (path.endsWith("/roles"))
+            return [{ id: guild.id, permissions: "3072" }] as T;
+          if (path.endsWith("/members/bot") || path.endsWith("/members/owner"))
+            return { user: { id: path.split("/").pop() }, roles: [] } as T;
+          if (path === "/guilds/" + guild.id)
+            return {
+              ...guild,
+              roles: [{ id: guild.id, permissions: String(permissions) }],
+            } as T;
+          throw new Error("Unexpected Discord request " + path);
+        },
+        { requesterUserId: "owner", botUserId: "bot" },
+      );
+      const result = await api
+        .configure({
+          service: "fx_lab",
+          action: "subscribe",
+          channelId,
+          acknowledgeCrossServerVisibility: true,
+        })
+        .catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(ServiceInputError);
+      expect(result).toHaveProperty(
+        "message",
+        "請確認你和 MiniSago 都能查看該公開文字頻道，且 MiniSago 能發送訊息與管理 Webhook。",
+      );
+      expect(reads).toBe(2);
+      for (const handler of [api, create().handlers(async () => guild.id)])
+        expect(
+          handler.read({ service: "fx_lab" }).services[0].destinations,
+        ).toEqual([]);
+    },
+  );
+}
 
 test("owner resolves a named room and subscribes silently only with delivery permissions", async () => {
   const { runtime } = setup();

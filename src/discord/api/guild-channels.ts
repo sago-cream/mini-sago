@@ -73,6 +73,19 @@ async function guildIdFor(request: DiscordRequest, guild: string) {
   return "ambiguous";
 }
 
+async function recheckChannel(
+  request: DiscordRequest,
+  id: string,
+): Promise<Channel[]> {
+  try {
+    return [await request<Channel>("/channels/" + id)];
+  } catch (error) {
+    // A deleted or inaccessible room would be absent from the guild listing.
+    if (error instanceof Error && /^(403|404)\b/.test(error.message)) return [];
+    throw error;
+  }
+}
+
 // Never use send_channel_message as a probe. Only metadata common to the
 // requester, bot and public room is safe to surface in a different server.
 export async function listGuildChannels(
@@ -101,7 +114,7 @@ export async function listGuildChannels(
     // Recheck a previously verified subscription target with fresh overwrites.
     // Keep discovery guild-scoped, even for arbitrary user-supplied IDs.
     mode === "recheck" && channel && snowflake.test(channel)
-      ? request<Channel>("/channels/" + channel).then((room) => [room])
+      ? recheckChannel(request, channel)
       : request<Channel[]>(path + "/channels"),
   ]);
   if (
