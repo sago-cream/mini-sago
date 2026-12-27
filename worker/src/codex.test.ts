@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { FEATURES } from "../../site/src/features";
 import { buildPromptPlan } from "./prompts";
 
 import type { ChatbotAccessConfig } from "../../src/chatbot/access";
@@ -314,6 +315,19 @@ describe("Chatbot API runner", () => {
     expect(ANSWER_OUTPUT_SCHEMA).not.toHaveProperty("anyOf");
 
     const voiceJob = { ...answerJob, streamReply: true };
+    const guide = "https://mini.sagocream.com/features/";
+    const instructions = buildPromptPlan(
+      answerJob,
+      [],
+      [],
+    ).developerInstructions;
+    expect(instructions).toContain("只用一則短訊息列主要功能");
+    expect(instructions).toContain(guide);
+    expect(instructions).toContain("JC Money 加 #split");
+    expect(instructions).toContain(FEATURES.map(({ id }) => id).join(" "));
+    expect(
+      buildPromptPlan(voiceJob, [], []).developerInstructions,
+    ).not.toContain(guide);
     expect(outputSchemaForJob(voiceJob)).toBe(VOICE_ANSWER_OUTPUT_SCHEMA);
   });
 
