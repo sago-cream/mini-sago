@@ -57,9 +57,9 @@ export class CcxpSyncQueue {
         const existing = this.db
           .query<
             CcxpSyncRequest,
-            [string]
-          >("SELECT r.* FROM requests r JOIN request_keys k ON k.requestId=r.id WHERE k.id=?")
-          .get(id);
+            [string, string, string]
+          >("SELECT * FROM requests WHERE id=? OR id=(SELECT requestId FROM request_keys WHERE id=?) ORDER BY id=? DESC LIMIT 1")
+          .get(id, id, id);
         if (existing) return { status: existing.state, request: existing };
         const active = this.active();
         if (active) {
