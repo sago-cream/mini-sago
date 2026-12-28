@@ -138,12 +138,6 @@ function assertSnapshot(
   return snapshot as FeatureAvailabilitySnapshot;
 }
 
-function copySnapshot(
-  snapshot: FeatureAvailabilitySnapshot,
-): FeatureAvailabilitySnapshot {
-  return structuredClone(snapshot);
-}
-
 export class FeatureAvailabilityStore {
   private snapshot: FeatureAvailabilitySnapshot;
   private mutationQueue: Promise<unknown> = Promise.resolve();
@@ -158,7 +152,7 @@ export class FeatureAvailabilityStore {
   }
 
   list() {
-    return copySnapshot(this.snapshot);
+    return structuredClone(this.snapshot);
   }
 
   isEnabled(feature: ScopedFeatureId, context: FeatureContext) {
@@ -213,7 +207,7 @@ export class FeatureAvailabilityStore {
     }
 
     const mutation = this.mutationQueue.then(async () => {
-      const next = copySnapshot(this.snapshot);
+      const next = structuredClone(this.snapshot);
       const policy = next.features[input.feature];
       policy.rules = policy.rules.filter(
         (rule) =>

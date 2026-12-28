@@ -174,10 +174,6 @@ function assertSnapshot(
   return snapshot as ServiceSubscriptionSnapshot;
 }
 
-function copySnapshot(snapshot: ServiceSubscriptionSnapshot) {
-  return structuredClone(snapshot);
-}
-
 export function formatManagedServices(
   snapshot: ServiceSubscriptionSnapshot,
   environment: NodeJS.ProcessEnv = process.env,
@@ -257,7 +253,7 @@ export class ServiceSubscriptionStore {
   }
 
   list() {
-    return copySnapshot(this.snapshot);
+    return structuredClone(this.snapshot);
   }
 
   listing(service: ManagedServiceId | undefined, subscriptions: boolean) {
@@ -343,7 +339,7 @@ export class ServiceSubscriptionStore {
 
   private update<T>(change: (next: ServiceSubscriptionSnapshot) => T) {
     const mutation = this.mutationQueue.then(async () => {
-      const next = copySnapshot(this.snapshot);
+      const next = structuredClone(this.snapshot);
       const result = change(next);
       await this.persist(next);
       this.snapshot = next;
