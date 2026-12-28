@@ -11,7 +11,7 @@ for (const name of [
     const posts = state.pendingPosts ?? [];
     queues[name] = {
       lastCheckedAt: new Date(state.lastCheckedAt).toJSON(),
-      pending: posts.length,
+      pending: posts.length + (state.pendingReposts?.length ?? 0),
       oldestDate: posts
         .map((post) => post.dateKey)
         .filter((date) => /^\d{4}-\d\d-\d\d$/.test(date))
