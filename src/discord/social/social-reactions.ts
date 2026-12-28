@@ -230,6 +230,7 @@ export class AmbientReactionController {
       cancel?: (handle: TimerHandle) => void;
       dispatch?: (job: ChatbotJob) => DispatchResult;
       reactionBroker?: DiscordReactionBroker;
+      isPaused?: (channelId: string) => boolean;
       policy?: AmbientReactionPolicy;
       log?: (event: Record<string, unknown>) => void;
     } = {},
@@ -402,6 +403,7 @@ export class AmbientReactionController {
     this.buffers.delete(channelId);
     if (
       !buffer ||
+      this.options.isPaused?.(channelId) ||
       this.evaluationTimes.length >= policy.maximumEvaluationsPerHour ||
       this.reactionTimes.length >= MAXIMUM_REACTIONS_PER_HOUR
     ) {
@@ -472,6 +474,7 @@ export class AmbientReactionController {
       socialActionCandidateMessageIds: candidateIds,
       availableTools: discovered.tools,
     };
+    if (this.options.isPaused?.(channelId)) return false;
     const dispatch = (
       this.options.dispatch ??
       ((candidate) => macAgentBridge.dispatch(candidate, ["chat"]))
@@ -497,6 +500,7 @@ export class AmbientReactionController {
     this.prune(completedAt);
     if (
       !selected ||
+      this.options.isPaused?.(channelId) ||
       !selectedAuthorId ||
       !freshHumanMessage(
         selected,

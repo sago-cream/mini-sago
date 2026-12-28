@@ -71,13 +71,18 @@ function discordFixture(requests: string[]) {
   }) satisfies DiscordRequest;
 }
 
-function harness(output: string, policy = TEST_POLICY) {
+function harness(
+  output: string,
+  policy = TEST_POLICY,
+  isPaused?: (channelId: string) => boolean,
+) {
   let now = Date.parse(MESSAGE.timestamp) + 1_000;
   let scheduledTask: (() => void) | undefined;
   let scheduledDelay: number | undefined;
   const jobs: ChatbotJob[] = [];
   const logs: Array<Record<string, unknown>> = [];
   const ambient = new AmbientReactionController({
+    isPaused,
     now: () => now,
     random: () => 0,
     policy,
@@ -279,3 +284,31 @@ describe("ambient Discord attention", () => {
     ).toThrow("MINISAGO_AMBIENT_ATTENTION_CHANCE");
   });
 });
+
+test.each(["buffered", "lookup", "dispatched"])(
+  "quiet mode blocks %s reactions",
+  async (stage) => {
+    const requests: string[] = [];
+    const f = harness(
+      '{"action":"discord.add_reaction","messageId":"message-1","emoji":"🥹"}',
+      TEST_POLICY,
+      (id): boolean =>
+        id === MESSAGE.channel_id &&
+        (stage === "buffered" ||
+          (stage === "lookup" && requests.length > 0) ||
+          f.jobs.length > 0),
+    );
+    expect(
+      f.ambient.observe({
+        message: MESSAGE,
+        botUserId: "bot-1",
+        accessConfig: ACCESS_CONFIG,
+        discordRequest: discordFixture(requests),
+      }),
+    ).toBe(true);
+    await f.runScheduled();
+    if (stage === "lookup") expect(requests.length).toBeGreaterThan(0);
+    expect(f.jobs).toHaveLength(stage === "dispatched" ? 1 : 0);
+    expect(requests.filter((path) => path.startsWith("PUT "))).toEqual([]);
+  },
+);
