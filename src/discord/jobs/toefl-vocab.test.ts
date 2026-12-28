@@ -202,3 +202,38 @@ test("keeps completed legacy vocabulary state and leaves total failures due", as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("vocabulary delivery rechecks subscriptions after channel lookup and rate limits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "vocab-recheck-"));
+  try {
+    for (const phase of ["lookup", "retry"]) {
+      const destinations = [{ channelId: "channel", guildId: "guild" }];
+      const sends: string[] = [];
+      const discordRequest = (async (path, options) => {
+        if (phase === "lookup" || options?.method === "POST")
+          destinations.length = 0;
+        if (options?.method === "POST") {
+          if (phase === "retry") options.retryJsonBody?.();
+          sends.push(path);
+        }
+        return { guild_id: "guild" };
+      }) as DiscordRequest;
+      const delivery = sendDailyToeflVocabIfDue(
+        {
+          botToken: "fixture",
+          dailyTime: "00:00",
+          timezone: "UTC",
+          stateFile: join(root, phase),
+        },
+        new Date("2026-11-05T01:00:00Z"),
+        { destinations, discordRequest },
+      );
+      await expect(delivery).rejects.toThrow(
+        "Every service destination failed",
+      );
+      expect(sends).toEqual([]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
