@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -78,4 +78,55 @@ test("recordings survive a new lab instance and profile runs use identical audio
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("only the new comparison's runs appear active after restart", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "voice-lab-restart-"));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  const lab = new RecognitionLab(dir, async () => {
+    calls++;
+    await gate;
+    throw new Error("fixture");
+  });
+  const first = await lab.store(Buffer.alloc(0));
+  const second = await lab.store(Buffer.alloc(0));
+  const statuses = async () => (await lab.get(first.id)).runs;
+  try {
+    for (const record of [first, second]) {
+      const runs = ["running", "queued", "complete"].map((status) => ({
+        id: crypto.randomUUID(),
+        status,
+        settings: defaultProfiles[0],
+      }));
+      await writeFile(
+        join(dir, record.id + ".json"),
+        JSON.stringify({ ...record, runs }),
+      );
+    }
+    const response = await lab.run(first.id, defaultProfiles.slice(0, 2), "");
+    for (let i = 0; i < 100 && !calls; i++) await Bun.sleep(5);
+    expect(calls).toBe(1);
+    for (const record of [response, ...(await lab.list())]) {
+      expect(record.runs.map((run) => run.status)).toEqual([
+        "interrupted",
+        "interrupted",
+        "complete",
+        ...(record.id === first.id ? ["running", "queued"] : []),
+      ]);
+    }
+  } finally {
+    release();
+    for (
+      let i = 0;
+      i < 100 && (await statuses()).at(-1)?.status !== "error";
+      i++
+    )
+      await Bun.sleep(5);
+    await rm(dir, { recursive: true, force: true });
+  }
+  expect(calls).toBe(2);
 });

@@ -43,7 +43,7 @@ type Recording = {
   runs: Run[];
 };
 export class RecognitionLab {
-  private busy = false;
+  private activeRuns?: Set<string>;
   constructor(
     private directory = process.env.MINISAGO_VOICE_TEST_DIR ??
       "/app/state/voice-tests",
@@ -69,18 +69,22 @@ export class RecognitionLab {
     );
     return records
       .sort((a, b) => b.at - a.at)
-      .map((record) => ({
-        ...record,
-        runs: record.runs.map((run) =>
-          !this.busy && ["running", "queued"].includes(run.status)
-            ? {
-                ...run,
-                status: "interrupted",
-                error: "Server restarted; rerun this profile",
-              }
-            : run,
-        ),
-      }));
+      .map((record) => this.report(record));
+  }
+  private report(record: Recording): Recording {
+    return {
+      ...record,
+      runs: record.runs.map((run) =>
+        !this.activeRuns?.has(run.id) &&
+        ["running", "queued"].includes(run.status)
+          ? {
+              ...run,
+              status: "interrupted",
+              error: "Server restarted; rerun this profile",
+            }
+          : run,
+      ),
+    };
   }
   async store(audio: Buffer) {
     const records = await this.list();
@@ -108,17 +112,18 @@ export class RecognitionLab {
     return readFile(this.file(id, ".pcm"));
   }
   async remove(id: string) {
-    if (this.busy) throw new Error("Wait for the current comparison to finish");
+    if (this.activeRuns)
+      throw new Error("Wait for the current comparison to finish");
     await unlink(this.file(id, ".json"));
     await unlink(this.file(id, ".pcm"));
   }
   async run(id: string, profiles: unknown, expected: string) {
     const parsed = profilesSchema.parse(profiles);
-    if (this.busy)
+    if (this.activeRuns)
       throw new Error(
         "A comparison is already running. Wait for it to finish.",
       );
-    this.busy = true;
+    this.activeRuns = new Set();
     try {
       const record = await this.get(id);
       const audio = await this.audio(id);
@@ -129,6 +134,7 @@ export class RecognitionLab {
         status: "queued",
         queuedAt: Date.now(),
       }));
+      for (const run of runs) this.activeRuns.add(run.id);
       record.runs = [...record.runs, ...runs].slice(-20);
       await this.save(record);
       void (async () => {
@@ -154,12 +160,12 @@ export class RecognitionLab {
         } catch (error) {
           console.warn("Could not save recognition comparison", error);
         } finally {
-          this.busy = false;
+          this.activeRuns = undefined;
         }
       })();
-      return record;
+      return this.report(record);
     } catch (error) {
-      this.busy = false;
+      this.activeRuns = undefined;
       throw error;
     }
   }
