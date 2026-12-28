@@ -478,3 +478,67 @@ test("a response cannot echo the service credential to a caller", async () => {
   expect(outcome).toMatchObject({ error: { code: "invalid_response" } });
   expect(JSON.stringify(outcome)).not.toContain(key);
 });
+
+test("lost interaction acknowledgement leaves the original Split prompt usable", async () => {
+  let confirms = 0,
+    deletes = 0;
+  const bridge = new SplitBridge({
+    tools: async () => [
+      {
+        name: "createExpense",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ],
+    call: async () => ({
+      confirmation: {
+        summary: "draft",
+        token: "fixture",
+        expiresAt: Date.now() + 60000,
+        form: [],
+      },
+    }),
+    confirm: async () => {
+      confirms++;
+      return { ok: true, result: {} };
+    },
+  } as unknown as SplitClient);
+  let offline = true;
+  const discord = (async (path, options) => {
+    if (path.endsWith("/callback") && offline) throw Error("offline");
+    if (options?.method === "DELETE") deletes++;
+    return { id: "prompt" };
+  }) as DiscordRequest;
+  const context = {
+    eventId,
+    userId,
+    guildId: "g",
+    channelId: "c",
+    allowed: async () => true,
+  };
+  const prepare = async () =>
+    (await bridge.bind(context, discord))!.call("createExpense", {});
+  await prepare();
+  const token = [...bridge["drafts"].keys()][0];
+  const click = () =>
+    bridge.handle(
+      {
+        type: 3,
+        id: "id",
+        application_id: "app",
+        token: "test",
+        data: { custom_id: "split:confirm:" + token },
+        member: { user: { id: userId } },
+        guild_id: "g",
+        channel_id: "c",
+      },
+      discord,
+    );
+  await click();
+  expect(confirms).toBe(0);
+  expect(deletes).toBe(0);
+  expect((await prepare()).status).toBe("already_prepared");
+  offline = false;
+  await click();
+  await click();
+  expect(confirms).toBe(1);
+});
