@@ -93,3 +93,24 @@ test("durable queue coalesces requests, survives restart, deduplicates retries, 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a retained sync request stays idempotent after key eviction and restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-key-"));
+  const path = join(root, "queue.sqlite");
+  let queue = new CcxpSyncQueue(path);
+  try {
+    queue.enqueue("original", 0);
+    queue.start("original", 1);
+    for (let i = 0; i < 1000; i++) queue.enqueue("alias" + i, i + 2);
+    queue.close();
+    queue = new CcxpSyncQueue(path);
+    queue.finish("original", "completed", 1002);
+    expect(queue.enqueue("original", 301000).status).toBe("completed");
+    expect(queue.enqueue("alias999", 301000).status).toBe("completed");
+    expect(queue.enqueue("new", 301000).status).toBe("queued");
+    expect(queue.enqueue("original", 301001).status).toBe("completed");
+  } finally {
+    queue.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
