@@ -308,6 +308,7 @@ export class InstagramGatewayClient implements VoiceGateway {
     );
     this.reactionBroker = new DiscordReactionBroker();
     this.ambientReactions = new AmbientReactionController({
+      isPaused: (channelId) => this.quietChannels.isPaused(channelId),
       policy: config.ambientReactionPolicy,
       reactionBroker: this.reactionBroker,
     });
