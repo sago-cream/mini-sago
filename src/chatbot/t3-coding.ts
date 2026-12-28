@@ -40,6 +40,16 @@ import {
   type DiscordRequest,
 } from "./chatbot-context";
 
+function isUnknownMessage(error: unknown) {
+  if (!(error instanceof Error) || !error.message.startsWith("404 "))
+    return false;
+  try {
+    return JSON.parse(error.message.slice(4))?.code === 10008;
+  } catch {
+    return false;
+  }
+}
+
 /** Transport identity stays separate from quoted/forwarded user content. */
 function discordOriginContext(task: SavedDeveloperThread, messageId: string) {
   const source = task.source;
@@ -1211,10 +1221,14 @@ After a CLI upgrade existing sessions may retain their version. Check model avai
       this.store.save(task);
     }
     while (relay.messageIds.length > parts.length) {
-      await discord(
-        `/channels/${task.threadId}/messages/${relay.messageIds.at(-1)}`,
-        { method: "DELETE" },
-      );
+      try {
+        await discord(
+          `/channels/${task.threadId}/messages/${relay.messageIds.at(-1)}`,
+          { method: "DELETE" },
+        );
+      } catch (error) {
+        if (!isUnknownMessage(error)) throw error;
+      }
       relay.messageIds.pop();
       this.store.save(task);
     }

@@ -2092,3 +2092,32 @@ test("relay limits concurrent reads and refills capacity before a slow read fini
     f.store.close();
   }
 });
+
+test("relay resumes after a lost chunk deletion acknowledgement", async () => {
+  const f = fixture();
+  try {
+    await f.start();
+    f.setItems([item(0, "x".repeat(2200), "running")]);
+    await f.registry.sync(f.registry.saved("discord-thread")!, f.discord);
+    f.setItems([item(0, "done"), item(1, "later")]);
+    const sync = (failure: string) => {
+      const registry = new DeveloperTaskRegistry(f.client, f.store);
+      const discord = (async (path, init) => {
+        if (init?.method === "DELETE") throw new Error(failure);
+        return f.discord(path, init);
+      }) as DiscordRequest;
+      return registry.sync(registry.saved("discord-thread")!, discord);
+    };
+    await expect(sync("response lost")).rejects.toThrow("response lost");
+    await expect(sync("403 forbidden")).rejects.toThrow("403");
+    await expect(sync('404 {"code":10003}')).rejects.toThrow("404");
+    expect(f.posts.some((post) => post.body?.content === "later")).toBe(false);
+    await sync('404 {"code":10008,"message":"Unknown Message"}');
+    await sync("unexpected retry");
+    expect(
+      f.posts.filter((post) => post.body?.content === "later"),
+    ).toHaveLength(1);
+  } finally {
+    f.store.close();
+  }
+});
