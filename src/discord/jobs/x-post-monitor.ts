@@ -306,6 +306,24 @@ export async function runXPostDigestTick(
     ...dependencies,
   };
   const state = await deps.readState();
+  if (state.pendingReposts?.length) {
+    // Finish instant receipts in their original format, preserving channel progress.
+    rememberInstantPosts(
+      state,
+      state.pendingReposts.map(({ post }) => post.id),
+    );
+    await deliverReposts(
+      config,
+      destinations,
+      state,
+      {
+        saveState: deps.saveState,
+        send: (dest, post) =>
+          deps.send(dest, buildXPostMessage(post, config.handle).content),
+      },
+      true,
+    );
+  }
   let posts: XPost[] | undefined;
   try {
     posts = await deps.fetchPosts(config.feedUrl);
@@ -564,6 +582,10 @@ export async function runXPostRepostTick(
     pending.push({ post, deliveredChannelIds: [] });
     knownIds.add(post.id);
   }
+  rememberInstantPosts(
+    state,
+    pending.map(({ post }) => post.id),
+  );
   const advanced =
     latestPost && comparePostIds(latestPost.id, state.lastPostId) > 0;
   if (advanced) {
@@ -580,6 +602,24 @@ export async function runXPostRepostTick(
     await deps.saveState(state);
   }
 
+  await deliverReposts(config, destinations, state, deps);
+}
+
+function rememberInstantPosts(state: XPostState, ids: string[]) {
+  if (!state.digestSeenIds || !ids.length) return;
+  state.digestSeenIds = [...new Set([...state.digestSeenIds, ...ids])]
+    .sort(comparePostIds)
+    .slice(-101);
+}
+
+async function deliverReposts(
+  config: XPostMonitorConfig,
+  destinations: ServiceDestination[],
+  state: XPostState,
+  deps: Pick<RepostDependencies, "send" | "saveState">,
+  continueDigest = false,
+) {
+  const pending = state.pendingReposts ?? [];
   const blockedChannels = new Set<string>();
   let failure: unknown;
   let delivered = 0;
@@ -630,7 +670,10 @@ export async function runXPostRepostTick(
       `Sent @${config.handle} X post ${post.id} to ${delivery.delivered} Discord channel(s).`,
     );
   }
-  if (failure && !delivered) throw failure;
+  if (failure && !delivered) {
+    if (!continueDigest) throw failure;
+    console.warn("Could not finish saved instant reposts", failure);
+  }
 }
 
 export function startXPostMonitor() {
