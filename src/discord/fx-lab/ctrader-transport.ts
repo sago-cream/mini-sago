@@ -395,9 +395,7 @@ export class CTraderDemoWire implements DemoWire {
     const pending = id ? this.pending.get(id) : undefined;
     if (!pending || !id) return;
     if (type !== pending.expected && ![50, 2132, 2142].includes(type)) return;
-    clearTimeout(pending.timer);
-    this.pending.delete(id);
-    if (
+    const definitiveRejection =
       [2106, 2111].includes(pending.requestType) &&
       [2126, 2132, 2142].includes(type) &&
       payload.ctidTraderAccountId !== undefined &&
@@ -406,8 +404,10 @@ export class CTraderDemoWire implements DemoWire {
       payload.order === undefined &&
       typeof payload.errorCode === "string" &&
       definitiveValidationCodes.has(payload.errorCode) &&
-      (type !== 2126 || enumIs(payload.executionType, "ORDER_REJECTED", 7))
-    ) {
+      (type !== 2126 || enumIs(payload.executionType, "ORDER_REJECTED", 7));
+    clearTimeout(pending.timer);
+    this.pending.delete(id);
+    if (definitiveRejection) {
       pending.reject(new CTraderValidationRejection());
     } else if (type === pending.expected) pending.resolve(payload);
     else pending.reject(new Error("cTrader request rejected or unavailable."));

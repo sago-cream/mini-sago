@@ -811,6 +811,15 @@ test("demo transport correlates replies and collects timestamped bid and ask upd
     socket.emit({ payloadType: 2131, payload: { ...quote, bid: 110000 } });
     socket.emit({ payloadType: 2131, payload: { ...quote, ask: 110010 } });
     expect((await quotes).get(101)).toMatchObject({ bid: 1.1, ask: 1.1001 });
+    const malformed = wire.request(2106, 2126, {}, "malformed");
+    socket.emit({
+      clientMsgId: "malformed",
+      payloadType: 2126,
+      payload: { ctidTraderAccountId: null },
+    });
+    await expect(Promise.race([malformed, Bun.sleep(50)])).rejects.toThrow(
+      "disconnected",
+    );
   } finally {
     wire.close();
   }
