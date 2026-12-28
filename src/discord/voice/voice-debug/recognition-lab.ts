@@ -103,10 +103,20 @@ export class RecognitionLab {
     await this.save(record);
     return record;
   }
+  private updates = Promise.resolve();
+  private update(
+    id: string,
+    fields: Partial<Pick<Recording, "runs" | "expected" | "transcript">>,
+  ) {
+    const write = this.updates.then(async () => {
+      const current = await this.get(id);
+      await this.save({ ...current, ...fields });
+    });
+    this.updates = write.catch(() => {});
+    return write;
+  }
   async label(id: string, text: string) {
-    const record = await this.get(id);
-    record.transcript = text.slice(0, 4000);
-    await this.save(record);
+    await this.update(id, { transcript: text.slice(0, 4000) });
   }
   async audio(id: string) {
     return readFile(this.file(id, ".pcm"));
@@ -136,13 +146,13 @@ export class RecognitionLab {
       }));
       for (const run of runs) this.activeRuns.add(run.id);
       record.runs = [...record.runs, ...runs].slice(-20);
-      await this.save(record);
+      await this.update(id, { runs: record.runs, expected: record.expected });
       void (async () => {
         try {
           for (const run of runs) {
             run.status = "running";
             run.startedAt = Date.now();
-            await this.save(record);
+            await this.update(id, { runs: record.runs });
             try {
               run.result = await this.recognize(
                 audio,
@@ -155,7 +165,7 @@ export class RecognitionLab {
               run.error =
                 error instanceof Error ? error.message : "Recognition failed";
             }
-            await this.save(record);
+            await this.update(id, { runs: record.runs });
           }
         } catch (error) {
           console.warn("Could not save recognition comparison", error);
