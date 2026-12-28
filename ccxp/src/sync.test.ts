@@ -349,3 +349,58 @@ test("listing fingerprints ignore private ciphertext but track public PDF URLs",
   expect(c.id).toBe(d.id);
   expect(c.revision).not.toBe(d.revision);
 });
+
+test("legacy public attachments refresh changed URLs even after an incorrect migration", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-legacy-"));
+  try {
+    for (const legacy of [true, false]) {
+      const path = join(root, String(legacy));
+      const link = (name: string) =>
+        meetingLink(
+          "13",
+          "record",
+          "https://academic.site.nthu.edu.tw/var/file/7/1007/img/4647/" +
+            name +
+            ".pdf",
+          base,
+        )!;
+      let current = link("old");
+      let attempts = 0;
+      const source = {
+        list: async () => [current],
+        download: async () => {
+          attempts++;
+          if (attempts === 2) throw new Error("offline");
+          return {
+            bytes: new TextEncoder().encode("<p>fixture</p>"),
+            contentType: "text/html; charset=utf-8",
+          };
+        },
+      };
+      const options = { categories: ["13"] as ["13"] };
+      await syncMeetings(source, path, options);
+      current = link("new");
+      const db = new Database(path);
+      if (legacy) db.exec("DELETE FROM metadata WHERE key='listingsVersion'");
+      else
+        db.query("UPDATE metadata SET value=? WHERE key='listings'").run(
+          JSON.stringify({
+            [current.id]: {
+              revision: current.revision,
+              fetchedRevision: current.revision,
+              fresh: false,
+            },
+          }),
+        );
+      db.close();
+      expect((await syncMeetings(source, path, options)).pending).toBe(1);
+      expect(readDocuments(path)[0].sourceUrl).toBe(link("old").sourceUrl);
+      expect((await syncMeetings(source, path, options)).pending).toBe(0);
+      expect(readDocuments(path)[0].sourceUrl).toBe(current.sourceUrl);
+      await syncMeetings(source, path, options);
+      expect(attempts).toBe(3);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
