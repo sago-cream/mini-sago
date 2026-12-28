@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import * as subscriptions from "../service-subscriptions";
 import { macAgentBridge } from "../../chatbot/bridge";
 import { parseChatbotJob } from "../../../contracts/worker-contract";
 
@@ -129,6 +130,14 @@ describe("X daily Chinese digest", () => {
     const { send: _send, ...deps } = f.deps;
     const bodies: Array<Record<string, unknown>> = [];
     let wrongGuild = false;
+    let active = true;
+    const store = new subscriptions.ServiceSubscriptionStore("", {});
+    store.destinations = (service) =>
+      active && service === f.config.service ? destinations : [];
+    const getStore = spyOn(
+      subscriptions,
+      "getServiceSubscriptionStore",
+    ).mockReturnValue(store);
     const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -172,7 +181,15 @@ describe("X daily Chinese digest", () => {
       ).rejects.toThrow("saved for retry");
       expect(bodies).toHaveLength(4);
       expect(other.state.digest).toBeDefined();
+      wrongGuild = false;
+      active = false;
+      await expect(
+        runXPostDigestTick(other.config, destinations, after, otherDeps),
+      ).rejects.toThrow("saved for retry");
+      expect(bodies).toHaveLength(4);
+      expect(other.state.digest).toBeDefined();
     } finally {
+      getStore.mockRestore();
       fetchMock.mockRestore();
     }
   });

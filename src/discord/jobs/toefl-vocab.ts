@@ -1,3 +1,4 @@
+import { sendSubscriptionMessage } from "./subscription-message";
 import { managedServices } from "../managed-services";
 import vocabData from "./toefl-vocab.json";
 import { createDiscordRequest, type DiscordRequest } from "../api/request";
@@ -74,11 +75,6 @@ type ToeflVocabMessagePayload = {
   allowed_mentions: {
     parse: [];
   };
-};
-
-type DiscordChannel = {
-  id: string;
-  guild_id?: string;
 };
 
 type TimeParts = {
@@ -228,33 +224,6 @@ export function buildToeflVocabMessagePayload({
   };
 }
 
-async function sendDiscordChannelMessage({
-  discordRequest,
-  channelId,
-  guildId,
-  payload,
-}: {
-  discordRequest: DiscordRequest;
-  channelId: string;
-  guildId: string;
-  payload: ToeflVocabMessagePayload;
-}) {
-  const channel = await discordRequest<DiscordChannel>(
-    `/channels/${channelId}`,
-  );
-
-  if (channel.guild_id !== guildId) {
-    throw new Error(
-      `TOEFL vocab channel ${channelId} belongs to guild ${channel.guild_id ?? "unknown"}, not configured guild ${guildId}.`,
-    );
-  }
-
-  await discordRequest(`/channels/${channelId}/messages`, {
-    method: "POST",
-    body: payload,
-  });
-}
-
 export async function sendDailyToeflVocabIfDue(
   config: ToeflVocabSchedulerConfig,
   now = new Date(),
@@ -306,13 +275,16 @@ export async function sendDailyToeflVocabIfDue(
     options.discordRequest ?? createDiscordRequest(config.botToken);
 
   const delivery = remaining.length
-    ? await deliverToServiceDestinations(remaining, ({ channelId, guildId }) =>
-        sendDiscordChannelMessage({
+    ? await deliverToServiceDestinations(remaining, (destination) =>
+        sendSubscriptionMessage(
           discordRequest,
-          channelId,
-          guildId,
-          payload: pending.payload,
-        }),
+          "toefl_vocab",
+          destination,
+          pending.payload,
+          options.destinations
+            ? { enabled: () => true, destinations: () => destinations }
+            : undefined,
+        ),
       )
     : { delivered: 0, failedChannelIds: [] };
   pending.deliveredChannelIds = [

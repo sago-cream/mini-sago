@@ -1,3 +1,4 @@
+import { sendSubscriptionMessage } from "./subscription-message";
 import { managedServices } from "../managed-services";
 import {
   collectEventReminders,
@@ -73,10 +74,6 @@ export type XPostState = {
   pendingReposts?: { post: XPost; deliveredChannelIds: string[] }[];
   digest?: XPostDigest;
   eventReminders?: XEventReminder[];
-};
-
-type DiscordChannel = {
-  guild_id?: string;
 };
 
 function comparePostIds(a: string, b: string) {
@@ -252,23 +249,10 @@ async function sendXPayload(
   users: string[] = [],
 ) {
   const discordRequest = createDiscordRequest(config.botToken);
-  const channel = await discordRequest<DiscordChannel>(
-    `/channels/${destination.channelId}`,
-  );
-
-  if (channel?.guild_id !== destination.guildId) {
-    throw new Error(
-      `X post channel ${destination.channelId} belongs to guild ${channel?.guild_id ?? "unknown"}, not configured guild ${destination.guildId}.`,
-    );
-  }
-
-  await discordRequest(`/channels/${destination.channelId}/messages`, {
-    method: "POST",
-    body: {
-      content: [...users.map((id) => `<@${id}>`), content].join(" "),
-      allowed_mentions: users.length ? { parse: [], users } : { parse: [] },
-      ...(suppressEmbeds ? { flags: 4 } : {}),
-    },
+  await sendSubscriptionMessage(discordRequest, config.service, destination, {
+    content: [...users.map((id) => `<@${id}>`), content].join(" "),
+    allowed_mentions: users.length ? { parse: [], users } : { parse: [] },
+    ...(suppressEmbeds ? { flags: 4 } : {}),
   });
 }
 
