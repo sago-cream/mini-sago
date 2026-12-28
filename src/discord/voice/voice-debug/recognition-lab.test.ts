@@ -130,3 +130,26 @@ test("only the new comparison's runs appear active after restart", async () => {
   }
   expect(calls).toBe(2);
 });
+
+test("a label saved during comparison survives the next result", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "voice-label-"));
+  try {
+    const lab = new RecognitionLab(dir, async () => {
+      await lab.label(record.id, "edited transcript");
+      throw new Error("fixture");
+    });
+    const record = await lab.store(Buffer.alloc(0));
+    await lab.run(record.id, defaultProfiles.slice(0, 1), "");
+    for (
+      let i = 0;
+      i < 100 && (await lab.get(record.id)).runs[0]?.status !== "error";
+      i++
+    )
+      await Bun.sleep(5);
+    const saved = await new RecognitionLab(dir).get(record.id);
+    expect(saved.runs[0]?.error).toBe("fixture");
+    expect(saved.transcript).toBe("edited transcript");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
