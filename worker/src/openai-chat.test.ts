@@ -997,3 +997,46 @@ test("FX reviews can query only the isolated research desk and finish after four
     store.close();
   }
 });
+
+test.each([2, 1.5])(
+  "the final chat round cannot execute an unacknowledged tool call",
+  async (maxRounds) => {
+    const choices: unknown[] = [];
+    let writes = 0;
+    const client = new OpenAI({
+      apiKey: "fixture",
+      fetch: async (_url, init) => {
+        choices.push(JSON.parse(String(init?.body)).tool_choice);
+        return streamResponse([
+          {
+            type: "function_call",
+            name: "write",
+            call_id: "call-" + choices.length,
+            arguments: "{}",
+          },
+        ]);
+      },
+    });
+    await expect(
+      runOpenAIChat({
+        ...options,
+        client,
+        maxRounds,
+        localTools: [
+          {
+            name: "write",
+            traceName: "write",
+            description: "fixture",
+            parameters: { type: "object" },
+            async call() {
+              writes++;
+              return { content: [{ type: "text", text: "ok" }] };
+            },
+          },
+        ],
+      }),
+    ).rejects.toThrow("tool-call limit");
+    expect(writes).toBe(1);
+    expect(choices).toEqual([undefined, "none"]);
+  },
+);

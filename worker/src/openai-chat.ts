@@ -180,9 +180,9 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
                 }
               : { instructions }),
             input,
-            // Reserve the last bounded research round for the structured decision.
+            // Reserve the final round for an answer that can acknowledge earlier actions.
             tools,
-            ...(options.fxTurns && round === rounds - 1
+            ...((options.fxTurns || boundTools.size) && round + 1 >= rounds
               ? { tool_choice: "none" as const }
               : {}),
             // Retain encrypted reasoning locally for stateless tool continuations.
@@ -257,6 +257,7 @@ export async function runOpenAIChat(options: ChatOptions): Promise<string> {
           throw new Error("OpenAI chat returned no answer.");
         return response.output_text;
       }
+      if (round + 1 >= rounds) break;
       input.push(...toResponseInputItems(response.output));
       for (const call of calls) {
         options.signal?.throwIfAborted();
