@@ -560,11 +560,6 @@ function pruneSessions(now = Date.now()) {
   for (const [token, session] of sessions) {
     if (session.expiresAt <= now) sessions.delete(token);
   }
-  while (sessions.size >= MAX_MCP_SESSIONS) {
-    const oldest = sessions.keys().next().value;
-    if (!oldest) break;
-    sessions.delete(oldest);
-  }
 }
 
 function sanitizeToolValue(value: unknown): unknown {
@@ -2298,6 +2293,11 @@ export function registerChatbotMcpSession(
     searchUnavailable: false,
     mediaRegistry: options.mediaRegistry ?? handlers.mediaRegistry,
   };
+  while (sessions.size >= MAX_MCP_SESSIONS) {
+    const oldest = sessions.keys().next().value;
+    if (!oldest) break;
+    sessions.delete(oldest);
+  }
   sessions.set(token, session);
 
   const extend = (ttlMs: number) => {
