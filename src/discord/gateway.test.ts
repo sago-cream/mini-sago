@@ -98,3 +98,26 @@ test("FX Lab delivers local mentions and follow-ups to chat once and ignores rel
     room.mockRestore();
   }
 });
+
+test("delayed invalid-session close cannot disconnect a replacement socket", async () => {
+  const client: InstagramGatewayClient = Object.create(
+    InstagramGatewayClient.prototype,
+  );
+  const closed: string[] = [];
+  const socket = (id: string) =>
+    ({ close: () => closed.push(id) }) as unknown as WebSocket;
+  const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+    wake: () => void,
+  ) => queueMicrotask(wake)) as unknown as typeof setTimeout);
+  try {
+    client["socket"] = socket("old");
+    const delayed = client["handleInvalidSession"](false);
+    client["socket"] = socket("replacement");
+    await delayed;
+    expect(closed).toEqual([]);
+    await client["handleInvalidSession"](true);
+    expect(closed).toEqual(["replacement"]);
+  } finally {
+    timer.mockRestore();
+  }
+});

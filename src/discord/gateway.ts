@@ -806,6 +806,7 @@ export class InstagramGatewayClient implements VoiceGateway {
   }
 
   private async handleInvalidSession(canResume: boolean) {
+    const socket = this.socket;
     if (!canResume) {
       this.sessionId = null;
       this.sequence = null;
@@ -813,7 +814,7 @@ export class InstagramGatewayClient implements VoiceGateway {
     }
 
     await sleep(1_000 + Math.random() * 4_000);
-    this.socket?.close(4000, "Invalid session");
+    if (this.socket === socket) socket?.close(4000, "Invalid session");
   }
 
   private shouldReconnect(code: number) {
