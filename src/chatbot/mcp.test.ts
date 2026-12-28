@@ -2549,3 +2549,42 @@ test("member API consumption is bound to the host guild and unavailable in DMs",
     session.revoke();
   }
 });
+
+test("authentication at capacity preserves sessions until a new registration", async () => {
+  const register = () => registerChatbotMcpSession(handlers());
+  const sessions = Array.from({ length: 100 }, register);
+  const initialize = async (index: number) => {
+    const response = await handleChatbotMcpRequest(
+      new Request("https://fixture.invalid/api/chatbot/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessions[index]!.token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "fixture", version: "1" },
+          },
+        }),
+      }),
+    );
+    await response.text();
+    return response.status;
+  };
+  try {
+    expect(await initialize(99)).toBe(200);
+    expect(await initialize(0)).toBe(200);
+    sessions.push(register());
+    expect(await initialize(0)).toBe(401);
+    expect(await initialize(1)).toBe(200);
+    expect(await initialize(100)).toBe(200);
+  } finally {
+    for (const session of sessions) session.revoke();
+  }
+});
