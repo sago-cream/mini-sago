@@ -1,3 +1,4 @@
+import { isUnknownMessage } from "../discord/api/request";
 import { userMirror } from "./t3-user-mirror";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -39,16 +40,6 @@ import {
   type DiscordMessage,
   type DiscordRequest,
 } from "./chatbot-context";
-
-function isUnknownMessage(error: unknown) {
-  if (!(error instanceof Error) || !error.message.startsWith("404 "))
-    return false;
-  try {
-    return JSON.parse(error.message.slice(4))?.code === 10008;
-  } catch {
-    return false;
-  }
-}
 
 /** Transport identity stays separate from quoted/forwarded user content. */
 function discordOriginContext(task: SavedDeveloperThread, messageId: string) {

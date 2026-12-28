@@ -121,3 +121,45 @@ test("delayed invalid-session close cannot disconnect a replacement socket", asy
     timer.mockRestore();
   }
 });
+
+test("social replacement retains the caption only after confirming a lost deletion", async () => {
+  for (const outcome of ["missing", "present", "denied", "unknown channel"]) {
+    const client: InstagramGatewayClient = Object.create(
+      InstagramGatewayClient.prototype,
+    );
+    const calls: string[] = [];
+    Object.assign(client, {
+      getSocialWebhookDestination: async () => ({ webhookChannelId: "c" }),
+      getSocialWebhook: async () => ({ id: "hook", token: "fixture" }),
+      discordRequest: async (path: string, options?: { method?: string }) => {
+        calls.push(options?.method ?? "GET");
+        if (options?.method === "POST") return { id: "proxy" };
+        if (path.startsWith("/webhooks")) return;
+        if (options?.method === "DELETE")
+          throw Error(outcome === "denied" ? "403 forbidden" : "response lost");
+        if (outcome === "present") return { id: "original" };
+        throw Error(
+          outcome === "missing" ? '404 {"code":10008}' : '404 {"code":10003}',
+        );
+      },
+    });
+    const result = client["replaceSocialMessage"](
+      {
+        id: "original",
+        channel_id: "c",
+        timestamp: "",
+        author: { id: "123", username: "fixture" },
+      },
+      "caption https://example.test/",
+    );
+    if (outcome === "missing") await result;
+    else await expect(result).rejects.toThrow();
+    expect(calls).toEqual(
+      outcome === "missing"
+        ? ["POST", "DELETE", "GET"]
+        : outcome === "denied"
+          ? ["POST", "DELETE", "DELETE"]
+          : ["POST", "DELETE", "GET", "DELETE"],
+    );
+  }
+});

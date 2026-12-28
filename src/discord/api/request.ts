@@ -75,3 +75,13 @@ export function createDiscordRequest(
 
   return discordRequest;
 }
+
+export function isUnknownMessage(error: unknown) {
+  if (!(error instanceof Error) || !error.message.startsWith("404 "))
+    return false;
+  try {
+    return JSON.parse(error.message.slice(4))?.code === 10008;
+  } catch {
+    return false;
+  }
+}

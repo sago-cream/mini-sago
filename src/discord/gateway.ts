@@ -41,7 +41,11 @@ import {
   prewarmVoiceChatSpeech,
   respondToVoiceChat,
 } from "../chatbot/voice-chat";
-import { createDiscordRequest, type DiscordRequest } from "./api/request";
+import {
+  createDiscordRequest,
+  isUnknownMessage,
+  type DiscordRequest,
+} from "./api/request";
 import {
   createEphemeralInteractionResponder,
   deferEphemeralInteraction,
@@ -1048,6 +1052,16 @@ export class InstagramGatewayClient implements VoiceGateway {
         { method: "DELETE" },
       );
     } catch (error) {
+      // A transport failure can arrive after Discord has already deleted the original.
+      if (!(error instanceof Error && /^4\d\d\b/.test(error.message))) {
+        try {
+          await this.discordRequest(
+            `/channels/${message.channel_id}/messages/${message.id}`,
+          );
+        } catch (lookupError) {
+          if (isUnknownMessage(lookupError)) return;
+        }
+      }
       try {
         await this.discordRequest(
           `/webhooks/${webhook.id}/${webhook.token}/messages/${proxyMessage.id}${
