@@ -569,6 +569,39 @@ export class FxLabStore {
     );
   }
 
+  deferCommentary(key: string, now: number) {
+    // No send yet. Never replace an attempted delivery or reset its nonce window.
+    this.db.run("INSERT OR IGNORE INTO delivery VALUES (?, ?, 'deferred')", [
+      key,
+      now,
+    ]);
+  }
+
+  missedCommentary(channelId: string, latest: string, now: number) {
+    // Bound catch-up to three earlier reports from the past day per channel.
+    return this.db
+      .query<
+        { date: string; content: string },
+        [string, string, string, number, number, number]
+      >(
+        `
+      SELECT r.date, json_extract(r.record,'$.commentary') AS content
+      FROM practice_research r JOIN delivery d ON d.key='report:commentary:' || r.date || ':' || ?
+      WHERE r.date >= ? AND r.date < ? AND (
+        (d.status='deferred' AND d.attempted_at >= ?) OR
+        (d.status='failed' AND d.attempted_at BETWEEN ? AND ?)
+      ) ORDER BY (d.status='failed') DESC, d.attempted_at, r.date LIMIT 3`,
+      )
+      .all(
+        channelId,
+        new Date(now - 86400000).toISOString().slice(0, 16),
+        latest,
+        now - 86400000,
+        now - 120000,
+        now - 30000,
+      );
+  }
+
   // Retry a failed report once in Discord's short nonce deduplication window.
   // A stale attempt could already have been delivered before a crash.
   reportDue(key: string, now: number) {
@@ -578,12 +611,19 @@ export class FxLabStore {
         [string]
       >("SELECT status, attempted_at FROM delivery WHERE key=?")
       .get(key);
-    if (!row) return true;
+    if (!row || row.status === "deferred") return true;
     const age = now - row.attempted_at;
     return row.status === "failed" && age >= 30000 && age <= 120000;
   }
   claimReport(key: string, now: number) {
     if (this.claimDelivery(key, now)) return true;
+    if (
+      this.db.run(
+        "UPDATE delivery SET status='attempted', attempted_at=? WHERE key=? AND status='deferred'",
+        [now, key],
+      ).changes === 1
+    )
+      return true;
     return (
       this.db.run(
         "UPDATE delivery SET status='retrying' WHERE key=? AND status='failed' AND attempted_at BETWEEN ? AND ?",

@@ -201,13 +201,17 @@ export async function runFxCycle(deps: Dependencies) {
     !store.pendingBrokerRecord()
   )
     return;
-  const fanOut = async (key: string, content: string) => {
+  const fanOut = async (key: string, content: string, onlyChannel?: string) => {
     for (const destination of destinations()) {
+      if (onlyChannel !== undefined && destination.channelId !== onlyChannel)
+        continue;
       const deliveryKey = `report:${key}:${destination.channelId}`;
       if (!store.reportDue(deliveryKey, now().getTime())) continue;
       try {
         await deps.preflight?.(destination);
       } catch {
+        if (key.startsWith("commentary:"))
+          store.deferCommentary(deliveryKey, now().getTime());
         console.warn(
           `FX Lab report preflight failed for ${destination.channelId}; will retry.`,
         );
@@ -291,7 +295,24 @@ export async function runFxCycle(deps: Dependencies) {
         formatPracticeReport(result),
       );
   };
-  if (latest) await publish(latest);
+  if (latest) {
+    for (const { channelId } of destinations()) {
+      for (const missed of store.missedCommentary(
+        channelId,
+        cycleKey(latest),
+        now().getTime(),
+      )) {
+        const content = safeRationale(missed.content);
+        if (content)
+          await fanOut(
+            "commentary:" + missed.date,
+            `補發（${missed.date} UTC）\n${content}`,
+            channelId,
+          );
+      }
+    }
+    await publish(latest);
+  }
   // Close out completed UTC periods even when the market is shut.
   const reviewTime = now(),
     reviewDay = reviewTime.toISOString().slice(0, 10);

@@ -618,12 +618,14 @@ test("only failed bot reports get one bounded retry", () => {
     const key = "report:test";
     expect(store.claimReport(key, 0)).toBe(true);
     store.finishDelivery(key, false);
+    store.deferCommentary(key, 1000);
     expect(store.reportDue(key, 1000)).toBe(false);
     expect(store.reportDue(key, 121000)).toBe(false);
     expect(store.reportDue(key, 60000)).toBe(true);
     expect(store.claimReport(key, 60000)).toBe(true);
     expect(store.claimReport(key, 60000)).toBe(false);
     store.finishDelivery(key, false);
+    store.deferCommentary(key, 1000);
     expect(store.reportDue(key, 90000)).toBe(false);
   } finally {
     store.close();
@@ -1137,6 +1139,77 @@ test("market closure and account errors have independent daily notices and retry
     expect(messages[1]).not.toContain("休市");
     expect(retries).toBe(3);
     expect(store.latest()).toBeFalsy();
+  } finally {
+    store.close();
+  }
+});
+
+test("older commentary retries after restart only for its missed destination", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fx-commentary-"));
+  const sent: string[] = [];
+  try {
+    for (const [index, minutes] of [0, 60, 61, 62].entries()) {
+      const store = new FxLabStore(join(dir, "fixture.sqlite"));
+      try {
+        const broker = mockBroker(store);
+        const now = () => new Date(+observed("2026-06-25") + minutes * 60000);
+        const obs = await broker.observe();
+        obs.mark.at = +now();
+        obs.account.observedAt = now().toISOString();
+        broker.observe = async () => obs;
+        await runFxCycle({
+          store,
+          broker,
+          now,
+          destinations: () =>
+            (index < 2 ? ["a", "b"] : ["a", "b", "c"]).map((channelId) => ({
+              channelId,
+              guildId: "g",
+            })),
+          fetchHistory: async () => history("2026-06-25"),
+          propose: async (record) => {
+            record.commentary = "這是第" + index + "則觀察";
+            return hold("先觀望");
+          },
+          preflight: async (d) => {
+            if (index < 2 && d.channelId === "b") throw Error("offline");
+          },
+          deliver: async (d, c) => {
+            if (c.includes("第0則")) sent.push(d.channelId);
+          },
+        });
+      } finally {
+        store.close();
+      }
+    }
+    expect(sent).toEqual(["a", "b"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("short commentary retry windows take priority over deferred reports", () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const now = +observed("2026-06-25");
+    for (const hour of [10, 11, 12, 13]) {
+      const date = "2026-06-25T" + hour + ":00";
+      store["db"].run("INSERT INTO practice_research VALUES (?, ?)", [
+        date,
+        JSON.stringify({ commentary: String(hour) }),
+      ]);
+      const key = "report:commentary:" + date + ":c";
+      if (hour === 13) {
+        store.claimReport(key, now - 60000);
+        store.finishDelivery(key, false);
+      } else store.deferCommentary(key, now - 120000);
+    }
+    const missed = (at: number) =>
+      store
+        .missedCommentary("c", "2026-06-25T17:00", at)
+        .map((row) => row.content);
+    expect(missed(now)).toEqual(["13", "10", "11"]);
+    expect(missed(now + 61000)).toEqual(["10", "11", "12"]);
   } finally {
     store.close();
   }
