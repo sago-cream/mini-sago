@@ -44,15 +44,19 @@ export async function syncMeetings(
     links.forEach((link, index) => {
       const old = manifest?.[link.id];
       const cached = previous.get(link.id);
+      // Older migrations could record a new URL's revision against the old file.
+      const changedSource = cached && cached.sourceUrl !== link.sourceUrl;
       const fresh = Boolean(
-        manifest && (!old || old.revision !== link.revision || old.fresh),
+        changedSource ||
+        (manifest && (!old || old.revision !== link.revision || old.fresh)),
       );
       listings[link.id] = {
         revision: link.revision,
         // Adopt existing snapshots without discarding their cached records.
-        fetchedRevision:
-          old?.fetchedRevision ??
-          (cached && !manifest ? link.revision : undefined),
+        fetchedRevision: changedSource
+          ? undefined
+          : (old?.fetchedRevision ??
+            (cached && !manifest ? link.revision : undefined)),
         fresh,
       };
       const revalidate =
