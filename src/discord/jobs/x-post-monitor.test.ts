@@ -10,6 +10,8 @@ import {
   parseXPosts,
   shouldCheckpointXPostState,
   runXPostRepostTick,
+  runXPostDigestTick,
+  type XPost,
 } from "./x-post-monitor";
 
 const sampleFeed = `<?xml version="1.0" encoding="UTF-8"?>
@@ -282,3 +284,77 @@ describe("X post monitor", () => {
     );
   });
 });
+
+test.each([false, true])(
+  "switching back to digest remembers instant deliveries and retries only missed channels",
+  async (legacy) => {
+    const root = await mkdtemp(join(tmpdir(), "x-modes-"));
+    try {
+      const config = {
+        ...getXPostMonitorConfigs({ DISCORD_BOT_TOKEN: "fixture" })[0]!,
+        service: "x_posts_hololive_dreams" as const,
+        handle: "hololive_dreams",
+        stateFile: join(root, "state.json"),
+        onlyAuthoredPosts: true,
+      };
+      const destinations = ["a", "b"].map((channelId) => ({
+        guildId: "g",
+        channelId,
+      }));
+      const now = new Date("2026-12-21T22:00:00Z");
+      await writeFile(
+        config.stateFile,
+        JSON.stringify({ lastPostId: "11", digestSeenIds: ["10", "11"] }),
+      );
+      const post = (id: string) => ({
+        id,
+        text: "fixture",
+        url: "https://x.com/hololive_dreams/status/" + id,
+        publishedAt: "2026-12-21T12:00:00Z",
+      });
+      const sent: string[] = legacy ? ["a14"] : [];
+      if (legacy)
+        await writeFile(
+          config.stateFile,
+          JSON.stringify({
+            lastPostId: "14",
+            digestSeenIds: ["10", "11"],
+            pendingReposts: [{ post: post("14"), deliveredChannelIds: ["a"] }],
+          }),
+        );
+      await runXPostRepostTick(config, destinations, now, {
+        fetchPosts: async () => [post("13"), post("14")],
+        send: async ({ channelId }, p) => {
+          if (!legacy && p.id === "14" && channelId === "b")
+            throw Error("offline");
+          sent.push(channelId + p.id);
+        },
+      });
+      const summarize = async (posts: XPost[]) =>
+        JSON.stringify({
+          summaries: posts.map(({ id }) => ({ id, summary: "測試" })),
+        });
+      for (let i = 0; i < 2; i++)
+        await runXPostDigestTick(
+          { ...config, digestSchedule: { time: "21:00", timezone: "UTC" } },
+          destinations,
+          now,
+          {
+            fetchPosts: async () => ["12", "13", "14"].map(post),
+            summarize,
+            analyzeEvents: summarize,
+            send: async ({ channelId }, text) => {
+              for (const match of text.matchAll(/status\/(\d+)/g))
+                sent.push(channelId + match[1]);
+            },
+          },
+        );
+      expect(sent.sort()).toEqual(["a12", "a13", "a14", "b12", "b13", "b14"]);
+      expect(
+        JSON.parse(await readFile(config.stateFile, "utf8")).pendingReposts,
+      ).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
