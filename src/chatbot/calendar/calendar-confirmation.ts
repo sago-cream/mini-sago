@@ -560,6 +560,7 @@ export async function handleCalendarConfirmation(
           error: undefined,
         };
         draft.result = `「${title(draft)}」草稿已替換。`;
+        delete draft.expiryNoticePending;
         put(draft);
         put(fresh);
         await patch(fresh);

@@ -693,3 +693,28 @@ test("expiry isolates failed edits, retries them and preserves concurrent discus
     "/channels/channel1/messages/preview1",
   ]);
 });
+
+test("an unacknowledged expiry edit cannot overwrite refreshed controls", async () => {
+  const f = fixture();
+  await f.wrapped.call("create_calendar_event", booking);
+  await expireCalendarDrafts(
+    async (path, options) => {
+      await f.discord(path, options);
+      throw new Error("lost acknowledgement");
+    },
+    Date.now() + 16 * 60000,
+  );
+  await handleCalendarConfirmation(
+    f.button("refresh"),
+    f.discord,
+    {},
+    () => f.client,
+  );
+  const count = f.messages.length;
+  await expireCalendarDrafts(f.discord);
+  expect(f.messages).toHaveLength(count);
+  expect(JSON.stringify(f.messages.at(-1)?.body.components)).toContain(
+    "calendar:confirm:",
+  );
+  expect(f.mutations).toHaveLength(0);
+});
