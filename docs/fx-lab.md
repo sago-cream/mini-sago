@@ -224,16 +224,16 @@ An empty `replace: {}` clears the plan. Ordinary chat cannot call these tools.
 All fields are optional. Omitting a limit in a replacement turns it off.
 Percentages use percentage points, so 2 means 2%.
 
-| Field | Effect |
-| --- | --- |
-| `thesis` | Private objective, evidence or revision notes, up to 1,000 characters. |
-| `lookbackMinutes` | Up to 24 automatic midpoint samples from the last 15 days. An empty list disables these samples. |
+| Field                                     | Effect                                                                                                                                          |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thesis`                                  | Private objective, evidence or revision notes, up to 1,000 characters.                                                                          |
+| `lookbackMinutes`                         | Up to 24 automatic midpoint samples from the last 15 days. An empty list disables these samples.                                                |
 | `reviewOnMovePct`, `reviewOnNavChangePct` | Wake research on a move in any tracked currency or account NAV in either direction since the previous review. Each review resets the reference. |
-| `maxBuyUsd` | Maximum integer USD per purchase. Zero pauses purchases. |
-| `maxCurrencyPct`, `maxGrossPct` | Per-currency and combined foreign exposure as percentages of current NAV. |
-| `pauseAtDrawdownPct` | Pause purchases at or beyond this decline from peak NAV. |
-| `maxSpreadPct` | Maximum buy spread relative to bid at sizing time. |
-| `minBuyMinutes`, `maxBuys24h` | Minimum spacing and rolling 24-hour count of attempted purchases, including rejected submissions. |
+| `maxBuyUsd`                               | Maximum integer USD per purchase. Zero pauses purchases.                                                                                        |
+| `maxCurrencyPct`, `maxGrossPct`           | Per-currency and combined foreign exposure as percentages of current NAV.                                                                       |
+| `pauseAtDrawdownPct`                      | Pause purchases at or beyond this decline from peak NAV.                                                                                        |
+| `maxSpreadPct`                            | Maximum buy spread relative to bid at sizing time.                                                                                              |
+| `minBuyMinutes`, `maxBuys24h`             | Minimum spacing and rolling 24-hour count of attempted purchases, including rejected submissions.                                               |
 
 The read-only `performance` tool reports sampled NAV change, return and worst
 drawdown against the running account peak over a chosen window of up to 15 days.
