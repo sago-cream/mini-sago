@@ -2,10 +2,10 @@ import { cycleKey, type Mark } from "./intraday";
 import { createHash } from "node:crypto";
 import {
   FX_CURRENCIES,
-  MAX_FX_TRADE_USD,
   fxDecisionSchema,
   type FxCurrency,
 } from "../../../contracts/fx-lab";
+import { buyCapacity, type FxStrategy } from "./strategy";
 import { INITIAL_USD, type FxJournal } from "./account";
 import { currencyMap, DAY_MS } from "./rates";
 import type {
@@ -82,7 +82,7 @@ export function isFreshQuote(q: SpotQuote, now: Date) {
   return (
     q.bid > 0 &&
     q.ask >= q.bid &&
-    (q.ask - q.bid) / q.bid <= 0.005 &&
+    Number.isFinite(q.ask) &&
     [q.bidTime, q.askTime].every(
       (x) => Number.isFinite(x) && t - x <= 60_000 && t - x >= -5_000,
     )
@@ -514,7 +514,14 @@ export function planPracticeOrder(
   fingerprint: string,
   now: Date,
 ): BrokerIntent | undefined {
-  return sizeOrder(record.decision, cycleKey(record), state, fingerprint, now);
+  return sizeOrder(
+    record.decision,
+    cycleKey(record),
+    state,
+    fingerprint,
+    now,
+    record.strategy,
+  );
 }
 
 function sizeOrder(
@@ -523,6 +530,7 @@ function sizeOrder(
   state: DemoMarketState,
   fingerprint: string,
   now: Date,
+  strategy: FxStrategy = {},
 ) {
   const decision = fxDecisionSchema.parse(proposal);
   if (decision.action === "hold" || !decision.currency) return;
@@ -533,16 +541,18 @@ function sizeOrder(
   const symbol = market[c],
     unitUsd = usdPerBase(c, market);
   if (!isFreshQuote(symbol, now)) return;
-  let allowed = Math.min(decision.notionalUsd, MAX_FX_TRADE_USD);
+  let allowed = decision.notionalUsd;
   let position: Position | undefined;
   if (buy) {
-    if (snapshot.nav < snapshot.peakNav * 0.9) return;
-    const capital =
-      Math.min(snapshot.nav, snapshot.balance, INITIAL_USD) * 0.99;
     allowed = Math.min(
       allowed,
-      capital * 0.2 - snapshot.units[c] * unitUsd,
-      capital * 0.5 - snapshot.grossUsd,
+      buyCapacity(
+        snapshot,
+        c,
+        unitUsd,
+        ((symbol.ask - symbol.bid) / symbol.bid) * 100,
+        strategy,
+      ),
     );
   } else {
     position = positions
@@ -713,14 +723,14 @@ export class PracticeAccount {
       netUnrealizedUsd: p.netUnrealizedUsd,
     }));
     snapshot.options = [];
-    const windowOpen = this.store.orderWindowOpen(at);
-    for (const currency of windowOpen ? FX_CURRENCIES : []) {
+    // Show broker size bounds even when the agent may revise its own limits.
+    for (const currency of FX_CURRENCIES) {
       for (const action of ["buy", "sell"] as const) {
         const order = sizeOrder(
           {
             action,
             currency,
-            notionalUsd: MAX_FX_TRADE_USD,
+            notionalUsd: Number.MAX_SAFE_INTEGER,
             rationale: "preview",
           },
           "preview",
@@ -735,6 +745,7 @@ export class PracticeAccount {
           action,
           maxBaseUnits: order.volume / 100,
           estimatedUsd: Number(order.estimatedNotionalUsd.toFixed(2)),
+          spreadPct: 100 * ((q.ask - q.bid) / q.bid),
           spreadPips: Number(
             ((q.ask - q.bid) / (currency === "JPY" ? 0.01 : 0.0001)).toFixed(2),
           ),
@@ -839,7 +850,7 @@ export class PracticeAccount {
     if (!this.store.claimBroker(pending))
       return (
         this.store.brokerRecord(date) ??
-        skip("已達交易頻率上限或有待確認訂單，不重複下單。")
+        skip("這次觸及我設定的買入頻率，或已有待確認訂單。")
       );
     try {
       await this.client.submit(intent);

@@ -151,7 +151,7 @@ describe("FX Lab reference data and account", () => {
         formatFxReport({ ...second, decision: hold("我看了定盤價。") }),
       ).toContain("歐央行匯率 2026-06-26");
       expect(report).not.toContain("被動外匯組合");
-      for (const notionalUsd of [-1, 0, 2001, 1.5])
+      for (const notionalUsd of [-1, 0, Number.MAX_SAFE_INTEGER + 1, 1.5])
         expect(
           fxDecisionSchema.safeParse({ ...buy, notionalUsd }).success,
         ).toBe(false);
@@ -782,12 +782,12 @@ test("risk notes lead with the actual warning and preserve both metrics", () => 
     peak: 10000,
     gross: 1000,
   };
-  const dip = formatRisk(mark);
+  const dip = formatRisk(mark, true);
   expect(dip).toStartWith("嗯…我先不加碼了");
   expect(dip).toContain("12.00%");
   expect(dip).toContain("$1,000.00");
-  const exposure = formatRisk({ ...mark, nav: 9900, gross: 5100 });
-  expect(exposure).toContain("超過上限");
+  const exposure = formatRisk({ ...mark, nav: 9900, gross: 5100 }, false);
+  expect(exposure).toContain("超過我設定的上限");
   expect(exposure).toContain("1.00%");
   expect(exposure).not.toContain("FX Lab");
 });
@@ -871,6 +871,85 @@ test("a self-chosen price or time wakes a fresh decision and replaces the previo
   }
 });
 
+test("custom lookbacks and performance exclude later observations", () => {
+  const store = new FxLabStore(":memory:");
+  const now = observed("2026-06-25");
+  try {
+    for (const [minutes, nav] of [
+      [-17, 10000],
+      [-5, 9000],
+      [0, 9500],
+      [1, 11000],
+    ] as const)
+      store.mark({
+        at: +now + minutes * MINUTE,
+        nav,
+        peak: Math.max(nav, 10000),
+        gross: 0,
+        prices: currencyMap(() => 1),
+      });
+    const record = store.begin(history("2026-06-25"), now, demoSnapshot())!;
+    record.strategy = { lookbackMinutes: [17] };
+    const input = JSON.parse(researchInput(record, store));
+    expect(input.recent.map((m: { at: string }) => m.at)).toEqual([
+      new Date(+now - 17 * MINUTE).toISOString(),
+    ]);
+    const performance = store.performance(+now - 17 * MINUTE, +now)!;
+    expect(performance).toMatchObject({
+      samples: 3,
+      changeUsd: -500,
+      endNav: 9500,
+    });
+    expect(performance.returnPct).toBeCloseTo(-5);
+    expect(performance.worstDrawdownPct).toBeCloseTo(10);
+  } finally {
+    store.close();
+  }
+});
+
+test("strategy movement and NAV wakes use the prior review and reset after a decision", () => {
+  const store = new FxLabStore(":memory:");
+  const start = observed("2026-06-25");
+  const snapshot = demoSnapshot();
+  const claim = (minutes: number, eur: number, nav: number) => {
+    const now = new Date(+start + minutes * MINUTE);
+    return store.begin(
+      history("2026-06-25"),
+      now,
+      { ...snapshot, nav },
+      {
+        key: now.toISOString().slice(0, 16),
+        trigger: minutes ? "strategy" : "hourly",
+        usdPerUnit: currencyMap((c) => (c === "EUR" ? eur : 1)),
+        events: [],
+      },
+    );
+  };
+  try {
+    const record = claim(0, 1, 10000)!;
+    const decision = {
+      ...hold("等一下"),
+      nextReview: { minutes: 120, note: "", watches: [] },
+    };
+    store.finish(record.signals!.key, decision, start, {
+      strategy: { reviewOnMovePct: 2, reviewOnNavChangePct: 1 },
+    });
+    expect(claim(1, 1.01, 9950)).toBeUndefined();
+    const next = claim(2, 1.02, 9950)!;
+    expect(next.signals?.trigger).toBe("strategy");
+    store.finish(next.signals!.key, decision, new Date(next.observedAt));
+    expect(claim(3, 1.02, 9950)).toBeUndefined();
+    const last = claim(4, 1.02, 9800)!;
+    expect(last.signals?.trigger).toBe("strategy");
+    store.finish(last.signals!.key, decision, new Date(last.observedAt), {
+      strategy: {},
+    });
+    expect(claim(5, 1.09, 9500)).toBeUndefined();
+  } finally {
+    store.close();
+  }
+});
+
 test("planned reviews respect the shared daily allowance and reject invalid plans", () => {
   const old = process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY;
   process.env.MINISAGO_FX_LAB_REVIEWS_PER_DAY = "1";
@@ -946,11 +1025,35 @@ test("FX notes and announcements commit only with successful reviews and survive
             JSON.stringify(
               (await client.callTool({ name, arguments: args })).content,
             );
+          if (n === 0) {
+            expect(await call("performance", { minutes: 30 })).toContain(
+              "startNav",
+            );
+            expect(
+              (
+                await client.callTool({
+                  name: "strategy",
+                  arguments: { replace: { maxBuyUsd: -1 } },
+                })
+              ).isError,
+            ).toBe(true);
+          }
           if (n === 1) {
+            expect(await call("strategy")).toContain("private plan");
             recalled = await call("recall", { keyword: "eur" });
             announced = await call("announcement_history");
           }
           if (n < 2) {
+            await call("strategy", {
+              replace: n
+                ? {}
+                : {
+                    thesis: "private plan",
+                    maxBuyUsd: 7500,
+                    lookbackMinutes: [17, 85],
+                  },
+            });
+            if (n) expect(await call("strategy")).not.toContain("private plan");
             await call("remember", { note: n ? "discarded" : "EUR private" });
             await call("announce", {
               text: n ? "不該發送" : "歐元觀察 @everyone",
@@ -983,6 +1086,12 @@ test("FX notes and announcements commit only with successful reviews and survive
     expect(recalled).toContain("EUR private");
     expect(announced).toContain("歐元觀察");
     expect(store.recall("discarded")).toEqual([]);
+    expect(store.latest()?.strategy).toEqual({
+      thesis: "private plan",
+      maxBuyUsd: 7500,
+      lookbackMinutes: [17, 85],
+    });
+    expect(JSON.stringify(store.portfolio())).not.toContain("private plan");
     expect(posts.join("")).not.toContain("不該發送");
     expect(store.conversation()).toHaveLength(3);
     expect(store.conversation()[0]?.observation).toContain("19:00");

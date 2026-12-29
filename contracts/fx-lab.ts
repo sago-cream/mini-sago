@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const FX_CURRENCIES = ["EUR", "JPY", "GBP", "CHF"] as const;
 export type FxCurrency = (typeof FX_CURRENCIES)[number];
-export const MAX_FX_TRADE_USD = 2000;
+
 // A watch wakes research only. It never represents a broker order.
 const reviewPlan = z.strictObject({
   minutes: z.number().int().positive().max(525600),
@@ -23,7 +23,7 @@ export const fxDecisionSchema = z
     shareHold: z.boolean().optional(),
     action: z.enum(["hold", "buy", "sell"]),
     currency: z.enum(FX_CURRENCIES).nullable(),
-    notionalUsd: z.number().int().min(0).max(MAX_FX_TRADE_USD),
+    notionalUsd: z.number().int().min(0),
     rationale: z.string().trim().min(1).max(400),
   })
   .strict()
@@ -54,7 +54,11 @@ export const FX_DECISION_OUTPUT_SCHEMA = {
     currency: {
       anyOf: [{ type: "string", enum: FX_CURRENCIES }, { type: "null" }],
     },
-    notionalUsd: { type: "integer", minimum: 0, maximum: MAX_FX_TRADE_USD },
+    notionalUsd: {
+      type: "integer",
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    },
     rationale: { type: "string", minLength: 1, maxLength: 400 },
   },
 } as const;

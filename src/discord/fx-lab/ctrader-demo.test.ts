@@ -418,27 +418,26 @@ describe("cTrader demo-only FX Lab", () => {
     expect(close.side).toBe(1);
     expect(close.volume).toBe(100_000);
     state.snapshot.units.EUR = 1800;
-    expect(
-      planPracticeOrder(sample(buy), state, "fingerprint", now()),
-    ).toBeUndefined();
-    state.snapshot.units.EUR = 0;
     state.snapshot.grossUsd = 5000;
-    expect(
-      planPracticeOrder(sample(buy), state, "fingerprint", now()),
-    ).toBeUndefined();
-    state.snapshot.grossUsd = 0;
     state.snapshot.nav = 8500;
+    const proposal = sample({ ...buy, notionalUsd: 8000 });
+    const order = (strategy = {}) =>
+      planPracticeOrder({ ...proposal, strategy }, state, "fingerprint", now());
+    expect(order()?.volume).toBe(700_000);
+    expect(order({ maxBuyUsd: 2500 })?.volume).toBe(200_000);
+    expect(order({ maxCurrencyPct: 20 })).toBeUndefined();
+    expect(order({ maxGrossPct: 50 })).toBeUndefined();
+    expect(order({ pauseAtDrawdownPct: 15 })).toBeUndefined();
+    expect(order({ pauseAtDrawdownPct: 16 })).toBeDefined();
+    expect(order({ maxSpreadPct: 0.001 })).toBeUndefined();
     expect(
-      planPracticeOrder(sample(buy), state, "fingerprint", now()),
-    ).toBeUndefined();
-    expect(() =>
       planPracticeOrder(
-        sample({ ...buy, notionalUsd: 2001 }),
+        { ...sample(sell), strategy: { maxBuyUsd: 0, pauseAtDrawdownPct: 1 } },
         state,
         "fingerprint",
         now(),
-      ),
-    ).toThrow();
+      )?.positionId,
+    ).toBe(555);
   });
   test("one demo market-range order after journaled decision; confirms broker equity and exact deal", async () => {
     const store = new FxLabStore(":memory:");
@@ -493,7 +492,9 @@ describe("cTrader demo-only FX Lab", () => {
           ),
       ).toBe(true);
       expect(result.fill?.slippagePips).toBeDefined();
-      expect((await broker.observe()).account.options).toEqual([]);
+      expect((await broker.observe()).account.options).toContainEqual(
+        expect.objectContaining({ action: "sell", currency: "EUR" }),
+      );
       expect(messages).toHaveLength(2);
       expect(messages[1]).toContain("已成交");
       expect(messages[1]).toContain("買入 EURUSD 1000 單位，成交價 1.1001");

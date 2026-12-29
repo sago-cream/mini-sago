@@ -5,13 +5,14 @@ import { FX_CURRENCIES } from "../../../contracts/fx-lab";
 import type { FxJournal } from "./account";
 import type { FxLabStore } from "./store";
 import { macroEvents } from "./macro";
+import { buyCapacity, strategySchema } from "./strategy";
 import { MINUTE } from "./intraday";
 
 type Session = {
   store: FxLabStore;
   record: FxJournal;
   expiresAt: number;
-  draft: Pick<FxJournal, "memories" | "commentary">;
+  draft: Pick<FxJournal, "memories" | "commentary" | "strategy">;
   loadNews: typeof macroEvents;
   news?: ReturnType<typeof macroEvents>;
 };
@@ -53,6 +54,61 @@ export function fxResearchServer(token: string) {
   const { store, record, expiresAt } = session;
   const at = Date.parse(record.observedAt);
   const server = new McpServer({ name: "fx-research", version: "1.0.0" });
+  server.registerTool(
+    "strategy",
+    {
+      description:
+        "Inspect your private strategy and estimated buy room before lot rounding and broker margin checks. Supply replace to stage a complete replacement starting with this decision. Omitted fields disable their limits, replace={} clears everything. Use thesis for your objective, evidence and revisions. Percentages are in percentage points, exposure relative to NAV. Frequency counts attempted buys across currencies. Limits apply only to buys. lookbackMinutes selects automatic midpoint samples for future reviews. reviewOnMovePct (any currency) and reviewOnNavChangePct (account NAV) wake research on an absolute percentage change since the last observation used for a decision, in either direction. No order is submitted.",
+      inputSchema: { replace: strategySchema.optional() },
+    },
+    async ({ replace }) => {
+      if (replace) session.draft.strategy = replace;
+      const strategy = session.draft.strategy ?? record.strategy ?? {};
+      const open = store.buyWindowOpen(at, strategy);
+      return result({
+        strategy,
+        staged: !!session.draft.strategy,
+        ...store.buyActivity(at),
+        buyRoomUsd: record.account.options
+          ?.filter((o) => o.action === "buy")
+          .map((o) => ({
+            currency: o.currency,
+            estimatedUsd: open
+              ? Math.min(
+                  o.estimatedUsd,
+                  buyCapacity(
+                    record.account,
+                    o.currency,
+                    o.estimatedUsd / o.maxBaseUnits,
+                    o.spreadPct,
+                    strategy,
+                  ),
+                )
+              : 0,
+          })),
+      });
+    },
+  );
+  server.registerTool(
+    "performance",
+    {
+      description:
+        "Evaluate your own demo results over any sampled interval in the last 15 days. End at this observation or offsetMinutes earlier. NAV includes broker costs. Drawdown uses the running account peak.",
+      annotations,
+      inputSchema: {
+        minutes: z.number().int().min(1).max(21600),
+        offsetMinutes: z.number().int().min(0).max(21599).default(0),
+      },
+    },
+    async ({ minutes, offsetMinutes }) => {
+      if (minutes + offsetMinutes > 21600)
+        return result({ error: "Outside retained history" });
+      const end = at - offsetMinutes * MINUTE;
+      return result(
+        store.performance(end - minutes * MINUTE, end) ?? { samples: 0 },
+      );
+    },
+  );
   server.registerTool(
     "price_history",
     {

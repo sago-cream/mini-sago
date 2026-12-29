@@ -2,7 +2,6 @@ import { MarketClosedError } from "./cli-market";
 import {
   changes,
   cycleKey,
-  drawdown,
   formatReview,
   formatRisk,
   MINUTE,
@@ -29,7 +28,8 @@ import {
   getServiceSubscriptionStore,
   type ServiceDestination,
 } from "../service-subscriptions";
-import { hold, INITIAL_USD, type FxJournal } from "./account";
+import { paused } from "./strategy";
+import { hold, type FxJournal } from "./account";
 import { isFxLabChannel, verifyPublicChannel } from "./channel";
 import {
   ECB_REFERENCE,
@@ -51,15 +51,18 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
     .announcements(1)
     .map((a) => ({ at: a.at, content: a.content.slice(0, 240) }));
   // A sampled price history gives the model context beyond fixed return windows.
-  const recent = [5, 15, 30, 60, 120, 240, 480, 720, 1440].flatMap(
-    (minutes) => {
-      const target = Date.parse(record.observedAt) - minutes * MINUTE;
-      const mark = store.markBefore(target);
-      return mark && target - mark.at <= 2 * MINUTE
-        ? [{ at: new Date(mark.at).toISOString(), usdPerUnit: mark.prices }]
-        : [];
-    },
-  );
+  const activity = store.buyActivity(Date.parse(record.observedAt));
+  const recent = (
+    record.strategy?.lookbackMinutes ?? [
+      5, 15, 30, 60, 120, 240, 480, 720, 1440,
+    ]
+  ).flatMap((minutes) => {
+    const target = Date.parse(record.observedAt) - minutes * MINUTE;
+    const mark = store.markBefore(target);
+    return mark && target - mark.at <= 2 * MINUTE
+      ? [{ at: new Date(mark.at).toISOString(), usdPerUnit: mark.prices }]
+      : [];
+  });
   // Article links are host-only. Cap the whole request even for highly
   // escaped excerpts, dropping older notes before shrinking current data.
   const events = signals?.events.map(({ date, source, event, excerpt }) => ({
@@ -72,6 +75,8 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
     JSON.stringify({
       research,
       account: summary,
+      strategy: record.strategy ?? {},
+      buyActivity: activity,
       benchmark,
       signals: { ...signals, events },
       experience,
@@ -84,6 +89,7 @@ export function researchInput(record: FxJournal, store: FxLabStore) {
   while (serialize().length > 16000 && events?.length) events.pop();
   while (serialize().length > 16000 && memories.length) memories.pop();
   if (serialize().length > 16000) lastAnnouncement.pop();
+  while (serialize().length > 16000 && experience.length) experience.pop();
   return serialize();
 }
 
@@ -327,11 +333,14 @@ export async function runFxCycle(deps: Dependencies) {
     day = observed.toISOString().slice(0, 10);
   store.mark({ ...mark, account });
   if (!destinations().length) return;
+  const strategy = latest?.strategy ?? {};
+  const dip = paused(mark.nav, mark.peak, strategy);
   if (
-    drawdown(mark) >= 10 ||
-    mark.gross > Math.min(mark.nav, account.balance, INITIAL_USD) * 0.5
+    dip ||
+    (strategy.maxGrossPct !== undefined &&
+      mark.gross > mark.nav * (strategy.maxGrossPct / 100))
   ) {
-    await fanOut("risk:" + day, formatRisk(mark));
+    await fanOut("risk:" + day, formatRisk(mark, dip));
   }
   const change15Pct = changes(
     mark,

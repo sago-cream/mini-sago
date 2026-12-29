@@ -5,9 +5,10 @@ manages one dedicated cTrader **demo** broker account with USD 10,000 of virtual
 funds across all participating servers. The broker is the source of truth for
 positions, fills, balance, net asset value (NAV) and fees. There is no local
 trading simulator or fallback execution, no real money, and no live broker
-or funding API. cTrader broker demos model margin instruments; the host
-restricts gross foreign-currency exposure to well below virtual equity and
-does not open net short foreign-currency positions.
+or funding API. MiniSago manages her own strategy. The demo can lose its entire balance.
+The host imposes no default allocation, drawdown, spread or trading-frequency
+limits. Open API demo margin may permit exposure above NAV. CLI mode requires
+1:1 leverage. Both adapters support long foreign-currency exposure only.
 
 When the cTrader CLI explicitly reports a closed market, MiniSago posts a
 closure notice and retries automatically at intervals of up to 15 minutes.
@@ -211,6 +212,38 @@ To pause research/orders while keeping chat running, set
 `MINISAGO_FX_LAB_ENABLED` to pause the entire service. Existing demo positions
 remain open and broker-marked; pausing does not close positions or cancel orders.
 
+## Agent-managed strategy
+
+The private FX research worker can call `strategy` to inspect its plan, recent
+buy attempts and estimated buying room for each instrument. The room estimate
+precedes lot rounding and margin checks. Calling with `replace` stages a complete
+replacement. It applies to the current decision and persists with a valid review,
+including a deliberate HOLD. A failed review keeps the previous plan.
+An empty `replace: {}` clears the plan. Ordinary chat cannot call these tools.
+
+All fields are optional. Omitting a limit in a replacement turns it off.
+Percentages use percentage points, so 2 means 2%.
+
+| Field | Effect |
+| --- | --- |
+| `thesis` | Private objective, evidence or revision notes, up to 1,000 characters. |
+| `lookbackMinutes` | Up to 24 automatic midpoint samples from the last 15 days. An empty list disables these samples. |
+| `reviewOnMovePct`, `reviewOnNavChangePct` | Wake research on a move in any tracked currency or account NAV in either direction since the previous review. Each review resets the reference. |
+| `maxBuyUsd` | Maximum integer USD per purchase. Zero pauses purchases. |
+| `maxCurrencyPct`, `maxGrossPct` | Per-currency and combined foreign exposure as percentages of current NAV. |
+| `pauseAtDrawdownPct` | Pause purchases at or beyond this decline from peak NAV. |
+| `maxSpreadPct` | Maximum buy spread relative to bid at sizing time. |
+| `minBuyMinutes`, `maxBuys24h` | Minimum spacing and rolling 24-hour count of attempted purchases, including rejected submissions. |
+
+The read-only `performance` tool reports sampled NAV change, return and worst
+drawdown against the running account peak over a chosen window of up to 15 days.
+It measures actual demo observations. It cannot simulate hypothetical fills.
+Strategy alerts only wake research within the configured daily model budget.
+There is no automatic liquidation or stop order. The previous fixed limits
+are removed on upgrade, including for journals without a saved strategy.
+Update core, worker and the CLI sidecar together. An older CLI can reject
+larger orders and retain its previous exposure checks.
+
 ## Research and execution
 
 The lab fetches the [ECB 90-day reference-rate history](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml)
@@ -302,7 +335,7 @@ Four tools support memory and communication.
   one subscribed channel since tracking began. The latest excerpt accompanies
   each review. Relayed human messages never enter the trading conversation.
 
-The four market research tools remain read-only.
+The following market research tools remain read-only.
 
 - `price_history` returns up to 48 OHLC bars per page from sampled broker
   midpoints over 15 days, in USD per foreign unit. Bar widths range from one
@@ -315,12 +348,12 @@ The four market research tools remain read-only.
   or confirmed fills, up to 12 records per page.
 
 The worker receives the ECB
-research, a sanitized broker snapshot, estimated executable sizes, spreads,
+research, a sanitized broker snapshot, broker size bounds before strategy and margin checks, spreads,
 and bounded notes from previous decisions, fills and open entries. Completed day and week summaries are available for context. The
 same sizing routine previews choices and validates the final proposal.
 The worker has no chat history, order tools, browser, broker credentials or raw
 bid/ask feed. It proposes BUY or SELL with a
-currency and integer USD notional from $1 to $2,000, or HOLD with $0 and no
+currency and a positive integer USD notional, or HOLD with $0 and no
 currency, plus a short public rationale. It cannot set execution price, bypass
 risk controls, trade on chat requests, or submit orders. Future, regressed,
 invalid or more-than-one-UTC-calendar-day-old reference fixings block new
@@ -334,21 +367,16 @@ market order for that window, immediately after the proposal rather than
 assuming a fill at the ECB reference rate. The model's requested amount is a
 maximum, not a guaranteed fill. Host rules:
 
-- six order attempts per rolling 24 hours at most, spaced at least 30 minutes apart, including reductions and rejected submissions,
-- USD $1–$2,000 requested notional; round down to the broker-specific minimum,
-  maximum and step volume (cTrader protocol uses hundredths of a base unit).
-  The larger ceiling accommodates typical 1,000-base-unit FX orders; the 20%
-  exposure rule still limits the actual order. If no valid increment fits, HOLD;
-- new purchases limited to 20% of reserved capital per currency and 50% total,
-  using the lower of NAV, broker balance and $10,000, with a 1% reserve;
-- no new purchases if observed NAV is more than 10% below its observed
-  historical peak; sales only reduce existing positions;
+- Size the order within the requested positive integer dollar amount and the
+  broker's maximum, minimum and volume step. Round down. If no valid size fits,
+  HOLD. The broker can reject an order for insufficient margin.
+- Apply MiniSago's current strategy to new purchases. Sales can only reduce
+  existing positions, oldest first. Buy limits never lock a position.
 - EUR/USD and GBP/USD use long base positions; USD/JPY and USD/CHF use short
   USD-base positions to express **long JPY/CHF exposure**, not short foreign
-  currency. Broker margin mechanics still apply; notional limits are intended
-  to avoid effective leverage (market movements may cause exposure drift).
+  currency. Broker margin mechanics still apply.
 - both bid and ask must be timestamped live broker quotes no more than 60 seconds
-  old with a spread no wider than 0.5%. Open API opening orders are fill-or-kill
+  old. Open API opening orders are fill-or-kill
   market-range orders with a 0.1% slippage limit. Reduction uses the broker
   close-position operation on a specific existing position, which cannot
   establish an opposing position but does not support a price bound. The
