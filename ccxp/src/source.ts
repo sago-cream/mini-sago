@@ -133,6 +133,7 @@ export class CcxpSource {
   static async open(options: {
     stateDir: string;
     extensionPath: string;
+    ownCleanup?: (close: () => Promise<void>) => void;
     credentials: { account: string; password: string };
   }) {
     await mkdir(options.stateDir, { recursive: true, mode: 0o700 });
@@ -148,6 +149,7 @@ export class CcxpSource {
         serviceWorkers: "block",
       },
     );
+    options.ownCleanup?.(() => context.close());
     try {
       await context.route("**/*", (route) => {
         const url = new URL(route.request().url());
@@ -189,7 +191,7 @@ export class CcxpSource {
       );
       return source;
     } catch (error) {
-      await context.close();
+      if (!options.ownCleanup) await context.close();
       throw error;
     }
   }
