@@ -192,11 +192,16 @@ export class GuildMemoryStore {
     await this.ensureLocalRepository();
     const snapshot = { revision: 0, entries: [] };
     const temporaryPath = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-    await writeFile(
-      temporaryPath,
-      renderSnapshot(guildId, snapshot, this.now().toISOString()),
-      { encoding: "utf8", mode: 0o600, flag: "wx" },
+    const rendered = renderSnapshot(
+      guildId,
+      snapshot,
+      this.now().toISOString(),
     );
+    await writeFile(temporaryPath, rendered, {
+      encoding: "utf8",
+      mode: 0o600,
+      flag: "wx",
+    });
     try {
       // Publish the complete file without replacing concurrently saved memory.
       await link(temporaryPath, path);
@@ -206,7 +211,12 @@ export class GuildMemoryStore {
     } finally {
       await unlink(temporaryPath);
     }
-    await this.commitFile(path, `chore(memory): initialize ${guildId}`);
+    try {
+      await this.commitFile(path, `chore(memory): initialize ${guildId}`);
+    } catch (error) {
+      if ((await readFile(path, "utf8")) === rendered) await unlink(path);
+      throw error;
+    }
     return snapshot;
   }
 
@@ -298,16 +308,38 @@ export class GuildMemoryStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     await this.ensureLocalRepository();
     const path = this.path(guildId);
-    const temporaryPath = `${path}.${process.pid}.tmp`;
-    await writeFile(temporaryPath, rendered, { encoding: "utf8", mode: 0o600 });
-    await rename(temporaryPath, path);
-    await this.commit(
-      path,
-      mutation.action,
-      entryId,
-      updatedBy,
-      evidenceMessageId,
+    const temporaryPath = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+    const original = await readFile(path, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      },
     );
+    const replace = async (text: string) => {
+      await writeFile(temporaryPath, text, {
+        encoding: "utf8",
+        mode: 0o600,
+        flag: "wx",
+      });
+      await rename(temporaryPath, path);
+    };
+    await replace(rendered);
+    try {
+      await this.commit(
+        path,
+        mutation.action,
+        entryId,
+        updatedBy,
+        evidenceMessageId,
+      );
+    } catch (error) {
+      // Restore only this failed write. Never reset the repository or overwrite a newer edit.
+      if ((await readFile(path, "utf8")) === rendered) {
+        if (original === undefined) await unlink(path);
+        else await replace(original);
+      }
+      throw error;
+    }
     return { ...snapshot, action: mutation.action, entryId };
   }
 
@@ -341,20 +373,46 @@ export class GuildMemoryStore {
 
   private async commitFile(path: string, subject: string, body?: string) {
     const filename = basename(path);
-    await runGit(this.directory, ["add", "--", filename]);
-    await runGit(this.directory, [
-      "-c",
-      "user.name=MiniSago",
-      "-c",
-      "user.email=memory@minisago.local",
-      "commit",
-      "-q",
-      "-m",
-      subject,
-      ...(body ? ["-m", body] : []),
-      "--",
-      filename,
-    ]);
+    const tracked = await runGit(this.directory, ["ls-files", "--", filename]);
+    if (!tracked)
+      await runGit(this.directory, ["add", "--intent-to-add", "--", filename]);
+    try {
+      await runGit(this.directory, [
+        "-c",
+        "user.name=MiniSago",
+        "-c",
+        "user.email=memory@minisago.local",
+        "commit",
+        "-q",
+        "-m",
+        subject,
+        ...(body ? ["-m", body] : []),
+        "--",
+        filename,
+      ]);
+    } catch (error) {
+      // Only remove an intent we created, never an existing or staged file.
+      if (
+        !tracked &&
+        (await runGit(this.directory, [
+          "diff",
+          "--ita-invisible-in-index",
+          "--name-only",
+          "--diff-filter=A",
+          "--",
+          filename,
+        ])) === filename
+      ) {
+        await runGit(this.directory, [
+          "rm",
+          "--cached",
+          "--quiet",
+          "--",
+          filename,
+        ]);
+      }
+      throw error;
+    }
   }
 }
 

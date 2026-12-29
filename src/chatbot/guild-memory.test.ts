@@ -219,3 +219,48 @@ describe("GuildMemoryStore", () => {
     ).rejects.toThrow("limited to 400 characters");
   });
 });
+
+test("a rejected memory commit leaves the prior file intact and can be retried", async () => {
+  const memory = await store();
+  await memory.ensure(guildId);
+  const lock = join(memory.directory, ".git", "index.lock");
+  await writeFile(lock, "fixture");
+  const add = () =>
+    memory.mutate(
+      guildId,
+      { action: "add", content: "fixture" },
+      messageId,
+      ownerId,
+    );
+  await expect(add()).rejects.toThrow();
+  expect(await new GuildMemoryStore(memory.directory).load(guildId)).toEqual({
+    revision: 0,
+    entries: [],
+  });
+  await expect(memory.ensure(ownerId)).rejects.toThrow();
+  expect(await Bun.file(join(memory.directory, ownerId + ".md")).exists()).toBe(
+    false,
+  );
+  await rm(lock);
+  expect((await add()).revision).toBe(1);
+  expect(
+    Bun.spawnSync(["git", "status", "--porcelain"], {
+      cwd: memory.directory,
+    }).stdout.toString(),
+  ).toBe("");
+});
+
+test("a rejecting commit hook leaves no pending memory file or index entry", async () => {
+  const memory = await store();
+  await memory.ensure(guildId);
+  const hook = join(memory.directory, ".git", "hooks", "pre-commit");
+  await writeFile(hook, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  await expect(memory.ensure(ownerId)).rejects.toThrow();
+  expect(
+    Bun.spawnSync(["git", "status", "--porcelain"], {
+      cwd: memory.directory,
+    }).stdout.toString(),
+  ).toBe("");
+  await rm(hook);
+  expect((await memory.ensure(ownerId)).revision).toBe(0);
+});
