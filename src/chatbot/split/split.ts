@@ -324,7 +324,17 @@ export class SplitBridge {
     let retry = false;
     let saved = false;
     try {
-      await callback({ type: 6 });
+      try {
+        await callback({ type: 6 });
+      } catch {
+        // No confirmation was submitted. Keep the same prompt for a new click.
+        if (Date.now() < draft.expires) {
+          retry = true;
+          return true;
+        }
+        await this.removePrompt(draft, discord);
+        return true;
+      }
       if (action === "cancel") {
         // A write that was sent may have been saved even though its answer was lost.
         const write = this.writes.get(draft.id);
