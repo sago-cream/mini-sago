@@ -107,9 +107,20 @@ completed, failed, or auth_required, plus the collector's coverage and next run.
 A completed pass can still leave historical records pending. Ask for status again
 to check completion; the sync does not post a completion message by itself.
 The last published index stays available during the job. Collector restarts
-resume interrupted requests. Failed runs retry on the backfill cadence when work was already pending, or at
-the next nightly run otherwise; an explicit manual request can retry sooner.
-Rejected credentials remain paused until the file changes.
+resume interrupted requests. A separate SQLite lock beside the index keeps
+overlapping collectors from writing to the same index.
+
+Browser startup and login have a two-minute deadline. Collection has a
+15-minute deadline and browser cleanup has ten seconds. If a deadline expires
+or cleanup fails, the collector records the outcome and exits so Compose can
+restart it. Standalone operators should use a process supervisor.
+
+A connection or navigation timeout (`network_timeout`) or a stalled attempt
+(`attempt_timeout`) retries after 15 minutes or at the next nightly run,
+whichever comes first. Other failures follow the backfill cadence when work
+was already pending and the nightly schedule otherwise. A manual request can
+retry sooner. Rejected credentials remain paused until the file changes,
+even if browser cleanup stalls.
 
 ## Install on Oracle
 

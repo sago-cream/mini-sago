@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -35,6 +36,30 @@ async function saveJson(path: string, value: unknown) {
   await rename(`${path}.tmp`, path);
 }
 
+class AttemptTimeout extends Error {}
+
+async function bounded<T>(operation: () => Promise<T>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new AttemptTimeout()), ms);
+    });
+    return await Promise.race([operation(), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function networkTimeout(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  return (
+    ("code" in error && error.code === "ETIMEDOUT") ||
+    /\b(?:net::ERR_(?:CONNECTION_)?TIMED_OUT|ETIMEDOUT)\b|^page\.goto: Timeout \d+ms exceeded/.test(
+      error.message,
+    )
+  );
+}
+
 type Source = Pick<CcxpSource, "list" | "download" | "close">;
 export async function collectOnce(
   options: {
@@ -44,6 +69,10 @@ export async function collectOnce(
     extensionPath?: string;
     queuePath?: string;
     now?: () => number;
+    openMs?: number;
+    syncMs?: number;
+    cleanupMs?: number;
+    recycle?: () => void;
     openSource?: (
       input: Parameters<typeof CcxpSource.open>[0],
     ) => Promise<Source>;
@@ -63,12 +92,29 @@ export async function collectOnce(
     options.extensionPath ?? process.env.CCXP_EXTENSION_PATH ?? "/opt/ccxplite",
   );
   const now = options.now ?? Date.now;
-  const queue = new CcxpSyncQueue(
-    options.queuePath ??
-      process.env.CCXP_SYNC_QUEUE_PATH ??
-      "/control/requests.sqlite",
-  );
+  // A separate SQLite lock leaves the manual request queue writable. The OS
+  // releases it on exit, including a watchdog restart or container crash.
+  await mkdir(dirname(indexPath), { recursive: true, mode: 0o750 });
+  const lock = new Database(indexPath + ".lock", { create: true });
+  let recycle = false;
+  let queue: CcxpSyncQueue | undefined;
   try {
+    try {
+      lock.exec("PRAGMA busy_timeout=0; BEGIN IMMEDIATE");
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "SQLITE_BUSY"
+      )
+        return;
+      throw error;
+    }
+    queue = new CcxpSyncQueue(
+      options.queuePath ??
+        process.env.CCXP_SYNC_QUEUE_PATH ??
+        "/control/requests.sqlite",
+    );
     const statusPath = `${indexPath}.status.json`;
     const previous = (await readJson(statusPath)) as
       | CcxpCollectorStatus
@@ -76,7 +122,8 @@ export async function collectOnce(
     const control = (await readJson(`${stateDir}/control.json`)) as
       | { fingerprint?: string; nextRunAt?: number; scheduleVersion?: number }
       | undefined;
-    let source: Source | undefined;
+    const attempt = new AbortController();
+    let cleanup: (() => Promise<void>) | undefined;
     let fingerprint = "missing";
     let health: CcxpCollectorStatus;
     let nextRunAt = nextSync(now(), previous?.coverage?.pending ?? 0);
@@ -120,17 +167,31 @@ export async function collectOnce(
       const env = parseEnv(text);
       if (!env.CCXP_ACCOUNT?.trim() || !env.CCXP_PASSWORD)
         throw new AuthRequired();
-      source = await (options.openSource ?? CcxpSource.open)({
-        stateDir,
-        extensionPath,
-        credentials: {
-          account: env.CCXP_ACCOUNT.trim(),
-          password: env.CCXP_PASSWORD,
-        },
-      });
-      const coverage = await (options.sync ?? syncMeetings)(source, indexPath, {
-        delayMs: 500,
-      });
+      const credentials = {
+        account: env.CCXP_ACCOUNT.trim(),
+        password: env.CCXP_PASSWORD,
+      };
+      const source = await bounded(
+        () =>
+          (options.openSource ?? CcxpSource.open)({
+            ownCleanup: (close) => {
+              cleanup = close;
+            },
+            stateDir,
+            extensionPath,
+            credentials,
+          }),
+        options.openMs ?? 120000,
+      );
+      cleanup = () => source.close();
+      const coverage = await bounded(
+        () =>
+          (options.sync ?? syncMeetings)(source, indexPath, {
+            delayMs: 500,
+            signal: attempt.signal,
+          }),
+        options.syncMs ?? 15 * 60000,
+      );
       health = {
         state: "healthy",
         coverage,
@@ -141,6 +202,13 @@ export async function collectOnce(
       console.log(JSON.stringify({ event: "ccxp_sync", ...coverage }));
     } catch (error) {
       const auth = error instanceof AuthRequired;
+      const hung = error instanceof AttemptTimeout;
+      const network = networkTimeout(error);
+      if (hung) {
+        attempt.abort();
+        recycle = true;
+      }
+      if (hung || network) nextRunAt = nextSync(now(), 1);
       health = {
         state: auth ? "auth_required" : "unavailable",
         coverage: previous?.coverage,
@@ -149,7 +217,13 @@ export async function collectOnce(
           auth && previous?.state === "auth_required"
             ? previous.episode
             : randomUUID(),
-        reason: auth ? error.reason : "sync_failed",
+        reason: auth
+          ? error.reason
+          : hung
+            ? "attempt_timeout"
+            : network
+              ? "network_timeout"
+              : "sync_failed",
       };
       // An unchanged rejected password is never submitted again. Rotation is detected on the next poll.
       if (auth) nextRunAt = Number.MAX_SAFE_INTEGER;
@@ -161,7 +235,14 @@ export async function collectOnce(
         }),
       );
     } finally {
-      await source?.close().catch(() => {});
+      if (cleanup) {
+        try {
+          await bounded(cleanup, options.cleanupMs ?? 10000);
+        } catch {
+          recycle = true;
+          console.warn("CCXP browser cleanup failed; recycling collector.");
+        }
+      }
     }
     await saveJson(statusPath, {
       ...health,
@@ -187,7 +268,12 @@ export async function collectOnce(
         now(),
       );
   } finally {
-    queue.close();
+    // A timeout does not cancel Playwright or an in-flight index write.
+    // Never start another poll in this process. Compose restarts the whole
+    // container, including any abandoned Chromium children.
+    if (recycle) (options.recycle ?? (() => process.exit(1)))();
+    queue?.close();
+    lock.close();
   }
 }
 

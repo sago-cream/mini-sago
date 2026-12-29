@@ -70,6 +70,7 @@ export async function publishIndex(
   documents: CcxpDocument[],
   coverage: CcxpCoverage,
   listings?: ListingManifest,
+  signal?: AbortSignal,
 ) {
   await mkdir(dirname(path), { recursive: true, mode: 0o750 });
   const temporary = `${path}.next`;
@@ -129,5 +130,6 @@ export async function publishIndex(
     db.close();
   }
   await chmod(temporary, 0o640);
+  signal?.throwIfAborted();
   await rename(temporary, path);
 }

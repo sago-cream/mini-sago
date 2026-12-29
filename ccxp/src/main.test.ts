@@ -246,3 +246,178 @@ test("pending work continues in 15-minute batches and settles to nightly when th
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("network outage and stuck cleanup clear running, redact secrets and retry once due", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-timeout-"));
+  const credentialsPath = join(root, "credentials"),
+    indexPath = join(root, "index"),
+    queuePath = join(root, "queue");
+  const q = new CcxpSyncQueue(queuePath);
+  try {
+    await writeFile(
+      credentialsPath,
+      "CCXP_ACCOUNT=test\nCCXP_PASSWORD=fixture\n",
+    );
+    let time = Date.parse("2026-09-24T10:00Z"),
+      opens = 0,
+      recycles = 0;
+    const status = () => Bun.file(indexPath + ".status.json").json();
+    const options = {
+      credentialsPath,
+      indexPath,
+      queuePath,
+      stateDir: root,
+      now: () => time,
+      cleanupMs: 15,
+      recycle: () => {
+        recycles++;
+      },
+      openSource: async () => {
+        opens++;
+        return {
+          list: async () => {
+            throw Error(
+              "page.goto: net::ERR_CONNECTION_TIMED_OUT at https://example.invalid/?ACIXSTORE=private",
+            );
+          },
+          download: async () => ({ bytes: new Uint8Array(), contentType: "" }),
+          close: async () => new Promise<void>(() => {}),
+        };
+      },
+    };
+    q.enqueue("manual", time);
+    await collectOnce(options);
+    expect(await status()).toMatchObject({
+      running: false,
+      state: "unavailable",
+      reason: "network_timeout",
+      nextRunAt: "2026-09-24T10:15:00.000Z",
+    });
+    expect(JSON.stringify(await status())).not.toContain("private");
+    expect(q.latest()?.state).toBe("failed");
+    expect(recycles).toBe(1);
+    await collectOnce(options);
+    expect(opens).toBe(1);
+    time += 900000;
+    await collectOnce(options);
+    expect(opens).toBe(2);
+  } finally {
+    q.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["open", "sync", "auth"])(
+  "collector bounds %s stalls, excludes other writers and preserves auth pause",
+  async (stage) => {
+    const root = await mkdtemp(join(tmpdir(), "ccxp-stall-"));
+    try {
+      const credentialsPath = join(root, "credentials"),
+        indexPath = join(root, "index");
+      await writeFile(
+        credentialsPath,
+        "CCXP_ACCOUNT=test\nCCXP_PASSWORD=fixture\n",
+      );
+      let opens = 0,
+        closes = 0,
+        recycles = 0;
+      let started!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const hang = () => new Promise<never>(() => {});
+      const options = {
+        indexPath,
+        credentialsPath,
+        queuePath: join(root, "queue"),
+        stateDir: root,
+        now: () => Date.parse("2026-09-24T10:00Z"),
+        openMs: 100,
+        syncMs: 100,
+        cleanupMs: 100,
+        recycle: () => {
+          recycles++;
+        },
+        openSource: async ({
+          ownCleanup,
+        }: {
+          ownCleanup?: (close: () => Promise<void>) => void;
+        }) => {
+          opens++;
+          started();
+          const close = async () => {
+            closes++;
+            if (stage === "auth") await hang();
+          };
+          ownCleanup?.(close);
+          if (stage === "auth") throw new AuthRequired("password_expired");
+          if (stage === "open") return hang();
+          return { list: hang, download: hang, close };
+        },
+      };
+      const attempt = collectOnce(options);
+      await ready;
+      await collectOnce(options);
+      expect(opens).toBe(1);
+      await attempt;
+      expect(closes).toBe(1);
+      expect(recycles).toBe(1);
+      expect(await Bun.file(indexPath + ".status.json").json()).toMatchObject({
+        running: false,
+        state: stage === "auth" ? "auth_required" : "unavailable",
+        reason: stage === "auth" ? "password_expired" : "attempt_timeout",
+        nextRunAt: stage === "auth" ? null : "2026-09-24T10:15:00.000Z",
+      });
+      await collectOnce({
+        ...options,
+        now: () => Date.parse("2026-09-24T10:14Z"),
+      });
+      expect(opens).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a listing that resumes during timeout cleanup cannot publish a late index", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-late-"));
+  try {
+    const credentialsPath = join(root, "credentials"),
+      indexPath = join(root, "index");
+    await writeFile(
+      credentialsPath,
+      "CCXP_ACCOUNT=test\nCCXP_PASSWORD=fixture\n",
+    );
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    await collectOnce({
+      credentialsPath,
+      indexPath,
+      stateDir: root,
+      queuePath: join(root, "queue"),
+      syncMs: 20,
+      recycle: () => {},
+      openSource: async () => ({
+        list: async () => {
+          calls++;
+          await waiting;
+          return [];
+        },
+        download: async () => {
+          throw Error("unexpected download");
+        },
+        close: async () => {
+          release();
+          await Bun.sleep(40);
+        },
+      }),
+    });
+    expect(calls).toBe(1);
+    expect(await Bun.file(indexPath).exists()).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -21,6 +21,7 @@ export async function syncMeetings(
     now?: Date;
     categories?: CcxpCategory[];
     delayMs?: number;
+    signal?: AbortSignal;
   } = {},
 ) {
   const now = options.now ?? new Date();
@@ -40,6 +41,7 @@ export async function syncMeetings(
   for (const category of options.categories ??
     (Object.keys(CCXP_CATEGORIES) as CcxpCategory[])) {
     const links = await source.list(category);
+    options.signal?.throwIfAborted();
     listed += links.length;
     links.forEach((link, index) => {
       const old = manifest?.[link.id];
@@ -70,6 +72,7 @@ export async function syncMeetings(
   }
   queue.sort((a, b) => a.priority - b.priority || a.index - b.index);
   for (const { link } of queue) {
+    options.signal?.throwIfAborted();
     const category = link.category;
     const cached = previous.get(link.id);
     const listing = listings[link.id];
@@ -128,6 +131,7 @@ export async function syncMeetings(
     empty: documents.filter((d) => d.state === "empty").length,
     unsupported: documents.filter((d) => d.state === "unsupported").length,
   };
-  await publishIndex(path, documents, coverage, listings);
+  options.signal?.throwIfAborted();
+  await publishIndex(path, documents, coverage, listings, options.signal);
   return coverage;
 }
