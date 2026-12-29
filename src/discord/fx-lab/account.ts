@@ -1,3 +1,4 @@
+import type { FxStrategy } from "./strategy";
 import type { Signals } from "./intraday";
 import type { FxDecision } from "../../../contracts/fx-lab";
 import { FX_CURRENCIES } from "../../../contracts/fx-lab";
@@ -22,6 +23,7 @@ export type FxJournal = {
   decision: FxDecision;
   pending: boolean;
   decidedAt?: string;
+  strategy?: FxStrategy;
   commentary?: string;
   memories?: string[];
 };
@@ -47,6 +49,7 @@ export function researchAccount(
     );
   return {
     version: 2,
+    strategy: previous?.strategy,
     research,
     observedAt: now.toISOString(),
     account,

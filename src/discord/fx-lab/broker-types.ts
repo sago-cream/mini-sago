@@ -31,6 +31,7 @@ export type BrokerSnapshot = {
     action: "buy" | "sell";
     maxBaseUnits: number;
     estimatedUsd: number;
+    spreadPct: number;
     spreadPips: number;
     wholePositionOnly: boolean;
   }>;

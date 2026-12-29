@@ -48,7 +48,7 @@ live in [Discord setup](discord-setup.md) and [Workers](workers.md).
 | `MINISAGO_FX_LAB_REVIEWS_PER_DAY`      | No        | Shared FX research reviews per UTC day, 1–1440 (default 28)            |
 | `MINISAGO_FX_LAB_ENABLED`              | No        | Enable paper FX Lab and relay (default false; [setup](fx-lab.md))      |
 | `MINISAGO_FX_LAB_PATH`                 | No        | Persistent FX Lab SQLite journal and delivery state                    |
-| `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable minute monitoring and bounded intraday demo decisions           |
+| `MINISAGO_FX_LAB_PRACTICE_ENABLED`     | No        | Enable demo monitoring and agent-managed FX strategy           |
 | `MINISAGO_FX_LAB_CTRADER_*`            | FX Lab    | Demo identity, CLI socket or Open API credentials ([setup](fx-lab.md)) |
 | `MINISAGO_SERVICE_SUBSCRIPTIONS_FILE`  | No        | Persistent service destinations, schedules and enablement              |
 | `MINISAGO_TRIP_WORKSPACE_URL`          | No        | Kyushu workspace API; defaults to the shared planner                   |

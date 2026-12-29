@@ -11,6 +11,7 @@ import {
 } from "./intraday";
 import { getServiceSubscriptionStore } from "../service-subscriptions";
 import type { BrokerRecord, BrokerSnapshot } from "./broker-types";
+import { strategySchema, type FxStrategy } from "./strategy";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -52,6 +53,8 @@ export class FxLabStore {
       CREATE TABLE IF NOT EXISTS practice_research (date TEXT PRIMARY KEY, record TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_binding (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS broker_journal (date TEXT PRIMARY KEY, record TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS fx_buy_times ON broker_journal(json_extract(record,'$.intent.submittedAt'))
+        WHERE json_extract(record,'$.intent.submittedAt') IS NOT NULL AND json_extract(record,'$.intent.positionId') IS NULL;
       CREATE TABLE IF NOT EXISTS fx_announcements (event TEXT PRIMARY KEY, at INTEGER, content TEXT);
       CREATE TABLE IF NOT EXISTS delivery (
         key TEXT PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL
@@ -71,6 +74,8 @@ export class FxLabStore {
     if (!row) return undefined;
     const record = JSON.parse(row.record) as FxJournal;
     record.decision = fxDecisionSchema.parse(record.decision);
+    if (record.strategy)
+      record.strategy = strategySchema.parse(record.strategy);
     return record;
   }
   // Rebuild a small chronological thread from committed reviews only. Older
@@ -333,6 +338,31 @@ export class FxLabStore {
       >("SELECT count(*) n FROM practice_research WHERE date LIKE ? AND json_extract(record,'$.signals.trigger')='move'")
       .get(day + "%")!.n;
   }
+  performance(from: number, through: number) {
+    // Extract only numeric metrics, never return the private account snapshot.
+    const marks = this.db
+      .query<
+        { at: number; nav: number; peak: number },
+        [number, number]
+      >("SELECT at,json_extract(record,'$.nav') nav,json_extract(record,'$.peak') peak FROM fx_marks WHERE at BETWEEN ? AND ? ORDER BY at")
+      .all(from, through);
+    if (!marks.length) return;
+    const first = marks[0]!,
+      last = marks.at(-1)!;
+    return {
+      samples: marks.length,
+      start: new Date(first.at).toISOString(),
+      end: new Date(last.at).toISOString(),
+      startNav: first.nav,
+      endNav: last.nav,
+      changeUsd: last.nav - first.nav,
+      returnPct: first.nav > 0 ? 100 * (last.nav / first.nav - 1) : null,
+      worstDrawdownPct: marks.reduce(
+        (worst, m) => Math.max(worst, 100 * (1 - m.nav / m.peak)),
+        0,
+      ),
+    };
+  }
   private reviews = new Map<string, Review | undefined>();
   review(from: string, until: string): Review | undefined {
     const key = from + "/" + until;
@@ -388,14 +418,16 @@ export class FxLabStore {
           signals &&
           (key !== now.toISOString().slice(0, 16) ||
             this.reviewCount(key.slice(0, 10)) >= reviewLimit() ||
-            (previous?.decision.nextReview &&
+            ((previous?.decision.nextReview ||
+              signals.trigger === "strategy") &&
               (!signals.usdPerUnit ||
                 trigger(
-                  { at: +now, prices: signals.usdPerUnit },
+                  { at: +now, prices: signals.usdPerUnit, nav: account.nav },
                   previous,
                   0,
                 ) !== signals.trigger)) ||
             (previous &&
+              signals.trigger !== "strategy" &&
               !previous.decision.nextReview &&
               (+now - Date.parse(previous.observedAt) < 15 * MINUTE ||
                 (signals.trigger === "hourly" &&
@@ -418,7 +450,7 @@ export class FxLabStore {
     date: string,
     decision: FxDecision,
     now: Date,
-    draft?: Pick<FxJournal, "memories" | "commentary">,
+    draft?: Pick<FxJournal, "memories" | "commentary" | "strategy">,
   ) {
     return this.db
       .transaction(() => {
@@ -427,6 +459,8 @@ export class FxLabStore {
         record.decision = fxDecisionSchema.parse(decision);
         record.decidedAt = now.toISOString();
         record.pending = false;
+        if (draft?.strategy)
+          record.strategy = strategySchema.parse(draft.strategy);
         if (draft?.commentary) record.commentary = draft.commentary;
         if (draft?.memories?.length) record.memories = draft.memories;
         this.db.run("UPDATE practice_research SET record = ? WHERE date = ?", [
@@ -479,16 +513,30 @@ export class FxLabStore {
       .get();
     return row ? (JSON.parse(row.record) as BrokerRecord).snapshot : undefined;
   }
-  orderWindowOpen(at: number) {
-    const recent = this.db
+  buyActivity(at: number) {
+    const through = new Date(at).toISOString();
+    const since = new Date(at - 86400000).toISOString();
+    const buys = `FROM broker_journal WHERE json_extract(record,'$.intent.submittedAt') IS NOT NULL
+        AND json_extract(record,'$.intent.positionId') IS NULL
+        AND json_extract(record,'$.intent.submittedAt') <= ?`;
+    return this.db
       .query<
-        { submitted: string },
-        [string]
-      >("SELECT json_extract(record,'$.intent.submittedAt') submitted FROM broker_journal WHERE date>=? AND json_extract(record,'$.intent') IS NOT NULL")
-      .all(new Date(at - 86400000).toISOString().slice(0, 10));
+        { attempts24h: number; lastBuyAttempt: string | null },
+        [string, string, string]
+      >(
+        `SELECT (SELECT count(*) ${buys} AND json_extract(record,'$.intent.submittedAt') > ?) AS attempts24h,
+       (SELECT max(json_extract(record,'$.intent.submittedAt')) ${buys}) AS lastBuyAttempt`,
+      )
+      .get(through, since, through)!;
+  }
+  buyWindowOpen(at: number, strategy: FxStrategy) {
+    const { attempts24h, lastBuyAttempt } = this.buyActivity(at);
     return (
-      !recent.some((r) => at - Date.parse(r.submitted) < 30 * MINUTE) &&
-      recent.filter((r) => at - Date.parse(r.submitted) < 86400000).length < 6
+      (strategy.maxBuys24h === undefined ||
+        attempts24h < strategy.maxBuys24h) &&
+      (!lastBuyAttempt ||
+        at - Date.parse(lastBuyAttempt) >=
+          (strategy.minBuyMinutes ?? 0) * MINUTE)
     );
   }
   claimBroker(record: BrokerRecord): boolean {
@@ -498,7 +546,11 @@ export class FxLabStore {
           return false;
         if (record.status === "pending" && record.intent) {
           const at = Date.parse(record.intent.submittedAt);
-          if (!this.orderWindowOpen(at)) return false;
+          if (
+            record.intent.positionId === undefined &&
+            !this.buyWindowOpen(at, this.latest()?.strategy ?? {})
+          )
+            return false;
         }
         return (
           this.db.run("INSERT OR IGNORE INTO broker_journal VALUES (?, ?)", [

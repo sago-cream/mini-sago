@@ -672,7 +672,9 @@ test("FX research uses one bounded tool-free API call and is owner-only", async 
         body.text.format.schema.properties.nextReview.properties.minutes.type,
       ).toBe("integer");
       expect(body.text.format.schema.required).toContain("shareHold");
-      expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(2000);
+      expect(body.text.format.schema.properties.notionalUsd.maximum).toBe(
+        Number.MAX_SAFE_INTEGER,
+      );
       expect(JSON.stringify(body.input)).toContain("2026-06-25");
       return streamResponse(answer(JSON.stringify(decision)));
     },
@@ -939,6 +941,8 @@ test("FX reviews can query only the isolated research desk and finish after four
           ...requests.map(([name]) => "fx__" + name),
           "fx__announce",
           "fx__announcement_history",
+          "fx__strategy",
+          "fx__performance",
           "fx__remember",
           "fx__recall",
         ].sort(),

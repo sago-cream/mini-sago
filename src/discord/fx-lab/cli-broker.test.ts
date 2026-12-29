@@ -131,7 +131,7 @@ test("only fresh quotes and labelled account positions are admitted", async () =
   ).rejects.toThrow();
   await expect(market([position, position])).rejects.toThrow();
 });
-test("check price, units, direction, drawdown and cash again before CLI execution", async () => {
+test("check price, units, direction and cash again before CLI execution", async () => {
   const state = await market();
   const check = (
     overrides: Partial<BrokerIntent> = {},
@@ -139,7 +139,17 @@ test("check price, units, direction, drawdown and cash again before CLI executio
     balance = 10000,
   ) => checkedOrder({ ...intent, ...overrides }, state, peak, balance, now);
   expect(check()).toBe("order place-market EURUSD buy 1000 yes");
-  expect(() => check({}, 12000)).toThrow();
+  expect(check({}, 12000)).toBe("order place-market EURUSD buy 1000 yes");
+  expect(
+    check(
+      {
+        volume: 700000,
+        requestedUsd: 8000,
+        expectedUnits: { ...intent.expectedUnits, EUR: 7000 },
+      },
+      12000,
+    ),
+  ).toBe("order place-market EURUSD buy 7000 yes");
   expect(() => check({}, 10001, 9999)).toThrow();
   for (const change of [
     { side: 2 as const },
@@ -156,7 +166,7 @@ test("check price, units, direction, drawdown and cash again before CLI executio
       peak: 10000,
       balance: 10000,
     }).success,
-  ).toBe(false);
+  ).toBe(true);
 });
 test("only close a whole owned position and reconcile its cash movement", async () => {
   const state = await market([position]);
@@ -219,7 +229,7 @@ test("uncertain orders remain unresolved until uniquely and fully confirmed", as
   expect(result?.fill?.commission).toBe(-1);
 });
 
-test("intraday labels and rolling order limits survive a UTC day boundary", async () => {
+test("intraday orders have no default cooldown and selectable limits roll across UTC midnight", async () => {
   const store = new FxLabStore(":memory:");
   try {
     const start = Date.parse("2026-12-22T23:00:00Z");
@@ -250,11 +260,58 @@ test("intraday labels and rolling order limits survive a UTC day boundary", asyn
       return ok;
     };
     expect(attempt(0)).toBe(true);
-    expect(attempt(29)).toBe(false);
-    for (let i = 1; i < 6; i++) expect(attempt(i * 30)).toBe(true);
-    expect(attempt(180)).toBe(false);
-    expect(attempt(1440)).toBe(true);
+    expect(attempt(0)).toBe(false); // same decision cannot replay
+    for (let i = 1; i <= 8; i++) expect(attempt(i)).toBe(true);
+    expect(store.buyWindowOpen(start + 9 * 60000, {})).toBe(true);
+    expect(store.buyWindowOpen(start + 9 * 60000, { minBuyMinutes: 2 })).toBe(
+      false,
+    );
+    expect(store.buyWindowOpen(start + 10 * 60000, { minBuyMinutes: 2 })).toBe(
+      true,
+    );
+    expect(store.buyWindowOpen(start + 60 * 60000, { maxBuys24h: 9 })).toBe(
+      false,
+    );
+    expect(store.buyWindowOpen(start + 1440 * 60000, { maxBuys24h: 9 })).toBe(
+      true,
+    );
     await market([{ ...position, label: intent.clientId + "T1200" }]);
+  } finally {
+    store.close();
+  }
+});
+
+test("a strategy can pause buys in the journal without blocking an exit", async () => {
+  const store = new FxLabStore(":memory:");
+  try {
+    const state = await market([position]);
+    const history = Array.from({ length: 21 }, (_, i) => ({
+      date: new Date(+now - i * 86400000).toISOString().slice(0, 10),
+      prices: { EUR: 1, GBP: 1, JPY: 0.007, CHF: 1 },
+    }));
+    const date = time.slice(0, 10);
+    store.begin(history, now, state.snapshot);
+    store.finish(
+      date,
+      { action: "hold", currency: null, notionalUsd: 0, rationale: "等待" },
+      now,
+      { strategy: { maxBuys24h: 0 } },
+    );
+    const record = {
+      date,
+      status: "pending" as const,
+      observedAt: time,
+      reason: "test",
+      intent,
+    };
+    expect(store.claimBroker(record)).toBe(false);
+    expect(
+      store.claimBroker({
+        ...record,
+        intent: { ...intent, side: 2, positionId: 11 },
+      }),
+    ).toBe(true);
+    expect(store.buyActivity(+now).attempts24h).toBe(0);
   } finally {
     store.close();
   }

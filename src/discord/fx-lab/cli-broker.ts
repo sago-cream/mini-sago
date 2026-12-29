@@ -1,6 +1,6 @@
 import { CTraderValidationRejection } from "./ctrader-transport";
 import { z } from "zod";
-import { FX_CURRENCIES, MAX_FX_TRADE_USD } from "../../../contracts/fx-lab";
+import { FX_CURRENCIES } from "../../../contracts/fx-lab";
 import type {
   BrokerIntent,
   BrokerRecord,
@@ -38,7 +38,7 @@ const intentSchema = z.object({
   positionId: integer.optional(),
   baseSlippagePrice: amount.positive(),
   slippageInPoints: integer,
-  requestedUsd: integer.max(MAX_FX_TRADE_USD),
+  requestedUsd: integer,
   estimatedNotionalUsd: amount.positive(),
   expectedUnits: units,
   submittedAt: z.iso.datetime({ offset: true }),
@@ -57,7 +57,7 @@ export type CliRequest = z.infer<typeof cliRequest>;
 export function checkedOrder(
   intent: BrokerIntent,
   state: DemoMarketState,
-  peak: number,
+  _peak: number,
   balance: number,
   now: Date,
 ) {
@@ -68,7 +68,7 @@ export function checkedOrder(
   const opening = positionId === undefined;
   const qty = volume / 100;
   const drift = now.getTime() - Date.parse(intent.submittedAt);
-  const capital = Math.min(account.nav, account.balance, 10000) * 0.99;
+
   const value = qty * usdPerBase(c, state.market);
   const price = side === 1 ? quote.ask : quote.bid;
   if (
@@ -85,7 +85,6 @@ export function checkedOrder(
     volume > quote.maxVolume ||
     volume % quote.stepVolume ||
     value > intent.requestedUsd ||
-    value > MAX_FX_TRADE_USD ||
     FX_CURRENCIES.some(
       (k) =>
         account.units[k] + (k === c ? qty * (opening ? 1 : -1) : 0) !==
@@ -103,9 +102,6 @@ export function checkedOrder(
   }
   if (
     account.units[c] ||
-    account.nav < peak * 0.9 ||
-    value > capital * 0.2 ||
-    account.grossUsd + value > capital * 0.5 ||
     Math.abs(price - intent.baseSlippagePrice) >
       intent.baseSlippagePrice * 0.0005
   )

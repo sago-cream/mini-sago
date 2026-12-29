@@ -24,7 +24,7 @@ export type Review = {
 };
 export type Signals = {
   key: string;
-  trigger: "hourly" | "move" | "scheduled" | "price";
+  trigger: "hourly" | "move" | "scheduled" | "price" | "strategy";
   usdPerUnit?: FxPrices;
   previousPlan?: FxJournal["decision"]["nextReview"];
   reviewsRemainingToday?: number;
@@ -58,7 +58,7 @@ export function nextReviewAt(record: FxJournal) {
     );
 }
 export function trigger(
-  mark: Pick<Mark, "at" | "prices">,
+  mark: Pick<Mark, "at" | "prices"> & { nav?: number },
   previous: FxJournal | undefined,
   extra: number,
   change15Pct?: FxPrices,
@@ -66,13 +66,13 @@ export function trigger(
   const iso = new Date(mark.at).toISOString();
   const last = previous ? Date.parse(previous.observedAt) : 0;
   const plan = previous?.decision.nextReview;
-  if (previous && plan) {
+  if (previous) {
     if (mark.at <= Date.parse(previous.decidedAt ?? previous.observedAt))
       return;
     const base = previous.signals?.usdPerUnit;
     if (
       base &&
-      plan.watches.some(({ currency, usdPerUnit }) => {
+      plan?.watches.some(({ currency, usdPerUnit }) => {
         const start = base[currency],
           current = mark.prices[currency];
         return start < usdPerUnit
@@ -81,8 +81,23 @@ export function trigger(
       })
     )
       return "price";
-    if (mark.at >= nextReviewAt(previous)!) return "scheduled";
-    return;
+    const { reviewOnMovePct, reviewOnNavChangePct } = previous.strategy ?? {};
+    const moved = (value: number, start: number, pct: number) =>
+      start > 0 &&
+      (value >= start * (1 + pct / 100) || value <= start * (1 - pct / 100));
+    if (
+      (reviewOnMovePct &&
+        base &&
+        FX_CURRENCIES.some((c) =>
+          moved(mark.prices[c], base[c], reviewOnMovePct),
+        )) ||
+      (reviewOnNavChangePct &&
+        mark.nav !== undefined &&
+        moved(mark.nav, previous.account.nav, reviewOnNavChangePct))
+    )
+      return "strategy";
+    if (plan)
+      return mark.at >= nextReviewAt(previous)! ? "scheduled" : undefined;
   }
   // Bootstrap or recover when no model plan exists.
   if (mark.at - last < 15 * MINUTE) return;
@@ -122,10 +137,10 @@ export function formatReview(period: "每日" | "每週", r: Review) {
   return `${opening}\n${activity}\n${change}\n${dip}\n-# ${dates}（UTC）`;
 }
 
-export function formatRisk(mark: Mark) {
+export function formatRisk(mark: Mark, drawdownPaused: boolean) {
   const dip = drawdown(mark);
   const exposure = `現在的總曝險是 ${dollars.format(mark.gross)}`;
-  return dip >= 10
+  return drawdownPaused
     ? `嗯…我先不加碼了\n淨值已經比高點低了 ${dip.toFixed(2)}% ${exposure}\n要動的話我會先考慮減碼`
-    : `嗯…這樣的部位有點大了\n${exposure} 已經超過上限\n淨值離高點差 ${dip.toFixed(2)}% 我先不加碼 還可以減碼`;
+    : `嗯…這樣的部位有點大了\n${exposure} 已經超過我設定的上限\n淨值離高點差 ${dip.toFixed(2)}% 我先不加碼 還可以減碼`;
 }
