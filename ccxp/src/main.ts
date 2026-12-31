@@ -54,7 +54,8 @@ function networkTimeout(error: unknown) {
   if (!(error instanceof Error)) return false;
   return (
     ("code" in error && error.code === "ETIMEDOUT") ||
-    /\b(?:net::ERR_(?:CONNECTION_)?TIMED_OUT|ETIMEDOUT)\b|^page\.goto: Timeout \d+ms exceeded/.test(
+    // Playwright under Bun can label navigation as "goto" without "page.".
+    /\b(?:net::ERR_(?:CONNECTION_)?TIMED_OUT|ETIMEDOUT)\b|^(?:page\.)?goto: Timeout \d+ms exceeded/.test(
       error.message,
     )
   );

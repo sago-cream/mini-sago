@@ -421,3 +421,44 @@ test("a listing that resumes during timeout cleanup cannot publish a late index"
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test.each([
+  ["goto", "network_timeout", "10:15"],
+  ["page.goto", "network_timeout", "10:15"],
+  ["locator.fill", "sync_failed", "19:00"],
+] as const)(
+  "%s timeout uses the appropriate retry schedule without a backlog",
+  async (operation, reason, next) => {
+    const root = await mkdtemp(join(tmpdir(), "ccxp-navigation-"));
+    try {
+      const indexPath = join(root, "index");
+      const credentialsPath = join(root, "credentials");
+      await writeFile(
+        credentialsPath,
+        "CCXP_ACCOUNT=test\nCCXP_PASSWORD=fixture\n",
+      );
+      await collectOnce({
+        credentialsPath,
+        indexPath,
+        queuePath: join(root, "queue"),
+        stateDir: root,
+        now: () => Date.parse("2026-09-24T10:00Z"),
+        openSource: async () => {
+          throw Error(
+            `${operation}: Timeout 20000ms exceeded.\nCall log:\n  - fixture-private`,
+          );
+        },
+      });
+      const status = await Bun.file(indexPath + ".status.json").json();
+      expect(status).toMatchObject({
+        state: "unavailable",
+        reason,
+        running: false,
+        nextRunAt: `2026-09-24T${next}:00.000Z`,
+      });
+      expect(JSON.stringify(status)).not.toContain("fixture-private");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
