@@ -1,3 +1,4 @@
+import { promptTool } from "./context";
 import { prepareMessageContext } from "../../../contracts/context-budget";
 import {
   hasContextAttachments,
@@ -56,7 +57,7 @@ export function socialActionContext(job: SocialActionJob) {
     ? "\n\n<attachment_context_note>Attachment contents are not downloaded for ambient reactions; only metadata is supplied.</attachment_context_note>"
     : "";
   return `<available_tools_json>
-${JSON.stringify(job.availableTools ?? [])}
+${JSON.stringify((job.availableTools ?? []).map(promptTool))}
 </available_tools_json>
 
 <conversation_messages_json>

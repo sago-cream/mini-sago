@@ -41,7 +41,7 @@ export {
 export const PROMPT_PLAN_VERSIONS = {
   policy: 22,
   task: 4,
-  context: 14,
+  context: 15,
 } as const;
 
 export type PromptPlan = {
