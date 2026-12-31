@@ -57,10 +57,7 @@ import type {
   PreservedDeveloperTask,
 } from "../../contracts/worker-contract";
 
-import {
-  DiscordReactionBroker,
-  type DiscordReactionCapabilities,
-} from "../discord/api/reactions";
+import type { DiscordReactionBroker } from "../discord/api/reactions";
 
 import {
   addGuildEmojiFromMedia,
@@ -209,9 +206,26 @@ export async function prepareChatSession({
   turn?: ActiveTurn;
   onMemory?: (action: "add" | "replace" | "remove") => void;
 }) {
-  let reactionCapabilities: DiscordReactionCapabilities | undefined;
-  const historyDone = clock.start("host.nearby_history");
   const requestMessage = toChatbotMessage(message, botUserId);
+  // Discovery is independent of history. Handle its failure immediately in
+  // case history fails before we reach the join.
+  const discovery =
+    message.guild_id && reactionBroker
+      ? clock
+          .span("host.reaction_discovery", () =>
+            reactionBroker.discover({
+              guildId: message.guild_id!,
+              channelId: message.channel_id,
+              botUserId,
+              discordRequest,
+            }),
+          )
+          .catch(() => {
+            console.warn("Discord reaction capabilities unavailable.");
+            return undefined;
+          })
+      : undefined;
+  const historyDone = clock.start("host.nearby_history");
   const messages = invocation?.recentContext
     ? await getRecentHumanMessages({
         channelId: message.channel_id,
@@ -291,20 +305,7 @@ export async function prepareChatSession({
         : { status: "unavailable" as const };
     }));
 
-  if (message.guild_id && reactionBroker) {
-    try {
-      reactionCapabilities = await clock.span("host.reaction_discovery", () =>
-        reactionBroker.discover({
-          guildId: message.guild_id!,
-          channelId: message.channel_id,
-          botUserId,
-          discordRequest,
-        }),
-      );
-    } catch {
-      console.warn("Discord reaction capabilities unavailable.");
-    }
-  }
+  const reactionCapabilities = await discovery;
 
   const resolveMember = message.guild_id
     ? createGuildMemberResolver({
