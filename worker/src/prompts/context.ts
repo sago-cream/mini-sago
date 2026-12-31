@@ -142,12 +142,14 @@ export function answerContext(
   const sections = [requestContext(job)];
   const omissions: ContextOmission[] = [];
   const omissionReserve = 2_000;
+  let compactedCharacters = 0;
   const remainingCharacters = () =>
     Math.max(
       0,
       CHATBOT_CONTEXT_BUDGETS.initialContextCharacters -
         sections.join("\n\n").length -
-        omissionReserve,
+        omissionReserve -
+        compactedCharacters,
     );
 
   if (job.capabilities?.length) {
@@ -175,9 +177,14 @@ export function answerContext(
       ),
     );
     if (tools.items.length) {
-      sections.push(
-        block("available_reactions_json", tools.items.map(promptTool)),
+      // Keep the original attachment cutoff, even when the tool list shrinks.
+      const compact = block(
+        "available_reactions_json",
+        tools.items.map(promptTool),
       );
+      compactedCharacters =
+        block("available_reactions_json", tools.items).length - compact.length;
+      sections.push(compact);
     }
     if (tools.omission) omissions.push(tools.omission);
   }
