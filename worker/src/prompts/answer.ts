@@ -2,7 +2,7 @@ import type { AnswerJob } from "../../../contracts/worker-contract";
 import { CHATBOT_REACTION_MAX_CHARACTERS } from "../../../contracts/answer-contract";
 import { taiwaneseLanguageReference } from "./language";
 
-export const PROMPT_VERSION = 77;
+export const PROMPT_VERSION = 78;
 
 export const VOICE_ANSWER_OUTPUT_SCHEMA = {
   type: "object",

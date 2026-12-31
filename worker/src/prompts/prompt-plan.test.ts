@@ -410,3 +410,64 @@ test("demo portfolio notes stay in read-only conversation context", () => {
     "fx_portfolio_json",
   );
 });
+
+test("reaction prompts keep exact choices and animation without repeating names", () => {
+  const customEmojis = [
+    { name: "wave", value: "wave:123" },
+    { name: "wave", value: "wave:456", animated: true },
+    { name: "alias", value: "other:789" },
+  ];
+  const tool = {
+    name: "discord.add_reaction",
+    risk: "ambient" as const,
+    description: "React",
+    inputSchema: {},
+    metadata: { standardUnicodeEmoji: true, customEmojis },
+  };
+  const availableTools = [tool];
+  const answer = buildPromptPlan({ ...baseJob, availableTools }, [], []);
+  const social = buildPromptPlan(
+    {
+      id: "social",
+      requesterUserId: "member",
+      channelId: "channel",
+      requestMessageId: "request",
+      request: "",
+      messages: [],
+      purpose: "social_action",
+      availableTools,
+      socialActionCandidateMessageIds: [],
+    },
+    [],
+    [],
+  );
+  for (const plan of [answer, social]) {
+    expect(plan.context).toContain(
+      JSON.stringify({
+        standardUnicodeEmoji: true,
+        customEmojis: [
+          "wave:123",
+          { value: "wave:456", animated: true },
+          { name: "alias", value: "other:789" },
+        ],
+      }),
+    );
+  }
+  expect(customEmojis[0]).toEqual({ name: "wave", value: "wave:123" });
+
+  const oversized = buildPromptPlan(
+    {
+      ...baseJob,
+      availableTools: [
+        {
+          ...tool,
+          metadata: { customEmojis: Array(250).fill(customEmojis[0]) },
+        },
+      ],
+    },
+    [],
+    [],
+  );
+  expect(oversized.context).not.toContain("wave:123");
+  expect(oversized.context).toContain('"section":"available_reactions"');
+});

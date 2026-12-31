@@ -2,6 +2,7 @@ import { promptCapabilities } from "../../../contracts/prompt-capabilities";
 import type {
   AnswerJob,
   ChatbotMessage,
+  ChatbotToolCapability,
   CodexJob,
 } from "../../../contracts/worker-contract";
 import {
@@ -17,6 +18,25 @@ import { modelMessage as promptMessage } from "../../../contracts/message-contex
 function block(name: string, value: unknown) {
   const content = typeof value === "string" ? value : JSON.stringify(value);
   return `<${name}>\n${content}\n</${name}>`;
+}
+
+// Compact only after budgeting so oversized reaction lists stay omitted.
+export function promptTool(tool: ChatbotToolCapability) {
+  const emojis = tool.metadata?.customEmojis;
+  if (tool.name !== "discord.add_reaction" || !Array.isArray(emojis))
+    return tool;
+  const customEmojis = emojis.map((emoji) => {
+    if (
+      typeof emoji?.name !== "string" ||
+      typeof emoji.value !== "string" ||
+      !emoji.value.startsWith(emoji.name + ":")
+    )
+      return emoji;
+    // Discord accepts the full name:id. Keep animation and any future metadata.
+    const { name, value, ...details } = emoji;
+    return Object.keys(details).length ? { value, ...details } : value;
+  });
+  return { ...tool, metadata: { ...tool.metadata, customEmojis } };
 }
 
 function uniqueMatches(value: string, pattern: RegExp) {
@@ -155,7 +175,9 @@ export function answerContext(
       ),
     );
     if (tools.items.length) {
-      sections.push(block("available_reactions_json", tools.items));
+      sections.push(
+        block("available_reactions_json", tools.items.map(promptTool)),
+      );
     }
     if (tools.omission) omissions.push(tools.omission);
   }
