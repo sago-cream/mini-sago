@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { submitLogin } from "./source";
+import { submitLogin, InteractiveLoginRequired } from "./source";
 import { CCXP_LOGIN } from "../../contracts/ccxp-meetings";
 
 const extension = process.env.CCXP_TEST_EXTENSION;
@@ -93,4 +93,30 @@ test.skipIf(!extension)(
     }
   },
   60000,
+);
+
+test.skipIf(!extension)(
+  "interactive challenge never submits the form",
+  async () => {
+    const browser = await chromium.launch({ channel: "chromium" });
+    try {
+      const page = await browser.newPage();
+      let posts = 0;
+      await page.route("**/*", async (route) => {
+        if (route.request().method() === "POST") posts++;
+        await route.fulfill({
+          contentType: "text/html",
+          body: '<form method="post"><input name="account"><input name="passwd"><div class="cf-turnstile"></div></form>',
+        });
+      });
+      await expect(
+        submitLogin(page, { account: "fixture", password: "fixture" }),
+      ).rejects.toBeInstanceOf(InteractiveLoginRequired);
+      expect(await page.locator("input[name=account]").inputValue()).toBe("");
+      expect(await page.locator("input[name=passwd]").inputValue()).toBe("");
+      expect(posts).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  },
 );

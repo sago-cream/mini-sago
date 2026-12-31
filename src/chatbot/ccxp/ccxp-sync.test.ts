@@ -59,6 +59,20 @@ test("manual sync requires the owner and a currently registered guild; input can
     enabled = true;
     await writeFile(
       `${env.MINISAGO_CCXP_INDEX_PATH}.status.json`,
+      JSON.stringify({
+        state: "unavailable",
+        reason: "interactive_login_required",
+        running: false,
+      }),
+    );
+    for (const name of ["request_ccxp_sync", "get_ccxp_sync_status"] as const) {
+      expect(await client.call(name, {})).toMatchObject({
+        status: "unavailable",
+        schedule: expect.stringContaining("Sign In"),
+      });
+    }
+    await writeFile(
+      `${env.MINISAGO_CCXP_INDEX_PATH}.status.json`,
       JSON.stringify({ state: "auth_required", reason: "password_expired" }),
     );
     expect((await client.call("request_ccxp_sync", {})).status).toBe(

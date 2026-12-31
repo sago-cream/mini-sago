@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { AuthRequired, CcxpSource } from "./source";
+import { AuthRequired, CcxpSource, InteractiveLoginRequired } from "./source";
 import { syncMeetings } from "./sync";
 
 import {
@@ -134,7 +134,9 @@ export async function collectOnce(
       const unchanged = control?.fingerprint === fingerprint;
       if (
         unchanged &&
-        previous?.state === "auth_required" &&
+        (previous?.state === "auth_required" ||
+          (previous?.reason === "interactive_login_required" &&
+            control?.nextRunAt === Number.MAX_SAFE_INTEGER)) &&
         !previous.running
       ) {
         if (request) queue.finish(request.id, "auth_required", now());
@@ -202,6 +204,7 @@ export async function collectOnce(
       console.log(JSON.stringify({ event: "ccxp_sync", ...coverage }));
     } catch (error) {
       const auth = error instanceof AuthRequired;
+      const interactive = error instanceof InteractiveLoginRequired;
       const hung = error instanceof AttemptTimeout;
       const network = networkTimeout(error);
       if (hung) {
@@ -217,16 +220,18 @@ export async function collectOnce(
           auth && previous?.state === "auth_required"
             ? previous.episode
             : randomUUID(),
-        reason: auth
-          ? error.reason
-          : hung
-            ? "attempt_timeout"
-            : network
-              ? "network_timeout"
-              : "sync_failed",
+        reason: interactive
+          ? "interactive_login_required"
+          : auth
+            ? error.reason
+            : hung
+              ? "attempt_timeout"
+              : network
+                ? "network_timeout"
+                : "sync_failed",
       };
       // An unchanged rejected password is never submitted again. Rotation is detected on the next poll.
-      if (auth) nextRunAt = Number.MAX_SAFE_INTEGER;
+      if (auth || interactive) nextRunAt = Number.MAX_SAFE_INTEGER;
       console.log(
         JSON.stringify({
           event: "ccxp_sync",
@@ -248,7 +253,8 @@ export async function collectOnce(
       ...health,
       running: false,
       nextRunAt:
-        health.state === "auth_required"
+        health.state === "auth_required" ||
+        health.reason === "interactive_login_required"
           ? null
           : new Date(nextRunAt).toISOString(),
     });
@@ -262,7 +268,8 @@ export async function collectOnce(
         request.id,
         health.state === "healthy"
           ? "completed"
-          : health.state === "auth_required"
+          : health.state === "auth_required" ||
+              health.reason === "interactive_login_required"
             ? "auth_required"
             : "failed",
         now(),

@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { chromium, type BrowserContext, type Page } from "playwright";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import {
   CCXP_LOGIN,
   CCXP_ORIGIN,
   CCXP_MEETINGS_PATH,
   type CcxpCategory,
 } from "../../contracts/ccxp-meetings";
+
+export class InteractiveLoginRequired extends Error {}
 
 export class AuthRequired extends Error {
   constructor(
@@ -84,6 +86,16 @@ export async function submitLogin(
   redirectTimeoutMs = 15000,
 ) {
   await page.goto(CCXP_LOGIN, { waitUntil: "domcontentloaded" });
+  if (
+    (await page.locator('input[name="account"]').count()) &&
+    (await page
+      .locator(
+        'div.cf-turnstile, script[src*="challenges.cloudflare.com/turnstile/"]',
+      )
+      .count()) &&
+    !(await page.locator('input[name="passwd2"]').count())
+  )
+    throw new InteractiveLoginRequired();
   // The pinned ccxpLite extension runs its bundled model locally.
   await page.waitForFunction(
     () =>
@@ -129,6 +141,49 @@ export class CcxpSource {
 
     private token: string,
   ) {}
+
+  /** Only an operator launches this dedicated window. Never automate the challenge. */
+  static async signIn(
+    stateDir: string,
+    credentials: { account: string; password: string },
+  ) {
+    const context = await chromium.launchPersistentContext(
+      `${stateDir}/browser`,
+      {
+        channel: "chromium",
+        headless: false,
+        serviceWorkers: "block",
+      },
+    );
+    try {
+      const page = context.pages()[0] ?? (await context.newPage());
+      await page.goto(CCXP_LOGIN, { waitUntil: "domcontentloaded" });
+      const origin = new URL(CCXP_LOGIN).origin;
+      await page.waitForURL(
+        (url) =>
+          url.origin === origin &&
+          url.pathname.endsWith("/select_entry.php") &&
+          Boolean(url.searchParams.get("ACIXSTORE")),
+        { timeout: 10 * 60_000 },
+      );
+      const token = new URL(page.url()).searchParams.get("ACIXSTORE");
+      if (!token || new URL(page.url()).origin !== origin)
+        throw new AuthRequired();
+      const source = new CcxpSource(context, page, token);
+      await source.list("1");
+      const credentialHash = createHash("sha256")
+        .update(JSON.stringify(credentials))
+        .digest("hex");
+      await writeFile(
+        `${stateDir}/session.json.tmp`,
+        JSON.stringify({ token, credentialHash }),
+        { mode: 0o600 },
+      );
+      await rename(`${stateDir}/session.json.tmp`, `${stateDir}/session.json`);
+    } finally {
+      await context.close();
+    }
+  }
 
   static async open(options: {
     stateDir: string;

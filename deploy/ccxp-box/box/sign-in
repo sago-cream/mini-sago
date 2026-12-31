@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$HOME/.local/share/minisago-ccxp"
+export CCXP_STATE_DIR="$PWD/state" CCXP_CREDENTIALS_FILE="$PWD/secrets/ccxp.env"
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/browsers" PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64
+exec flock -w 90 -E 75 bridge/lock ./bun app/ccxp/src/sign-in.ts
