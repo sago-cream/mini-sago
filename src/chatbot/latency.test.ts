@@ -4,6 +4,71 @@ import { macAgentBridge, type MacAgentSocketData } from "./bridge";
 import { handleChatbotMention, postChatbotResponse } from "./chatbot";
 import { handleChatbotMcpRequest } from "./mcp";
 import { CHATBOT_PROTOCOL_VERSION } from "../../contracts/worker-contract";
+import { DiscordReactionBroker } from "../discord/api/reactions";
+import { timing } from "../observability/timing";
+import { prepareChatSession } from "./chat-session";
+import { DeveloperTaskRegistry } from "./t3-coding";
+
+test("guild history and reaction discovery overlap and both feed the session", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: string[] = [];
+  const pending = prepareChatSession({
+    message: {
+      id: "request",
+      guild_id: "guild",
+      channel_id: "channel",
+      timestamp: new Date().toISOString(),
+    },
+    botUserId: "bot",
+    requesterUserId: "member",
+    request: "hello",
+    accessConfig: {
+      ownerUserId: "owner",
+      guildIds: new Set(["guild"]),
+      roleIds: new Set(),
+      channelIds: new Set(),
+    },
+    clock: timing(),
+    developerTaskRegistry: new DeveloperTaskRegistry(),
+    guildMemoryStore: {
+      ensure: async () => ({ revision: 0, entries: [] }),
+      mutate: async () => {
+        throw Error("Unexpected mutation");
+      },
+    },
+    reactionBroker: new DiscordReactionBroker(),
+    discordRequest: async (path) => {
+      calls.push(path);
+      await gate;
+      if (path.includes("/messages?"))
+        return [
+          { id: "previous", channel_id: "channel", content: "earlier" },
+        ] as never;
+      if (path.endsWith("/roles"))
+        return [{ id: "guild", permissions: "8" }] as never;
+      if (path.endsWith("/emojis")) return [] as never;
+      return {} as never;
+    },
+  });
+  const started = [...calls];
+  release();
+  const session = await pending;
+  try {
+    expect(started.some((path) => path.includes("/messages?"))).toBe(true);
+    expect(started).toContain("/guilds/guild/roles");
+    expect(session.messages.map((message) => message.content)).toEqual([
+      "earlier",
+    ]);
+    expect(session.reactionCapabilities?.tools[0]?.name).toBe(
+      "discord.add_reaction",
+    );
+  } finally {
+    session.mcpSession.revoke();
+  }
+});
 
 test("cached reply placement avoids a GET and uses an explicit reply when unknown", async () => {
   for (const latest of [undefined, "request", "newer"]) {
