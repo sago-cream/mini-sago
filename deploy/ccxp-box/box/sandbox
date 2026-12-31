@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+d=$PWD
+exec /usr/bin/bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc \
+ --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+ --dev /dev --tmpfs /dev/shm --proc /proc --ro-bind /etc /etc --tmpfs /tmp \
+ --ro-bind /run/systemd/resolve /run/systemd/resolve \
+ --ro-bind "$d" "$d" --bind "$d/state" "$d/state" --bind "$d/index" "$d/index" \
+ --bind "$d/control" "$d/control" --bind "$d/bridge" "$d/bridge" \
+ --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 \
+ --setenv CCXP_CREDENTIALS_FILE "$d/secrets/ccxp.env" --setenv CCXP_STATE_DIR "$d/state" \
+ --setenv CCXP_INDEX_PATH "$d/index/meetings.sqlite" --setenv CCXP_SYNC_QUEUE_PATH "$d/control/requests.sqlite" \
+ --setenv CCXP_EXTENSION_PATH "$d/extension" --setenv PLAYWRIGHT_BROWSERS_PATH "$d/browsers" \
+ --setenv PLAYWRIGHT_HOST_PLATFORM_OVERRIDE ubuntu24.04-x64 -- "$@"
