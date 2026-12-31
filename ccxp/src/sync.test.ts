@@ -404,3 +404,38 @@ test("legacy public attachments refresh changed URLs even after an incorrect mig
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("script-only HTML cannot overwrite a cached meeting or complete a new one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-empty-"));
+  try {
+    const path = join(root, "index.sqlite");
+    const links = ["first", "second"].map(
+      (title) => meetingLink("1", title, "view.php?l=x", base)!,
+    );
+    let valid = true;
+    const source = {
+      list: async () => (valid ? links.slice(0, 1) : links),
+      download: async () => ({
+        bytes: new TextEncoder().encode(
+          valid ? "<p>budget</p>" : "<script>alert(1)</script>",
+        ),
+        contentType: "text/html; charset=utf-8",
+      }),
+    };
+    await syncMeetings(source, path, {
+      categories: ["1"],
+      now: new Date("2026-10-01"),
+    });
+    const before = readDocuments(path);
+    valid = false;
+    expect(
+      await syncMeetings(source, path, {
+        categories: ["1"],
+        now: new Date("2026-12-01"),
+      }),
+    ).toMatchObject({ indexed: 1, empty: 0, pending: 2 });
+    expect(readDocuments(path)).toEqual(before);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

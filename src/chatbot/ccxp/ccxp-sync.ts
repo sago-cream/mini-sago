@@ -60,6 +60,16 @@ export function createCcxpSyncClient(
         const collector = (await Bun.file(`${indexPath}.status.json`)
           .json()
           .catch(() => null)) as CcxpCollectorStatus | null;
+        if (
+          collector?.reason === "interactive_login_required" &&
+          !collector.running
+        )
+          return {
+            status: "unavailable",
+            collector,
+            schedule:
+              "Sync is paused until the operator completes MiniSago CCXP Sign In on Box. The last published snapshot is still searchable.",
+          };
         const schedule =
           "Nightly at 03:00 Asia/Taipei, plus 15-minute batches while work is pending; manual requests are checked every minute.";
         if (name === "request_ccxp_sync") {

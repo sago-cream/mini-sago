@@ -98,6 +98,10 @@ export async function syncMeetings(
           ? "page"
           : "section";
       const pages = await extractPages(bytes, contentType);
+      // A script-only HTML response can be an error or viewer, not a document.
+      // Leave it pending and keep any previously searchable version.
+      if (pageKind === "section" && pages && !pages.some((p) => p.trim()))
+        throw new Error("CCXP returned no readable HTML");
       listing.fetchedRevision = link.revision;
       listing.fresh = false;
       documents.push({

@@ -1,0 +1,8 @@
+[Unit]
+Description=Encrypted CCXP snapshot ingress from Box
+[Socket]
+ListenStream=/srv/sago-cloud/operations/edge/minisago-ccxp.sock
+SocketMode=0600
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

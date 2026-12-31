@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { chromium, type BrowserContext, type Page } from "playwright";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import {
   CCXP_LOGIN,
   CCXP_ORIGIN,
   CCXP_MEETINGS_PATH,
   type CcxpCategory,
 } from "../../contracts/ccxp-meetings";
+
+export class InteractiveLoginRequired extends Error {}
 
 export class AuthRequired extends Error {
   constructor(
@@ -84,6 +86,16 @@ export async function submitLogin(
   redirectTimeoutMs = 15000,
 ) {
   await page.goto(CCXP_LOGIN, { waitUntil: "domcontentloaded" });
+  if (
+    (await page.locator('input[name="account"]').count()) &&
+    (await page
+      .locator(
+        'div.cf-turnstile, script[src*="challenges.cloudflare.com/turnstile/"]',
+      )
+      .count()) &&
+    !(await page.locator('input[name="passwd2"]').count())
+  )
+    throw new InteractiveLoginRequired();
   // The pinned ccxpLite extension runs its bundled model locally.
   await page.waitForFunction(
     () =>
@@ -129,6 +141,49 @@ export class CcxpSource {
 
     private token: string,
   ) {}
+
+  /** Only an operator launches this dedicated window. Never automate the challenge. */
+  static async signIn(
+    stateDir: string,
+    credentials: { account: string; password: string },
+  ) {
+    const context = await chromium.launchPersistentContext(
+      `${stateDir}/browser`,
+      {
+        channel: "chromium",
+        headless: false,
+        serviceWorkers: "block",
+      },
+    );
+    try {
+      const page = context.pages()[0] ?? (await context.newPage());
+      await page.goto(CCXP_LOGIN, { waitUntil: "domcontentloaded" });
+      const origin = new URL(CCXP_LOGIN).origin;
+      await page.waitForURL(
+        (url) =>
+          url.origin === origin &&
+          url.pathname.endsWith("/select_entry.php") &&
+          Boolean(url.searchParams.get("ACIXSTORE")),
+        { timeout: 10 * 60_000 },
+      );
+      const token = new URL(page.url()).searchParams.get("ACIXSTORE");
+      if (!token || new URL(page.url()).origin !== origin)
+        throw new AuthRequired();
+      const source = new CcxpSource(context, page, token);
+      await source.list("1");
+      const credentialHash = createHash("sha256")
+        .update(JSON.stringify(credentials))
+        .digest("hex");
+      await writeFile(
+        `${stateDir}/session.json.tmp`,
+        JSON.stringify({ token, credentialHash }),
+        { mode: 0o600 },
+      );
+      await rename(`${stateDir}/session.json.tmp`, `${stateDir}/session.json`);
+    } finally {
+      await context.close();
+    }
+  }
 
   static async open(options: {
     stateDir: string;
@@ -227,11 +282,10 @@ export class CcxpSource {
   async download(
     link: MeetingLink,
   ): Promise<{ bytes: Uint8Array; contentType: string }> {
-    return downloadMeeting(
-      link,
-      (await this.context.cookies(CCXP_ORIGIN))
-        .map((c) => `${c.name}=${c.value}`)
-        .join("; "),
+    if (new URL(link.url).origin !== CCXP_ORIGIN)
+      return downloadMeeting(link, "");
+    return downloadMeeting(link, "", (url) =>
+      browserAttachment(this.page, url.href),
     );
   }
 
@@ -240,10 +294,64 @@ export class CcxpSource {
   }
 }
 
+const MAX_ATTACHMENT = 30 * 1024 * 1024;
+
+// CCXP can return a blank 200 to HTTP clients outside the listing browser.
+// Keep cookies in Chromium and reject redirects before they can leave the subtree.
+export async function browserAttachment(page: Page, href: string) {
+  const url = new URL(href);
+  if (
+    url.origin !== CCXP_ORIGIN ||
+    !url.pathname.startsWith(CCXP_MEETINGS_PATH)
+  )
+    throw new Error("Invalid attachment");
+  const result = await page.evaluate(
+    async ({ href, max }) => {
+      const response = await fetch(href, {
+        mode: "same-origin",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!response.ok || !response.body) return { status: response.status };
+      const reader = response.body.getReader();
+      const parts: BlobPart[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > max) throw new Error("CCXP document too large");
+          parts.push(value);
+        }
+      } finally {
+        await reader.cancel();
+      }
+      if (!size) throw new Error("Empty attachment");
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]!);
+        reader.onerror = () => reject(new Error("Attachment read failed"));
+        reader.readAsDataURL(new Blob(parts));
+      });
+      return {
+        status: response.status,
+        data,
+        type: response.headers.get("content-type"),
+      };
+    },
+    { href, max: MAX_ATTACHMENT },
+  );
+  return new Response(result.data ? Buffer.from(result.data, "base64") : null, {
+    status: result.status,
+    headers: { "content-type": result.type ?? "" },
+  });
+}
+
 export async function downloadMeeting(
   link: MeetingLink,
   cookie: string,
-  request: typeof fetch = fetch,
+  request: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const headers = { cookie };
   let url = new URL(link.url);
@@ -275,7 +383,7 @@ export async function downloadMeeting(
     }
     if (!response.ok || !response.body)
       throw new Error("CCXP document unavailable");
-    const max = 30 * 1024 * 1024;
+    const max = MAX_ATTACHMENT;
     if (Number(response.headers.get("content-length")) > max) {
       await response.body.cancel();
       throw new Error("CCXP document too large");

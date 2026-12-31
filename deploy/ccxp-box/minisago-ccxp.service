@@ -1,0 +1,22 @@
+[Unit]
+Description=Validate CCXP snapshots and relay sync requests to Box
+Requires=minisago-ccxp.socket
+[Service]
+User=1000
+Group=1000
+UMask=0077
+LoadCredential=key:/etc/minisago-ccxp/key
+LoadCredential=peer:/etc/minisago-ccxp/peer
+BindPaths=/var/lib/docker/volumes/minisago-ccxp-index/_data:/index
+BindPaths=/var/lib/docker/volumes/minisago-ccxp-control/_data:/control
+StateDirectory=minisago-ccxp
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/minisago-ccxp
+ExecStart=/usr/bin/python3 -I /usr/local/lib/minisago-ccxp/receive.py
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=384M
+Restart=on-failure

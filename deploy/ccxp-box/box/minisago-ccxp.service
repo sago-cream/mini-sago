@@ -1,0 +1,14 @@
+[Unit]
+Description=MiniSago CCXP collector and encrypted Oracle exchange
+ConditionPathExists=%h/.local/share/minisago-ccxp/bridge/enabled
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/minisago-ccxp
+ExecStart=%h/.local/share/minisago-ccxp/sandbox /usr/bin/python3 -I %h/.local/share/minisago-ccxp/runner.py
+TimeoutStartSec=90min
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=2G
+CPUQuota=100%

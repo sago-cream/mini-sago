@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { collectOnce } from "./main";
-import { AuthRequired } from "./source";
+import { AuthRequired, InteractiveLoginRequired } from "./source";
 
 test("rejected credentials pause login across restarts; file rotation resumes and clears health", async () => {
   const root = await mkdtemp(join(tmpdir(), "ccxp-rotation-"));
@@ -418,6 +418,65 @@ test("a listing that resumes during timeout cleanup cannot publish a late index"
     expect(calls).toBe(1);
     expect(await Bun.file(indexPath).exists()).toBe(false);
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("interactive login pauses retries and manual requests until local sign-in succeeds", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ccxp-interactive-"));
+  const indexPath = join(root, "index");
+  const credentialsPath = join(root, "credentials");
+  const queuePath = join(root, "queue");
+  const queue = new CcxpSyncQueue(queuePath);
+  try {
+    await writeFile(
+      credentialsPath,
+      "CCXP_ACCOUNT=test\nCCXP_PASSWORD=fixture\n",
+    );
+    let opens = 0;
+    const options = {
+      indexPath,
+      credentialsPath,
+      queuePath,
+      stateDir: root,
+      openSource: async () => {
+        opens++;
+        if (opens === 1) throw new InteractiveLoginRequired();
+        return {
+          list: async () => [],
+          download: async () => ({ bytes: new Uint8Array(), contentType: "" }),
+          close: async () => {},
+        };
+      },
+      sync: async () => ({
+        checkedAt: new Date().toISOString(),
+        listed: 1,
+        pending: 0,
+        indexed: 1,
+        empty: 0,
+        unsupported: 0,
+      }),
+    };
+    await collectOnce(options);
+    const status = () => Bun.file(indexPath + ".status.json").json();
+    expect(await status()).toMatchObject({
+      state: "unavailable",
+      reason: "interactive_login_required",
+      running: false,
+      nextRunAt: null,
+    });
+    queue.enqueue("manual");
+    await collectOnce(options);
+    expect(queue.latest()?.state).toBe("auth_required");
+    expect(opens).toBe(1);
+    const controlPath = join(root, "control.json");
+    const control = await Bun.file(controlPath).json();
+    await writeFile(controlPath, JSON.stringify({ ...control, nextRunAt: 0 }));
+    await collectOnce(options);
+    expect(opens).toBe(2);
+    expect((await status()).state).toBe("healthy");
+  } finally {
+    queue.close();
     await rm(root, { recursive: true, force: true });
   }
 });

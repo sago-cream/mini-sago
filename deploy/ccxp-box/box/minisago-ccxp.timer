@@ -1,0 +1,8 @@
+[Unit]
+Description=Check MiniSago CCXP schedule and requests every minute
+[Timer]
+OnStartupSec=5s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

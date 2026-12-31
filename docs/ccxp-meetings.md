@@ -40,17 +40,20 @@ The collector and configured index are still required before retrieval works.
 
 ## Architecture
 
-A separate collector runs on Oracle ARM64, authenticates through headless
-Chromium with the checksum-pinned ccxpLite 1.11.0 release, and reuses its private
-browser profile and CCXP session token. The extension's background analytics
+The hosted collector runs on Box using its existing NTHUSA connection. Oracle
+serves the last verified index. The collector reuses its private browser
+profile and CCXP session. Login pages with Turnstile require operator sign-in.
+Legacy login pages use headless Chromium with the checksum-pinned ccxpLite
+1.11.0 release. The extension's background analytics
 worker is disabled; captcha inference uses its bundled local model. Chromium
 is Playwright's bundled browser, which supports headless extensions with a
 persistent context. The bot core and Codex jobs never receive the password,
 browser profile, session token, or document-key URLs.
 
 The collector follows only the eleven observed meeting categories under
-`/ccxp/INQUIRE/OT/SCRT/2/`. Authenticated attachment requests preserve cookies
-and validate redirects inside that subtree. The academic-affairs and curriculum
+`/ccxp/INQUIRE/OT/SCRT/2/`. Protected attachments are fetched inside the signed-in listing browser with
+same-origin requests and redirects disabled. Blank HTML responses leave the
+record pending and preserve any previously indexed text. The academic-affairs and curriculum
 categories also allow their listed PDFs under
 `https://academic.site.nthu.edu.tw/var/file/7/1007/img/`, without CCXP cookies.
 PDF text is extracted by page;
@@ -122,7 +125,30 @@ was already pending and the nightly schedule otherwise. A manual request can
 retry sooner. Rejected credentials remain paused until the file changes,
 even if browser cleanup stalls.
 
-## Install on Oracle
+## Hosted collection on Box
+
+Run **MiniSago CCXP Sign In** from the Box desktop or run
+`~/.local/bin/minisago-ccxp-sign-in` as the collector user on that desktop.
+Complete the website’s login and interactive verification yourself. The
+dedicated browser closes after checking access to the first meeting listing.
+No password or session link should be sent through Discord. A verified
+session makes the next poll due. If the window closes early, run the
+launcher again. The launcher shares an exclusive lock with the collector.
+
+The Box user timer polls the existing Oracle queue every minute after the
+preceding run exits. The collector reports `unavailable` with reason
+`interactive_login_required` when a human must sign in. Automatic attempts
+pause and ordinary searches keep using the last snapshot. On success, Box
+publishes the index before acknowledging completion. Follow the
+[transfer runbook](../deploy/ccxp-box/README.md) for setup and recovery.
+On Box the active credentials are in the service directory under
+`secrets/ccxp.env`. Any older notice directing you to Oracle refers to the
+single-host installation.
+
+## Alternative single-host installation on Oracle
+
+Keep this collector stopped when Box owns collection. Never point both
+collectors at the same index.
 
 The collector is optional and independent of the chat worker. It has no public
 port. `deploy/compose.ccxp.yaml` sets a one-CPU, 2 GiB limit and persistent volumes.

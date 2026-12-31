@@ -411,7 +411,7 @@ export const FEATURES = [
             },
             { ...demoReply('ccxp-followup'), author: 'sago' },
         ],
-        note: '',
+        note: '同步暫停時仍可查詢上次的會議紀錄，最新決議可能尚未收錄。',
     },
     {
         id: 'threads',
