@@ -282,11 +282,10 @@ export class CcxpSource {
   async download(
     link: MeetingLink,
   ): Promise<{ bytes: Uint8Array; contentType: string }> {
-    return downloadMeeting(
-      link,
-      (await this.context.cookies(CCXP_ORIGIN))
-        .map((c) => `${c.name}=${c.value}`)
-        .join("; "),
+    if (new URL(link.url).origin !== CCXP_ORIGIN)
+      return downloadMeeting(link, "");
+    return downloadMeeting(link, "", (url) =>
+      browserAttachment(this.page, url.href),
     );
   }
 
@@ -295,10 +294,64 @@ export class CcxpSource {
   }
 }
 
+const MAX_ATTACHMENT = 30 * 1024 * 1024;
+
+// CCXP can return a blank 200 to HTTP clients outside the listing browser.
+// Keep cookies in Chromium and reject redirects before they can leave the subtree.
+export async function browserAttachment(page: Page, href: string) {
+  const url = new URL(href);
+  if (
+    url.origin !== CCXP_ORIGIN ||
+    !url.pathname.startsWith(CCXP_MEETINGS_PATH)
+  )
+    throw new Error("Invalid attachment");
+  const result = await page.evaluate(
+    async ({ href, max }) => {
+      const response = await fetch(href, {
+        mode: "same-origin",
+        redirect: "error",
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!response.ok || !response.body) return { status: response.status };
+      const reader = response.body.getReader();
+      const parts: BlobPart[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > max) throw new Error("CCXP document too large");
+          parts.push(value);
+        }
+      } finally {
+        await reader.cancel();
+      }
+      if (!size) throw new Error("Empty attachment");
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]!);
+        reader.onerror = () => reject(new Error("Attachment read failed"));
+        reader.readAsDataURL(new Blob(parts));
+      });
+      return {
+        status: response.status,
+        data,
+        type: response.headers.get("content-type"),
+      };
+    },
+    { href, max: MAX_ATTACHMENT },
+  );
+  return new Response(result.data ? Buffer.from(result.data, "base64") : null, {
+    status: result.status,
+    headers: { "content-type": result.type ?? "" },
+  });
+}
+
 export async function downloadMeeting(
   link: MeetingLink,
   cookie: string,
-  request: typeof fetch = fetch,
+  request: (url: URL, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const headers = { cookie };
   let url = new URL(link.url);
@@ -330,7 +383,7 @@ export async function downloadMeeting(
     }
     if (!response.ok || !response.body)
       throw new Error("CCXP document unavailable");
-    const max = 30 * 1024 * 1024;
+    const max = MAX_ATTACHMENT;
     if (Number(response.headers.get("content-length")) > max) {
       await response.body.cancel();
       throw new Error("CCXP document too large");

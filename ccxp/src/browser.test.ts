@@ -3,7 +3,11 @@ import { chromium } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { submitLogin, InteractiveLoginRequired } from "./source";
+import {
+  browserAttachment,
+  submitLogin,
+  InteractiveLoginRequired,
+} from "./source";
 import { CCXP_LOGIN } from "../../contracts/ccxp-meetings";
 
 const extension = process.env.CCXP_TEST_EXTENSION;
@@ -115,6 +119,41 @@ test.skipIf(!extension)(
       expect(await page.locator("input[name=account]").inputValue()).toBe("");
       expect(await page.locator("input[name=passwd]").inputValue()).toBe("");
       expect(posts).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+test.skipIf(!extension)(
+  "browser attachments preserve binary data and reject blank bodies and redirects",
+  async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const root = CCXP_LOGIN + "OT/SCRT/2/";
+      const bytes = Buffer.from([37, 80, 68, 70, 45, 0, 255, 128]);
+      await page.route("**/*", (route) => {
+        const url = route.request().url();
+        if (url.endsWith("redirect"))
+          return route.fulfill({
+            status: 302,
+            headers: { Location: root + "pdf" },
+          });
+        if (url.endsWith("pdf"))
+          return route.fulfill({ body: bytes, contentType: "application/pdf" });
+        return route.fulfill({ body: "", contentType: "text/html" });
+      });
+      await page.goto(root);
+      const res = await browserAttachment(page, root + "pdf");
+      expect(Buffer.from(await res.arrayBuffer())).toEqual(bytes);
+      for (const href of [
+        root + "blank",
+        root + "redirect",
+        CCXP_LOGIN,
+        "https://example.org/",
+      ])
+        await expect(browserAttachment(page, href)).rejects.toThrow();
     } finally {
       await browser.close();
     }

@@ -51,8 +51,9 @@ persistent context. The bot core and Codex jobs never receive the password,
 browser profile, session token, or document-key URLs.
 
 The collector follows only the eleven observed meeting categories under
-`/ccxp/INQUIRE/OT/SCRT/2/`. Authenticated attachment requests preserve cookies
-and validate redirects inside that subtree. The academic-affairs and curriculum
+`/ccxp/INQUIRE/OT/SCRT/2/`. Protected attachments are fetched inside the signed-in listing browser with
+same-origin requests and redirects disabled. Blank HTML responses leave the
+record pending and preserve any previously indexed text. The academic-affairs and curriculum
 categories also allow their listed PDFs under
 `https://academic.site.nthu.edu.tw/var/file/7/1007/img/`, without CCXP cookies.
 PDF text is extracted by page;
