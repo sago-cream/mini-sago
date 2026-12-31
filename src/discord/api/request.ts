@@ -10,6 +10,8 @@ export type DiscordRequest = <T>(
     method?: string;
     body?: unknown;
     formData?: FormData;
+    /** Cancel rate-limit waits and resubmission without aborting in-flight writes. */
+    retrySignal?: AbortSignal;
     /** Rebuild JSON after a 429 wait. Throw to stop before resubmission. */
     retryJsonBody?: () => Record<string, unknown>;
     authenticated?: boolean;
@@ -53,13 +55,16 @@ export function createDiscordRequest(
       const payload = (await clock.span("http.decode_body", () =>
         response.json(),
       )) as { retry_after?: number };
+      const retrySignal = options.retrySignal
+        ? AbortSignal.any([signal, options.retrySignal])
+        : signal;
       await clock.span("http.rate_limit_wait", () =>
         delay(Math.ceil((payload.retry_after ?? 1) * 1_000), undefined, {
-          signal,
+          signal: retrySignal,
         }),
       );
+      retrySignal.throwIfAborted();
       if (options.retryJsonBody && !options.formData) {
-        signal.throwIfAborted();
         options = { ...options, body: options.retryJsonBody() };
       }
       return discordRequest<T>(path, options, retries - 1, signal);

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createDiscordRequest } from "../discord/api/request";
 import { ActiveTurn, ActiveTurns } from "./active-turn";
 import type { DiscordRequest } from "./chatbot-context";
 import { postChatbotResponse } from "./response-delivery";
@@ -258,5 +259,67 @@ test("the worker receives the correction and only the revised answer is delivere
     );
   } finally {
     lease.mockRestore();
+  }
+});
+
+test("stopping during a Discord 429 wait prevents stale text and upload retries", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const files of [
+      [],
+      [{ filename: "a.txt", contentType: "text/plain", data: "YQ==", size: 1 }],
+    ]) {
+      const { turn } = fixture();
+      let calls = 0;
+      globalThis.fetch = (async (_input) => {
+        calls++;
+        return calls === 1
+          ? Response.json({ retry_after: 60 }, { status: 429 })
+          : Response.json({ id: "stale" });
+      }) as typeof fetch;
+      const request = createDiscordRequest("offline", (event) => {
+        if (event.name === "http.rate_limit_wait" && event.phase === "start")
+          queueMicrotask(() => turn.controller.abort());
+      });
+      await expect(
+        postChatbotResponse(
+          source,
+          ["first", "next"],
+          request,
+          files,
+          () => source.id,
+          undefined,
+          turn,
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(calls).toBe(1);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a stop preserves the receipt for an already submitted paragraph", async () => {
+  const original = globalThis.fetch;
+  const { turn } = fixture();
+  const sent: string[] = [];
+  globalThis.fetch = (async (_, init) => {
+    turn.controller.abort();
+    expect(init?.signal?.aborted).toBe(false);
+    return Response.json({ id: "sent" });
+  }) as typeof fetch;
+  try {
+    await postChatbotResponse(
+      source,
+      ["first", "next"],
+      createDiscordRequest("offline"),
+      [],
+      () => source.id,
+      (message) => sent.push(message.id),
+      turn,
+    );
+    expect(sent).toEqual(["sent"]);
+  } finally {
+    globalThis.fetch = original;
   }
 });
