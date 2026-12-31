@@ -146,6 +146,7 @@ export async function postChatbotResponse(
         `/channels/${destination}/messages`,
         {
           method: "POST",
+          retrySignal: turn?.signal,
           body: replyBody(
             message,
             "這篇回覆很長，我會開個討論串把完整內容貼在裡面。",
@@ -157,6 +158,7 @@ export async function postChatbotResponse(
         `/channels/${destination}/messages/${notice.id}/threads`,
         {
           method: "POST",
+          retrySignal: turn?.signal,
           body: { name: "完整回覆", auto_archive_duration: 1440 },
         },
       ).catch(() => undefined);
@@ -166,6 +168,7 @@ export async function postChatbotResponse(
       } else if (!turn?.signal.aborted) {
         await discordRequest(`/channels/${destination}/messages`, {
           method: "POST",
+          retrySignal: turn?.signal,
           body: channelMessageBody("討論串沒開成，我會把段落合併後貼在這裡。"),
         });
       }
@@ -213,6 +216,7 @@ export async function postChatbotResponse(
       `/channels/${destination}/messages`,
       {
         method: "POST",
+        retrySignal: turn?.signal,
         ...(formData ? { formData } : { body }),
       },
     );

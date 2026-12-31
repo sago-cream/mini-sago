@@ -551,7 +551,10 @@ async function handleChatbotMentionRequest({
           executionOptions.onResponse,
           turn,
           executionOptions.activeTurns,
-        );
+        ).catch((error) => {
+          if (turn?.signal.aborted && error?.name === "AbortError") return;
+          throw error;
+        });
 
   if (!requesterUserId || requesterUserId === botUserId) {
     return false;
